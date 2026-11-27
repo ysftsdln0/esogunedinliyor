@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-lime: #c6f432;
+  --color-pink: #ff4fb6;
+  --color-blue: #3d2bff;
+  --color-orange: #ff7a1a;
+  --color-ink: #0b0b0b;
+  --color-paper: #f4f1ea;
+
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-archivo), "Arial Narrow", ui-sans-serif, sans-serif;
+
+  --animate-marquee: marquee 22s linear infinite;
+  --animate-eq: eq 0.9s ease-in-out infinite alternate;
+
+  @keyframes marquee {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(-50%, 0, 0);
+    }
+  }
+
+  @keyframes eq {
+    from {
+      transform: scaleY(0.18);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+}
+
+/* Archivo: dar genişlik (wdth ekseni), en kalın ağırlık, sıkı satır aralığı. */
+@utility headline {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 68%;
+  font-variation-settings: "wdth" 68;
+  line-height: 0.86;
+  letter-spacing: -0.015em;
+}
+
+@utility headline-wide {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 100%;
+  font-variation-settings: "wdth" 100;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+}
+
+@utility stage {
+  container-type: size;
+}
+
+html {
+  background: var(--color-ink);
+  color: var(--color-paper);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01";
+}
+
+::selection {
+  background: var(--color-lime);
+  color: var(--color-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
