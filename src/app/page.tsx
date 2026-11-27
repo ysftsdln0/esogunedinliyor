@@ -23,15 +23,18 @@ const MARQUEE = [
   "Sen kampüste kaçıncısın?",
 ];
 
+async function HeroDemoBadge() {
+  const stats = await getCampusStats();
+  if (stats.source !== "demo") return null;
+  return <DemoBadge className="whitespace-nowrap" />;
+}
+
 async function Participation() {
   const stats = await getCampusStats();
   const years = minutesToYears(stats.totalMinutes);
 
   return (
     <>
-      {stats.source === "demo" && (
-        <DemoBadge className="fixed bottom-4 left-4 z-50" />
-      )}
       {stats.participants > 0 ? (
         <>
           <p className="headline text-[clamp(5rem,26vw,12rem)] tabular-nums">
@@ -72,58 +75,63 @@ function ParticipationFallback() {
 export default function Home() {
   return (
     <main className="min-h-dvh overflow-x-clip bg-paper text-ink">
-      <section className="relative isolate overflow-hidden bg-lime px-5 pb-12 pt-5 sm:px-10 sm:pb-16">
+      <section className="relative isolate flex min-h-dvh flex-col justify-between gap-4 overflow-hidden bg-lime px-5 py-5 sm:gap-5 sm:px-10 sm:py-6 lg:py-8">
         <Blob
           color="#ff4fb6"
-          className="absolute -right-[18vw] -top-[14vw] -z-10 w-[62vw] max-w-[640px] animate-[spin_40s_linear_infinite]"
+          className="pointer-events-none absolute -right-[16vw] -top-[12vw] -z-10 w-[56vw] max-w-[560px] animate-[spin_40s_linear_infinite] sm:-right-[12vw] sm:-top-[14vw] sm:w-[46vw]"
         />
         <Arch
           color="#3d2bff"
-          className="absolute -bottom-1 -left-[10vw] -z-10 w-[58vw] max-w-[520px]"
+          className="pointer-events-none absolute -bottom-1 -right-[14vw] -z-10 w-[44vw] max-w-[400px] sm:-right-[6vw] sm:w-[30vw]"
         />
         <Burst
           color="#ff7a1a"
-          className="absolute right-[8vw] top-[52%] -z-10 w-[22vw] max-w-[180px] animate-[spin_18s_linear_infinite]"
+          className="pointer-events-none absolute right-[5vw] top-[34%] -z-10 w-[17vw] max-w-[160px] animate-[spin_18s_linear_infinite] sm:right-[7vw] sm:top-[44%] sm:w-[13vw]"
         />
 
-        <header className="flex items-center justify-between gap-4">
-          <span className="headline-wide text-lg lowercase tracking-tight">
-            {SITE.handle}
-          </span>
-          <span className="rounded-full bg-ink px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-lime">
+        <header className="flex items-start justify-between gap-3 sm:items-center">
+          <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+            <span className="headline-wide text-lg lowercase tracking-tight">
+              {SITE.handle}
+            </span>
+            <Suspense fallback={null}>
+              <HeroDemoBadge />
+            </Suspense>
+          </div>
+          <span className="shrink-0 rounded-full bg-ink px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-lime">
             Wrapped {SITE.year}
           </span>
         </header>
 
-        <h1 className="headline mt-[12vh] text-[clamp(5.2rem,27vw,19rem)] uppercase sm:mt-24">
+        <h1 className="headline my-auto text-[length:clamp(3.6rem,min(20.5vw,20dvh),15rem)] leading-[0.94]! uppercase">
           <span className="block">ESOGÜ</span>
           <span className="block text-paper [-webkit-text-stroke:0.035em_#0b0b0b]">
             ne
           </span>
-          <span className="block">dinliyor?</span>
+          <span className="mt-[0.12em] block">dinliyor?</span>
         </h1>
 
-        <div className="mt-8 grid max-w-3xl gap-6 sm:mt-10 sm:grid-cols-[1.2fr_1fr] sm:items-end">
-          <p className="text-lg font-semibold leading-snug sm:text-xl">
+        <div className="grid max-w-3xl gap-4 sm:grid-cols-[1.2fr_1fr] sm:items-end sm:gap-6">
+          <p className="text-[15px] font-semibold leading-snug sm:text-base lg:text-lg">
             Eskişehir Osmangazi’nin müzik yılı tek hikâyede: kampüsün bir
             numaralı sanatçısı, en çok dönen şarkılar, fakülteler arası kapışma
             ve kimsenin bilmediği niş köşe.
           </p>
-          <div className="flex flex-col items-start gap-3">
+          <div className="flex flex-col items-start gap-2.5 sm:gap-3">
             <Link
               href="/hikaye"
-              className="group inline-flex items-center gap-3 rounded-full bg-ink py-4 pl-7 pr-5 text-lg font-bold text-lime transition-transform hover:-rotate-2 hover:scale-[1.03] focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-ink active:scale-95"
+              className="group inline-flex items-center gap-3 rounded-full bg-ink py-3 pl-6 pr-4 text-base font-bold text-lime transition-transform hover:-rotate-2 hover:scale-[1.03] focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-ink active:scale-95 sm:py-3.5 sm:pl-7 sm:pr-5 sm:text-lg"
             >
               Hikâyeyi gör
-              <span className="grid size-9 place-items-center rounded-full bg-lime text-ink transition-transform group-hover:translate-x-1">
+              <span className="grid size-8 place-items-center rounded-full bg-lime text-ink transition-transform group-hover:translate-x-1 sm:size-9">
                 →
               </span>
             </Link>
             <span
               aria-disabled="true"
-              className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border-2 border-dashed border-ink/50 px-4 py-2 text-sm font-semibold text-ink/70"
+              className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border-2 border-dashed border-ink/50 px-3.5 py-1.5 text-xs font-semibold text-ink/75 sm:px-4 sm:py-2 sm:text-sm"
             >
-              <span className="size-2 rounded-full bg-ink/40" />
+              <span className="size-2 rounded-full bg-ink/45" />
               Yükleme yakında açılıyor
             </span>
           </div>
