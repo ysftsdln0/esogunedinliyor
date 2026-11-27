@@ -82,10 +82,10 @@ export function ShareButton({ campus, personal, className = "" }: ShareButtonPro
         data-story-interactive
         onClick={handleClick}
         aria-busy={status.kind === "working"}
-        className={`relative inline-flex items-center justify-center gap-[2cqw] rounded-full bg-lime px-[5cqw] py-[3.6cqw] text-[4.4cqw] font-bold text-ink transition-transform active:scale-95 ${className}`}
+        className={`relative inline-flex items-center justify-center gap-[2cqw] rounded-full bg-ink px-[5cqw] py-[3.6cqw] text-[4.4cqw] font-bold text-lime transition-transform hover:scale-[1.02] focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-95 ${className}`}
       >
         {status.kind === "working" && (
-          <span className="size-[3.6cqw] animate-spin rounded-full border-[0.7cqw] border-ink border-t-transparent" />
+          <span className="size-[3.6cqw] animate-spin rounded-full border-[0.7cqw] border-current border-t-transparent" />
         )}
         {label}
       </button>
