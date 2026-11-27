@@ -28,12 +28,14 @@ function CloseLink({ className = "" }: { className?: string }) {
 
 function StateTopBar({ badge }: { badge?: ReactNode }) {
   return (
-    <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-[3cqw] pt-[max(4cqw,env(safe-area-inset-top))]">
-      <div className="flex items-center gap-2">
-        <span className="headline text-[4.2cqw] uppercase">{SITE.name}</span>
+    <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-[1.5cqw] px-[3cqw] pt-[max(4cqw,env(safe-area-inset-top))]">
+      <div className="flex min-w-0 items-center gap-[1.8cqw]">
+        <span className="headline shrink-0 whitespace-nowrap text-[3.8cqw] uppercase">
+          {SITE.name}
+        </span>
         {badge}
       </div>
-      <CloseLink />
+      <CloseLink className="shrink-0" />
     </div>
   );
 }
@@ -162,7 +164,9 @@ export function StoryEmpty({ isDemo }: { isDemo: boolean }) {
         color="#c6f432"
         className="absolute right-[8cqw] top-[24cqw] -z-10 size-[18cqw] animate-[spin_16s_linear_infinite]"
       />
-      <StateTopBar badge={isDemo ? <DemoBadge tone="light" /> : undefined} />
+      <StateTopBar
+        badge={isDemo ? <DemoBadge size="stage" tone="light" /> : undefined}
+      />
 
       <div className="flex h-full flex-col">
         <p className="text-[3.6cqw] font-bold uppercase tracking-[0.16em] text-lime">

@@ -244,14 +244,21 @@ export function StoryPlayer({ cards, isDemo }: StoryPlayerProps) {
           className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-[3cqw] pt-[max(3cqw,env(safe-area-inset-top))] transition-colors duration-500 ${chromeColor}`}
         >
           <ProgressBars count={cards.length} index={index} progress={progress} />
-          <div className="mt-[2.4cqw] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="headline text-[4.2cqw] uppercase">ESOGÜ Wrapped</span>
-              {isDemo && <DemoBadge tone={card.tone === "dark" ? "light" : "dark"} />}
+          <div className="mt-[2.2cqw] flex items-center justify-between gap-[1.5cqw]">
+            <div className="flex min-w-0 items-center gap-[1.8cqw]">
+              <span className="headline shrink-0 whitespace-nowrap text-[3.8cqw] uppercase">
+                ESOGÜ Wrapped
+              </span>
+              {isDemo && (
+                <DemoBadge
+                  size="stage"
+                  tone={card.tone === "dark" ? "light" : "dark"}
+                />
+              )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-[1.5cqw]">
               {paused && !hidden && (
-                <span className="rounded-full bg-current/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                <span className="whitespace-nowrap rounded-full bg-current/15 px-[1.8cqw] py-[0.5cqw] text-[clamp(8.5px,2.5cqw,11px)] font-bold uppercase tracking-wider">
                   Durdu
                 </span>
               )}
@@ -259,7 +266,7 @@ export function StoryPlayer({ cards, isDemo }: StoryPlayerProps) {
                 href="/"
                 data-story-interactive
                 aria-label="Hikâyeden çık"
-                className="pointer-events-auto grid size-[8cqw] max-h-10 max-w-10 place-items-center rounded-full text-[5cqw] leading-none transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                className="pointer-events-auto grid size-[7.5cqw] max-h-10 max-w-10 shrink-0 place-items-center rounded-full text-[5cqw] leading-none transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
               >
                 <svg viewBox="0 0 24 24" className="size-[60%]" aria-hidden="true">
                   <path

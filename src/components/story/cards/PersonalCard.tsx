@@ -46,7 +46,7 @@ export function PersonalCard({ campus, personal, onRestart }: PersonalCardProps)
           <AnonymousBody />
         )}
 
-        <motion.div variants={rise} className="mt-auto flex gap-[2.4cqw] pt-[4cqw]">
+        <motion.div variants={rise} className="mt-auto flex shrink-0 gap-[2.4cqw] pt-[3cqw]">
           <ShareButton campus={campus} personal={personal} className="flex-1" />
           <button
             type="button"
@@ -84,59 +84,59 @@ function PersonalBody({
 
   return (
     <>
-      <MaskLine className="headline mt-[2cqw] text-[13cqw] uppercase">Top</MaskLine>
-      <motion.div variants={rise}>
+      <MaskLine className="headline mt-[1.5cqw] text-[12.5cqw] uppercase">Top</MaskLine>
+      <motion.div variants={rise} className="shrink-0">
         <CountUp
           value={personal.listenerTopPercent}
           format={formatPercent}
-          className="headline block text-[34cqw] leading-[0.8]"
+          className="headline block text-[32cqw] leading-[0.88]!"
         />
       </motion.div>
-      <MaskLine className="headline text-[13cqw] uppercase">dinleyici</MaskLine>
-      <motion.p variants={rise} className="mt-[1.5cqw] text-[4cqw] font-semibold">
+      <MaskLine className="headline mt-[1cqw] text-[12.5cqw] uppercase">dinleyici</MaskLine>
+      <motion.p variants={rise} className="mt-[1.2cqw] text-[4cqw] font-semibold">
         Bu yıl {formatNumber(personal.minutes)} dakika dinledin.
       </motion.p>
 
       <motion.div
         variants={pop}
-        className="mt-[4cqw] rounded-[4cqw] bg-ink px-[5cqw] py-[4cqw] text-paper"
+        className="mt-[3cqw] rounded-[4cqw] bg-ink px-[5cqw] py-[3.5cqw] text-paper"
       >
         <p className="text-[3.4cqw] font-bold uppercase tracking-[0.14em] text-lime">
           Senin #1’in
         </p>
         <p
-          className="headline mt-[1cqw] truncate uppercase"
+          className="headline mt-[0.8cqw] truncate pb-[0.06em] pt-[0.18em] leading-[0.92]! uppercase"
           style={{ fontSize: fitSize(personal.topArtist.name, 12, 120, "cqw") }}
         >
           {personal.topArtist.name}
         </p>
-        <p className="mt-[1cqw] text-[4.6cqw] font-semibold">
+        <p className="mt-[0.8cqw] text-[4.5cqw] font-semibold">
           {rank === null ? (
             "→ kampüs listesinde yok. Öncüsün."
           ) : (
             <>
               → kampüsün{" "}
-              <span className="headline text-[8cqw] text-lime">{formatRank(rank)}</span>
+              <span className="headline text-[7.8cqw] text-lime">{formatRank(rank)}</span>
             </>
           )}
         </p>
       </motion.div>
 
-      <div className="mt-[2.4cqw] grid grid-cols-2 gap-[2.4cqw]">
-        <motion.div variants={pop} className="rounded-[4cqw] bg-pink px-[4cqw] py-[3.4cqw]">
+      <div className="mt-[2.2cqw] grid grid-cols-2 gap-[2.2cqw]">
+        <motion.div variants={pop} className="rounded-[4cqw] bg-pink px-[4cqw] py-[3cqw]">
           <p className="text-[3cqw] font-bold uppercase tracking-[0.1em]">Zevk farklılığı</p>
-          <p className="headline mt-[1cqw] text-[9cqw] uppercase">
+          <p className="headline mt-[0.8cqw] pb-[0.04em] pt-[0.16em] text-[8.6cqw] leading-[0.92]! uppercase">
             Üst %{personal.tasteDistinctTopPercent}
           </p>
         </motion.div>
         <motion.div
           variants={pop}
-          className="rounded-[4cqw] bg-blue px-[4cqw] py-[3.4cqw] text-paper"
+          className="rounded-[4cqw] bg-blue px-[4cqw] py-[3cqw] text-paper"
         >
           <p className="text-[3cqw] font-bold uppercase tracking-[0.1em]">Fakülte</p>
           <p
-            className="headline mt-[1cqw] truncate uppercase"
-            style={{ fontSize: fitSize(faculty?.shortName ?? "—", 9, 70, "cqw") }}
+            className="headline mt-[0.8cqw] truncate pb-[0.06em] pt-[0.18em] leading-[0.92]! uppercase"
+            style={{ fontSize: fitSize(faculty?.shortName ?? "—", 8.8, 68, "cqw") }}
           >
             {faculty?.shortName ?? "—"}
           </p>
@@ -156,31 +156,31 @@ const TEASERS = [
 function AnonymousBody() {
   return (
     <>
-      <MaskLine className="headline mt-[2cqw] text-[17cqw] uppercase">Burada</MaskLine>
-      <MaskLine className="headline text-[17cqw] uppercase">sen</MaskLine>
-      <MaskLine className="headline text-[17cqw] uppercase">olacaksın</MaskLine>
-      <motion.p variants={rise} className="mt-[3cqw] text-[4.8cqw] font-semibold leading-snug">
+      <MaskLine className="headline mt-[1.5cqw] text-[13.5cqw] uppercase">Burada</MaskLine>
+      <MaskLine className="headline text-[13.5cqw] uppercase">sen</MaskLine>
+      <MaskLine className="headline text-[13.5cqw] uppercase">olacaksın</MaskLine>
+      <motion.p variants={rise} className="mt-[2cqw] text-[4.2cqw] font-semibold leading-snug">
         Wrapped’ını yükleyince burada sen olacaksın: kampüsteki dinleyici sıran,
         #1’inin kampüsteki yeri, fakülten ve zevkinin ne kadar farklı olduğu.
       </motion.p>
 
-      <motion.ul variants={stagger(0.1, 0.08)} className="mt-[4cqw] grid grid-cols-2 gap-[2.4cqw]">
+      <motion.ul variants={stagger(0.1, 0.08)} className="mt-[2.5cqw] grid grid-cols-2 gap-[2cqw]">
         {TEASERS.map((teaser) => (
           <motion.li
             key={teaser.label}
             variants={pop}
-            className="rounded-[4cqw] border-[0.6cqw] border-dashed border-ink/60 px-[4cqw] py-[3cqw]"
+            className="rounded-[3.6cqw] border-[0.6cqw] border-dashed border-ink/60 px-[3.4cqw] py-[2.2cqw]"
           >
-            <p className="text-[3cqw] font-bold uppercase tracking-[0.1em] text-ink/70">
+            <p className="text-[2.9cqw] font-bold uppercase tracking-[0.1em] text-ink/70">
               {teaser.label}
             </p>
-            <p className="headline mt-[1cqw] text-[9cqw] uppercase text-ink/50">
+            <p className="headline mt-[0.6cqw] pb-[0.04em] pt-[0.16em] text-[7.8cqw] leading-[0.92]! uppercase text-ink/50">
               {teaser.value}
             </p>
           </motion.li>
         ))}
       </motion.ul>
-      <motion.p variants={rise} className="mt-[3cqw] text-[3.6cqw] font-bold uppercase tracking-[0.12em]">
+      <motion.p variants={rise} className="mt-[2cqw] text-[3.4cqw] font-bold uppercase tracking-[0.12em]">
         Yükleme yakında açılıyor
       </motion.p>
     </>

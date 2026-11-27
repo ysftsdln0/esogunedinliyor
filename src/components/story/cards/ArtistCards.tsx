@@ -29,13 +29,13 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
       <motion.div variants={stagger(0.1, 0.12)} initial="hidden" animate="show" className="flex h-full flex-col">
         <Eyebrow className="text-lime">ESOGÜ Wrapped {campus.year}</Eyebrow>
         <MaskLine className="headline mt-[3cqw] text-[14cqw] uppercase">Bu yıl</MaskLine>
-        <motion.div variants={rise}>
+        <motion.div variants={rise} className="mt-[1cqw] shrink-0">
           <CountUp
             value={campus.participants}
-            className="headline block text-[36cqw] leading-[0.8] text-lime"
+            className="headline block text-[35cqw] leading-[0.88]! text-lime"
           />
         </motion.div>
-        <MaskLine className="headline text-[14cqw] uppercase">ESOGÜ’lü</MaskLine>
+        <MaskLine className="headline mt-[1cqw] text-[14cqw] uppercase">ESOGÜ’lü</MaskLine>
         <MaskLine className="headline text-[14cqw] uppercase">katıldı</MaskLine>
 
         <div className="mt-auto flex flex-col gap-[3cqw]">
@@ -148,17 +148,17 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
         <Eyebrow>Kampüsün</Eyebrow>
         <MaskLine className="headline mt-[1cqw] text-[15cqw] uppercase">Top 10</MaskLine>
         <MaskLine className="headline text-[15cqw] uppercase">sanatçısı</MaskLine>
-        <motion.ol variants={stagger(0.35, 0.07)} className="mt-[4cqw] flex flex-col">
+        <motion.ol variants={stagger(0.35, 0.07)} className="mt-[3cqw] flex flex-col">
           {campus.topArtists.slice(0, 10).map((artist) => (
             <motion.li
               key={artist.rank}
               variants={slideInRow}
-              className={`flex items-center gap-[3cqw] border-b-[0.4cqw] border-ink/20 px-[2cqw] py-[1.2cqw] last:border-b-0 ${
+              className={`flex items-center gap-[3cqw] border-b-[0.4cqw] border-ink/20 px-[2cqw] py-[0.9cqw] last:border-b-0 ${
                 artist.rank === 1 ? "rounded-[2cqw] border-b-0 bg-ink text-lime" : ""
               }`}
             >
-              <span className="headline w-[8cqw] text-[7.4cqw] tabular-nums">{artist.rank}</span>
-              <span className="headline min-w-0 flex-1 truncate text-[7.4cqw] uppercase">
+              <span className="headline w-[8cqw] text-[7cqw] tabular-nums">{artist.rank}</span>
+              <span className="headline min-w-0 flex-1 truncate pb-[0.06em] pt-[0.18em] text-[7cqw] leading-[0.92]! uppercase">
                 {artist.name}
               </span>
               <span className="text-[3.6cqw] font-bold tabular-nums">

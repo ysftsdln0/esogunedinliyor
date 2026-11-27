@@ -18,7 +18,7 @@ type MaskLineProps = {
 export function MaskLine({ children, className = "", style }: MaskLineProps) {
   return (
     <span
-      className={`-mb-[0.08em] -mt-[0.16em] block overflow-hidden pb-[0.08em] pt-[0.16em] ${className}`}
+      className={`-mb-[0.04em] -mt-[0.14em] block shrink-0 overflow-hidden pb-[0.06em] pt-[0.2em] leading-[0.98]! ${className}`}
       style={style}
     >
       <motion.span className="block" variants={lineUp}>
@@ -55,7 +55,7 @@ export function CardShell({
 }) {
   return (
     <div
-      className={`absolute inset-0 isolate overflow-hidden px-[6cqw] pb-[7cqw] pt-[19cqw] ${className}`}
+      className={`absolute inset-0 isolate overflow-hidden px-[6cqw] pb-[6.5cqw] pt-[18.5cqw] ${className}`}
     >
       {children}
     </div>

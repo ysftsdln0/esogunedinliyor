@@ -64,18 +64,18 @@ export function TopTracksCard({ campus }: { campus: CampusStats }) {
 
         {rest.length > 0 && (
           <div className="mt-auto">
-            <Eyebrow className="mb-[1.5cqw]">Top 10’un devamı</Eyebrow>
+            <Eyebrow className="mb-[1.2cqw]">Top 10’un devamı</Eyebrow>
             <motion.ol variants={stagger(0.2, 0.06)} className="flex flex-col">
               {rest.slice(0, 9).map((track) => (
                 <motion.li
                   key={track.rank}
                   variants={rowIn}
-                  className="flex items-baseline gap-[3cqw] border-b-[0.4cqw] border-ink/15 py-[1cqw] last:border-b-0"
+                  className="flex items-baseline gap-[3cqw] border-b-[0.4cqw] border-ink/15 py-[0.65cqw] last:border-b-0"
                 >
-                  <span className="headline w-[7cqw] text-[6.4cqw] tabular-nums">
+                  <span className="headline w-[7cqw] text-[6cqw] tabular-nums">
                     {track.rank}
                   </span>
-                  <span className="headline min-w-0 flex-1 truncate text-[6.4cqw] uppercase">
+                  <span className="headline min-w-0 flex-1 truncate pb-[0.06em] pt-[0.18em] text-[6cqw] leading-[0.92]! uppercase">
                     {track.title}
                   </span>
                   <span className="max-w-[32cqw] truncate text-[3.4cqw] font-semibold">
