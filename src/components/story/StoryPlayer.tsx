@@ -43,6 +43,8 @@ export interface StoryCardDef {
 type StoryPlayerProps = {
   cards: StoryCardDef[];
   isDemo: boolean;
+  active?: boolean;
+  onClose?: () => void;
 };
 
 const HOLD_DELAY_MS = 220;
@@ -82,7 +84,7 @@ const reducedCardVariants: Variants = {
   exit: { opacity: 0, transition: { duration: 0.25 } },
 };
 
-export function StoryPlayer({ cards, isDemo }: StoryPlayerProps) {
+export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlayerProps) {
   const [position, setPosition] = useState({ index: 0, direction: 1, nonce: 0 });
   const [held, setHeld] = useState(false);
   const [manualPause, setManualPause] = useState(false);
@@ -92,10 +94,12 @@ export function StoryPlayer({ cards, isDemo }: StoryPlayerProps) {
 
   const holdTimer = useRef<number | null>(null);
   const heldRef = useRef(false);
+  const player = useRef<HTMLDivElement>(null);
 
   const { index, direction, nonce } = position;
   const card = cards[index];
-  const paused = held || manualPause || hidden;
+  const embedded = Boolean(onClose);
+  const paused = !active || held || manualPause || hidden;
 
   const goTo = useCallback(
     (next: number) => {
@@ -119,6 +123,7 @@ export function StoryPlayer({ cards, isDemo }: StoryPlayerProps) {
     setManualPause(false);
     goTo(0);
   }, [goTo]);
+  const togglePause = useCallback(() => setManualPause((value) => !value), []);
 
   // Kart zamanlayıcısı: ilerleme çubuğunu doldurur, bitince sonraki karta geçer.
   useEffect(() => {
@@ -147,6 +152,9 @@ export function StoryPlayer({ cards, isDemo }: StoryPlayerProps) {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
+      if (embedded && (!active || !(target instanceof Node) || !player.current?.contains(target))) {
+        return;
+      }
       const onControl =
         target instanceof HTMLElement && target.closest("button, a, input, textarea") !== null;
       if (event.key === "ArrowRight") {
@@ -157,12 +165,19 @@ export function StoryPlayer({ cards, isDemo }: StoryPlayerProps) {
         prev();
       } else if (event.key === " " && !onControl) {
         event.preventDefault();
-        setManualPause((value) => !value);
+        togglePause();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [next, prev]);
+  }, [active, embedded, next, prev, togglePause]);
+
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (embedded && focused !== document.body && focused?.contains(player.current)) {
+      player.current?.focus({ preventScroll: true });
+    }
+  }, [embedded]);
 
   useEffect(
     () => () => {
@@ -216,76 +231,123 @@ export function StoryPlayer({ cards, isDemo }: StoryPlayerProps) {
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className="absolute inset-0 touch-manipulation select-none [-webkit-touch-callout:none]"
-        onPointerDown={onPointerDown}
-        onPointerUp={onPointerUp}
-        onPointerCancel={cancelHold}
-        onPointerLeave={cancelHold}
-        onContextMenu={(event) => event.preventDefault()}
-        role="region"
-        aria-roledescription="hikâye"
-        aria-label="ESOGÜ kampüs hikâyesi"
+        ref={player}
+        tabIndex={embedded ? -1 : undefined}
+        className="absolute inset-0"
       >
-        <AnimatePresence initial={false} custom={direction}>
-          <motion.div
-            key={card.id}
-            custom={direction}
-            variants={reduceMotion ? reducedCardVariants : cardVariants}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            className="absolute inset-0 will-change-transform"
-          >
-            {card.render({ restart })}
-          </motion.div>
-        </AnimatePresence>
-
         <div
-          className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-[3cqw] pt-[max(3cqw,env(safe-area-inset-top))] transition-colors duration-500 ${chromeColor}`}
+          className={`absolute inset-x-0 top-0 touch-manipulation select-none [-webkit-touch-callout:none] ${embedded ? "bottom-11" : "bottom-0"}`}
+          onPointerDown={onPointerDown}
+          onPointerUp={onPointerUp}
+          onPointerCancel={cancelHold}
+          onPointerLeave={cancelHold}
+          onContextMenu={(event) => event.preventDefault()}
+          role="region"
+          aria-roledescription="hikâye"
+          aria-label="ESOGÜ kampüs hikâyesi"
         >
-          <ProgressBars count={cards.length} index={index} progress={progress} />
-          <div className="mt-[2.2cqw] flex items-center justify-between gap-[1.5cqw]">
-            <div className="flex min-w-0 items-center gap-[1.8cqw]">
-              <span className="headline shrink-0 whitespace-nowrap text-[3.8cqw] uppercase">
-                ESOGÜ Wrapped
-              </span>
-              {isDemo && (
-                <DemoBadge
-                  size="stage"
-                  tone={card.tone === "dark" ? "light" : "dark"}
-                />
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-[1.5cqw]">
-              {paused && !hidden && (
-                <span className="whitespace-nowrap rounded-full bg-current/15 px-[1.8cqw] py-[0.5cqw] text-[clamp(8.5px,2.5cqw,11px)] font-bold uppercase tracking-wider">
-                  Durdu
+          <AnimatePresence initial={false} custom={direction}>
+            <motion.div
+              key={card.id}
+              custom={direction}
+              variants={reduceMotion ? reducedCardVariants : cardVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              className="absolute inset-0 will-change-transform"
+            >
+              {card.render({ restart })}
+            </motion.div>
+          </AnimatePresence>
+
+          <div
+            className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-[3cqw] pt-[max(3cqw,env(safe-area-inset-top))] transition-colors duration-500 ${chromeColor}`}
+          >
+            <ProgressBars count={cards.length} index={index} progress={progress} />
+            <div className="mt-[2.2cqw] flex items-center justify-between gap-[1.5cqw]">
+              <div className="flex min-w-0 items-center gap-[1.8cqw]">
+                <span className="headline shrink-0 whitespace-nowrap text-[3.8cqw] uppercase">
+                  ESOGÜ Wrapped
                 </span>
-              )}
-              <Link
-                href="/"
-                data-story-interactive
-                aria-label="Hikâyeden çık"
-                className="pointer-events-auto grid size-[7.5cqw] max-h-10 max-w-10 shrink-0 place-items-center rounded-full text-[5cqw] leading-none transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
-              >
-                <svg viewBox="0 0 24 24" className="size-[60%]" aria-hidden="true">
-                  <path
-                    d="M5 5l14 14M19 5L5 19"
-                    stroke="currentColor"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
+                {isDemo && (
+                  <DemoBadge
+                    size="stage"
+                    compact={embedded}
+                    tone={card.tone === "dark" ? "light" : "dark"}
                   />
-                </svg>
-              </Link>
+                )}
+              </div>
+              {!embedded && (
+                <div className="flex shrink-0 items-center gap-[1.5cqw]">
+                  {paused && !hidden && (
+                    <span className="whitespace-nowrap rounded-full bg-current/15 px-[1.8cqw] py-[0.5cqw] text-[clamp(8.5px,2.5cqw,11px)] font-bold uppercase tracking-wider">
+                      Durdu
+                    </span>
+                  )}
+                  <Link
+                    href="/"
+                    data-story-interactive
+                    aria-label="Hikâyeden çık"
+                    className="pointer-events-auto grid size-[7.5cqw] max-h-10 max-w-10 shrink-0 place-items-center rounded-full text-[5cqw] leading-none transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                  >
+                    <svg viewBox="0 0 24 24" className="size-[60%]" aria-hidden="true">
+                      <path
+                        d="M5 5l14 14M19 5L5 19"
+                        stroke="currentColor"
+                        strokeWidth="2.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
-        </div>
 
-        <p className="sr-only" aria-live="polite">
-          {`${index + 1} / ${cards.length}: ${card.label}`}
-        </p>
+          <p className="sr-only" aria-live="polite">
+            {`${index + 1} / ${cards.length}: ${card.label}`}
+          </p>
+        </div>
+        {onClose && (
+          <div role="group" aria-label="Hikâye kontrolleri" className="absolute inset-x-0 bottom-0 z-30 flex h-11 justify-center bg-ink text-paper">
+            <PlayerControl label="Önceki kart" onClick={prev} disabled={index === 0} path="m15 5-7 7 7 7" />
+            <PlayerControl
+              label={manualPause ? "Oynatmaya devam et" : "Hikâyeyi duraklat"}
+              onClick={togglePause}
+              path={manualPause ? "m9 5 10 7-10 7V5Z" : "M9 5v14m6-14v14"}
+            />
+            <PlayerControl label="Sonraki kart" onClick={next} disabled={index === cards.length - 1} path="m9 5 7 7-7 7" />
+            <PlayerControl label="Hikâyeyi kapat" onClick={onClose} path="m6 6 12 12M18 6 6 18" />
+          </div>
+        )}
       </div>
     </MotionConfig>
+  );
+}
+
+function PlayerControl({
+  label,
+  onClick,
+  disabled,
+  path,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  path: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="grid h-11 flex-1 place-items-center transition-colors hover:bg-paper/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime disabled:opacity-35"
+    >
+      <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={path} />
+      </svg>
+    </button>
   );
 }
 

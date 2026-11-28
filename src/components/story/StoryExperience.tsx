@@ -106,7 +106,12 @@ function buildStoryCards(
   return cards;
 }
 
-export function StoryExperience() {
+type StoryStageProps = {
+  active?: boolean;
+  onClose?: () => void;
+};
+
+export function StoryStage({ active = true, onClose }: StoryStageProps) {
   const { state, retry } = useStoryData();
 
   const cards = useMemo(() => {
@@ -121,20 +126,26 @@ export function StoryExperience() {
     (state.campus.source === "demo" || state.personal?.source === "demo");
 
   return (
+    <div className="stage absolute inset-0">
+      {state.status === "loading" && <StoryLoading onClose={onClose} />}
+      {state.status === "error" && (
+        <StoryError message={state.message} onRetry={retry} onClose={onClose} />
+      )}
+      {state.status === "ready" && state.campus.participants === 0 && (
+        <StoryEmpty isDemo={state.campus.source === "demo"} onClose={onClose} />
+      )}
+      {state.status === "ready" && state.campus.participants > 0 && (
+        <StoryPlayer cards={cards} isDemo={isDemo} active={active} onClose={onClose} />
+      )}
+    </div>
+  );
+}
+
+export function StoryExperience() {
+  return (
     <main className="relative flex min-h-dvh w-full flex-col items-center justify-center overflow-hidden bg-ink text-paper md:gap-4 md:px-6 md:py-5">
       <div className="relative h-dvh w-full overflow-hidden bg-ink md:aspect-[9/16] md:h-[min(calc(100dvh-5rem),860px)] md:w-auto md:max-w-[92vw] md:rounded-[28px] md:shadow-[0_24px_80px_rgba(0,0,0,0.75)] md:ring-1 md:ring-paper/15">
-        <div className="stage absolute inset-0">
-          {state.status === "loading" && <StoryLoading />}
-          {state.status === "error" && (
-            <StoryError message={state.message} onRetry={retry} />
-          )}
-          {state.status === "ready" && state.campus.participants === 0 && (
-            <StoryEmpty isDemo={state.campus.source === "demo"} />
-          )}
-          {state.status === "ready" && state.campus.participants > 0 && (
-            <StoryPlayer cards={cards} isDemo={isDemo} />
-          )}
-        </div>
+        <StoryStage />
       </div>
 
       <p className="hidden text-center text-xs font-medium tracking-wide text-paper/55 md:block">

@@ -7,35 +7,47 @@ import { Arch, Burst, Rings, Sparkle, Squiggle } from "@/components/shapes";
 import { CardShell } from "@/components/story/primitives";
 import { SITE } from "@/config/site";
 
-function CloseLink({ className = "" }: { className?: string }) {
-  return (
+type CloseProps = { onClose?: () => void };
+
+function ReturnAction({
+  onClose,
+  className,
+  label,
+  children,
+}: CloseProps & { className: string; label?: string; children: ReactNode }) {
+  return onClose ? (
+    <button type="button" onClick={onClose} className={className} aria-label={label}>
+      {children}
+    </button>
+  ) : (
     <Link
       href="/"
-      aria-label="Ana sayfaya dön"
-      className={`grid size-[8cqw] max-h-10 max-w-10 place-items-center rounded-full transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${className}`}
+      className={className}
+      aria-label={label}
     >
-      <svg viewBox="0 0 24 24" className="size-[60%]" aria-hidden="true">
-        <path
-          d="M5 5l14 14M19 5L5 19"
-          stroke="currentColor"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-        />
-      </svg>
+      {children}
     </Link>
   );
 }
 
-function StateTopBar({ badge }: { badge?: ReactNode }) {
+function StateTopBar({ badge, onClose }: CloseProps & { badge?: ReactNode }) {
   return (
     <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-[1.5cqw] px-[3cqw] pt-[max(4cqw,env(safe-area-inset-top))]">
-      <div className="flex min-w-0 items-center gap-[1.8cqw]">
+      <div className={`flex min-w-0 items-center gap-[1.8cqw] ${onClose ? "flex-wrap" : ""}`}>
         <span className="headline shrink-0 whitespace-nowrap text-[3.8cqw] uppercase">
           {SITE.name}
         </span>
         {badge}
       </div>
-      <CloseLink className="shrink-0" />
+      <ReturnAction
+        onClose={onClose}
+        label={onClose ? "Hikâyeyi kapat" : "Ana sayfaya dön"}
+        className={`grid shrink-0 place-items-center rounded-full transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${onClose ? "size-11" : "size-[8cqw] max-h-10 max-w-10"}`}
+      >
+        <svg viewBox="0 0 24 24" className={onClose ? "size-5" : "size-[60%]"} aria-hidden="true">
+          <path d="M5 5l14 14M19 5L5 19" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+        </svg>
+      </ReturnAction>
     </div>
   );
 }
@@ -49,7 +61,7 @@ const EQ_BARS = [
 ] as const;
 
 /** Hikâye verisi yüklenirken gösterilen marka uyumlu açılış ekranı. */
-export function StoryLoading() {
+export function StoryLoading({ onClose }: CloseProps) {
   return (
     <CardShell className="bg-ink text-paper">
       <Rings
@@ -62,7 +74,7 @@ export function StoryLoading() {
         spikes={8}
         className="absolute -bottom-[24cqw] -left-[22cqw] -z-10 size-[76cqw] animate-[spin_28s_linear_infinite_reverse] opacity-85"
       />
-      <StateTopBar />
+      <StateTopBar onClose={onClose} />
 
       <div
         role="status"
@@ -99,20 +111,20 @@ export function StoryLoading() {
   );
 }
 
-type StoryErrorProps = {
+type StoryErrorProps = CloseProps & {
   message: string;
   onRetry: () => void;
 };
 
 /** Veri yüklenemediğinde gösterilen hata ekranı. */
-export function StoryError({ message, onRetry }: StoryErrorProps) {
+export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
   return (
-    <CardShell className="bg-orange text-ink">
+    <CardShell className={`bg-orange text-ink ${onClose ? "pt-[max(18.5cqw,52px)]!" : ""}`}>
       <Burst
         color="#c6f432"
         className="absolute -right-[20cqw] top-[18cqw] -z-10 size-[64cqw]"
       />
-      <StateTopBar />
+      <StateTopBar onClose={onClose} />
 
       <div role="alert" className="flex h-full flex-col">
         <p className="text-[3.6cqw] font-bold uppercase tracking-[0.16em]">
@@ -140,12 +152,12 @@ export function StoryError({ message, onRetry }: StoryErrorProps) {
           >
             Tekrar dene
           </button>
-          <Link
-            href="/"
+          <ReturnAction
+            onClose={onClose}
             className="inline-flex w-full items-center justify-center rounded-full border-[0.6cqw] border-ink px-[6cqw] py-[3.4cqw] text-[4.2cqw] font-bold transition-colors hover:bg-ink/10 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
-            Ana sayfaya dön
-          </Link>
+            {onClose ? "Hikâyeyi kapat" : "Ana sayfaya dön"}
+          </ReturnAction>
         </div>
       </div>
     </CardShell>
@@ -153,9 +165,9 @@ export function StoryError({ message, onRetry }: StoryErrorProps) {
 }
 
 /** Henüz hiç katılım yokken (`participants === 0`) gösterilen boş durum ekranı. */
-export function StoryEmpty({ isDemo }: { isDemo: boolean }) {
+export function StoryEmpty({ isDemo, onClose }: CloseProps & { isDemo: boolean }) {
   return (
-    <CardShell className="bg-blue text-paper">
+    <CardShell className={`bg-blue text-paper ${onClose ? "pt-[max(18.5cqw,52px)]!" : ""}`}>
       <Arch
         color="#ff4fb6"
         className="absolute -bottom-[2cqw] -left-[16cqw] -z-10 w-[96cqw]"
@@ -165,7 +177,8 @@ export function StoryEmpty({ isDemo }: { isDemo: boolean }) {
         className="absolute right-[8cqw] top-[24cqw] -z-10 size-[18cqw] animate-[spin_16s_linear_infinite]"
       />
       <StateTopBar
-        badge={isDemo ? <DemoBadge size="stage" tone="light" /> : undefined}
+        badge={isDemo ? <DemoBadge size="stage" tone="light" compact={Boolean(onClose)} /> : undefined}
+        onClose={onClose}
       />
 
       <div className="flex h-full flex-col">
@@ -186,12 +199,12 @@ export function StoryEmpty({ isDemo }: { isDemo: boolean }) {
         </p>
 
         <div className="mt-auto">
-          <Link
-            href="/"
+          <ReturnAction
+            onClose={onClose}
             className="inline-flex w-full items-center justify-center rounded-full bg-lime px-[6cqw] py-[4cqw] text-[4.6cqw] font-bold text-ink transition-transform hover:scale-[1.02] focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-95"
           >
-            Ana sayfaya dön
-          </Link>
+            {onClose ? "Hikâyeyi kapat" : "Ana sayfaya dön"}
+          </ReturnAction>
         </div>
       </div>
     </CardShell>

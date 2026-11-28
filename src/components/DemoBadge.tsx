@@ -2,6 +2,7 @@ type DemoBadgeProps = {
   className?: string;
   tone?: "dark" | "light";
   size?: "default" | "stage";
+  compact?: boolean;
 };
 
 /** Örnek veri kullanılırken her zaman görünen küçük uyarı rozeti. */
@@ -9,6 +10,7 @@ export function DemoBadge({
   className = "",
   tone = "dark",
   size = "default",
+  compact = false,
 }: DemoBadgeProps) {
   const palette =
     tone === "dark"
@@ -29,7 +31,7 @@ export function DemoBadge({
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-orange opacity-75" />
         <span className={`relative inline-flex rounded-full bg-orange ${dotSize}`} />
       </span>
-      Önizleme · örnek veri
+      {compact ? "Örnek veri" : "Önizleme · örnek veri"}
     </span>
   );
 }
