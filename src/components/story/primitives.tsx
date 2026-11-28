@@ -2,7 +2,7 @@
 
 import { motion } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
-import { lineUp } from "@/components/story/motion";
+import { lineUp, rise } from "@/components/story/motion";
 
 type MaskLineProps = {
   children: ReactNode;
@@ -28,7 +28,8 @@ export function MaskLine({ children, className = "", style }: MaskLineProps) {
   );
 }
 
-export function Eyebrow({
+/** Cümle düzeninde, normal aralıklı sakin bölüm etiketi. */
+export function CardLead({
   children,
   className = "",
 }: {
@@ -37,8 +38,8 @@ export function Eyebrow({
 }) {
   return (
     <motion.p
-      variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
-      className={`text-[3.6cqw] font-bold uppercase tracking-[0.16em] ${className}`}
+      variants={rise}
+      className={`text-[3.8cqw] font-medium leading-tight ${className}`}
     >
       {children}
     </motion.p>
@@ -55,7 +56,7 @@ export function CardShell({
 }) {
   return (
     <div
-      className={`absolute inset-0 isolate overflow-hidden px-[6cqw] pb-[calc(6.5cqw+var(--story-safe-bottom,0px))] pt-[calc(18.5cqw+var(--story-safe-top,0px))] ${className}`}
+      className={`absolute inset-0 isolate overflow-hidden px-[6cqw] pb-[calc(5.5cqw+var(--story-safe-bottom,0px))] pt-[calc(15.5cqw+var(--story-safe-top,0px))] ${className}`}
     >
       {children}
     </div>

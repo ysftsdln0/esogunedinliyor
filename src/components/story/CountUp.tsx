@@ -1,9 +1,9 @@
 "use client";
 
 import { animate, useReducedMotion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { formatNumber } from "@/lib/format";
-import { EASE_OUT_EXPO } from "@/components/story/motion";
+import { EASE } from "@/components/story/motion";
 
 type CountUpProps = {
   value: number;
@@ -13,6 +13,7 @@ type CountUpProps = {
   delay?: number;
   format?: (value: number) => string;
   className?: string;
+  style?: CSSProperties;
 };
 
 /** Sıfırdan hedef sayıya sayan rakam. Azaltılmış hareket tercihinde direkt sonucu gösterir. */
@@ -22,6 +23,7 @@ export function CountUp({
   delay = 0.2,
   format = formatNumber,
   className,
+  style,
 }: CountUpProps) {
   const ref = useRef<HTMLSpanElement>(null);
   const reduceMotion = useReducedMotion();
@@ -36,7 +38,7 @@ export function CountUp({
     const controls = animate(0, value, {
       duration,
       delay,
-      ease: EASE_OUT_EXPO,
+      ease: EASE,
       onUpdate: (latest) => {
         node.textContent = format(Math.round(latest));
       },
@@ -45,7 +47,11 @@ export function CountUp({
   }, [value, duration, delay, format, reduceMotion]);
 
   return (
-    <span className={`tabular-nums ${className ?? ""}`} aria-label={format(value)}>
+    <span
+      className={`tabular-nums ${className ?? ""}`}
+      style={style}
+      aria-label={format(value)}
+    >
       <span ref={ref} aria-hidden="true">
         {format(reduceMotion ? value : 0)}
       </span>

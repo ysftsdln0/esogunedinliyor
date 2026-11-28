@@ -11,8 +11,8 @@
   --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-archivo), "Arial Narrow", ui-sans-serif, sans-serif;
 
-  --animate-marquee: marquee 22s linear infinite;
-  --animate-eq: eq 0.9s ease-in-out infinite alternate;
+  --animate-marquee: marquee 24s linear infinite;
+  --animate-eq: eq 0.85s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
 
   @keyframes marquee {
     from {

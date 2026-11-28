@@ -149,9 +149,27 @@ export function StoryExperience() {
         <StoryStage />
       </div>
 
-      <p className="hidden text-center text-xs font-medium tracking-wide text-paper/55 md:block">
-        ← / → kart değiştir · Boşluk duraklat · Basılı tut durdur ·{" "}
-        {SITE.disclaimer}
+      <p className="hidden items-center gap-2 text-center text-xs font-normal text-paper/60 md:flex">
+        <span className="inline-flex items-center gap-1">
+          <kbd className="rounded border border-paper/15 bg-paper/8 px-1.5 py-0.5 font-mono text-[11px] text-paper/80">
+            ←
+          </kbd>
+          <kbd className="rounded border border-paper/15 bg-paper/8 px-1.5 py-0.5 font-mono text-[11px] text-paper/80">
+            →
+          </kbd>
+          <span>kart değiştir</span>
+        </span>
+        <span aria-hidden="true">·</span>
+        <span className="inline-flex items-center gap-1">
+          <kbd className="rounded border border-paper/15 bg-paper/8 px-1.5 py-0.5 font-mono text-[11px] text-paper/80">
+            Boşluk
+          </kbd>
+          <span>duraklat</span>
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>Basılı tut durdur</span>
+        <span aria-hidden="true">·</span>
+        <span>{SITE.disclaimer}</span>
       </p>
     </main>
   );

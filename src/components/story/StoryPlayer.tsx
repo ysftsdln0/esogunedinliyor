@@ -21,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
-import { EASE_IN_OUT } from "@/components/story/motion";
+import { EASE } from "@/components/story/motion";
 import { STORY_CARD_DURATION_MS } from "@/config/site";
 
 export type StoryTone = "dark" | "light";
@@ -67,24 +67,24 @@ function isInteractive(target: EventTarget | null): boolean {
 const cardVariants: Variants = {
   enter: (direction: number) => ({
     clipPath: direction > 0 ? "inset(0% 0% 0% 100%)" : "inset(0% 100% 0% 0%)",
-    scale: 1.06,
+    scale: 1.02,
   }),
   center: {
     clipPath: "inset(0% 0% 0% 0%)",
     scale: 1,
-    transition: { duration: 0.6, ease: EASE_IN_OUT },
+    transition: { duration: 0.44, ease: EASE },
   },
   exit: {
-    scale: 0.92,
-    opacity: 0.5,
-    transition: { duration: 0.6, ease: EASE_IN_OUT },
+    scale: 0.96,
+    opacity: 0.65,
+    transition: { duration: 0.44, ease: EASE },
   },
 };
 
 const reducedCardVariants: Variants = {
   enter: { opacity: 0 },
-  center: { opacity: 1, transition: { duration: 0.25 } },
-  exit: { opacity: 0, transition: { duration: 0.25 } },
+  center: { opacity: 1, transition: { duration: 0.2, ease: EASE } },
+  exit: { opacity: 0, transition: { duration: 0.2, ease: EASE } },
 };
 
 export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlayerProps) {
@@ -345,25 +345,33 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
           )}
 
           <div
-            className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-[3cqw] pt-[calc(var(--story-safe-top,0px)+max(3cqw,env(safe-area-inset-top)))] transition-colors duration-500 ${chromeColor}`}
+            className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-[4cqw] pt-[calc(var(--story-safe-top,0px)+max(2.8cqw,env(safe-area-inset-top)))] transition-colors duration-300 ${chromeColor}`}
           >
             <ProgressBars count={cards.length} index={index} progress={progress} />
-            <div className="mt-[2.2cqw] flex items-center justify-between gap-[1.5cqw]">
-              <div className="flex min-w-0 items-center gap-[1.8cqw]">
-                <span className="headline shrink-0 whitespace-nowrap text-[3.8cqw] uppercase">
+            <div className="mt-[2cqw] flex items-center justify-between gap-[2cqw]">
+              <div className="flex min-w-0 items-center gap-[2cqw]">
+                <span className="shrink-0 whitespace-nowrap text-[clamp(10px,3.2cqw,13px)] font-medium leading-none">
                   ESOGÜ Wrapped
                 </span>
-                {isDemo && (
-                  <DemoBadge
-                    size="stage"
-                    compact={embedded}
-                    tone={card.tone === "dark" ? "light" : "dark"}
-                  />
-                )}
+                {isDemo && <DemoBadge size="stage" compact={embedded} />}
               </div>
-              <div className="flex shrink-0 items-center gap-[1.5cqw]">
+              <div className="flex shrink-0 items-center gap-[1.8cqw]">
                 {paused && !hidden && (
-                  <span className="whitespace-nowrap rounded-full bg-current/15 px-[1.8cqw] py-[0.5cqw] text-[clamp(8.5px,2.5cqw,11px)] font-bold uppercase tracking-wider">
+                  <span
+                    role="status"
+                    className="inline-flex items-center gap-[1cqw] whitespace-nowrap text-[clamp(9px,2.8cqw,12px)] font-medium leading-none opacity-80"
+                  >
+                    <svg
+                      viewBox="0 0 16 16"
+                      className="size-[3cqw] min-h-[10px] min-w-[10px] max-h-3.5 max-w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M5.5 3.5v9M10.5 3.5v9" />
+                    </svg>
                     Durdu
                   </span>
                 )}
@@ -373,15 +381,18 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
                     onClick={onClose}
                     data-story-interactive
                     aria-label="Hikâyeyi kapat"
-                    className="pointer-events-auto grid size-[7.5cqw] min-h-6 min-w-6 max-h-10 max-w-10 shrink-0 place-items-center rounded-full text-[5cqw] leading-none transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                    className="pointer-events-auto grid size-[7.5cqw] min-h-6 min-w-6 max-h-9 max-w-9 shrink-0 place-items-center rounded-lg leading-none transition-colors duration-150 hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
                   >
-                    <svg viewBox="0 0 24 24" className="size-[60%]" aria-hidden="true">
-                      <path
-                        d="M5 5l14 14M19 5L5 19"
-                        stroke="currentColor"
-                        strokeWidth="2.6"
-                        strokeLinecap="round"
-                      />
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="size-[55%]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M6 6l12 12M18 6L6 18" />
                     </svg>
                   </button>
                 ) : (
@@ -389,15 +400,18 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
                     href="/"
                     data-story-interactive
                     aria-label="Hikâyeden çık"
-                    className="pointer-events-auto grid size-[7.5cqw] max-h-10 max-w-10 shrink-0 place-items-center rounded-full text-[5cqw] leading-none transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                    className="pointer-events-auto grid size-[7.5cqw] max-h-9 max-w-9 shrink-0 place-items-center rounded-lg leading-none transition-colors duration-150 hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
                   >
-                    <svg viewBox="0 0 24 24" className="size-[60%]" aria-hidden="true">
-                      <path
-                        d="M5 5l14 14M19 5L5 19"
-                        stroke="currentColor"
-                        strokeWidth="2.6"
-                        strokeLinecap="round"
-                      />
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="size-[55%]"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M6 6l12 12M18 6L6 18" />
                     </svg>
                   </Link>
                 )}
