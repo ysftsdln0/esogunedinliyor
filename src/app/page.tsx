@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
 import { Countdown } from "@/components/landing/Countdown";
+import { CoverWall, CoverWallFallback } from "@/components/landing/CoverWall";
 import { Marquee } from "@/components/landing/Marquee";
 import { StoryPhonePreview } from "@/components/landing/StoryPhonePreview";
-import { Arch, Blob, Burst, Rings, Sparkle } from "@/components/shapes";
 import { REVEAL_AT, SITE } from "@/config/site";
 import { formatNumber, formatYears, minutesToYears } from "@/lib/format";
 import { getCampusStats } from "@/lib/stats";
@@ -26,7 +26,12 @@ const MARQUEE = [
 async function HeroDemoBadge() {
   const stats = await getCampusStats();
   if (stats.source !== "demo") return null;
-  return <DemoBadge className="whitespace-nowrap" />;
+  return <DemoBadge className="text-ink" />;
+}
+
+async function HeroCoverWall() {
+  const stats = await getCampusStats();
+  return <CoverWall artists={stats.topArtists} />;
 }
 
 async function Participation() {
@@ -37,23 +42,23 @@ async function Participation() {
     <>
       {stats.participants > 0 ? (
         <>
-          <p className="headline text-[clamp(5rem,26vw,12rem)] tabular-nums">
+          <p className="headline text-[clamp(4.5rem,20vw,10.5rem)] tabular-nums">
             {formatNumber(stats.participants)}
           </p>
-          <p className="headline mt-1 text-[clamp(2rem,8vw,3.6rem)] uppercase">
+          <p className="headline mt-2 text-[clamp(2rem,7vw,3.5rem)] uppercase">
             ESOGÜ’lü katıldı
           </p>
-          <p className="mt-4 max-w-sm text-base font-medium">
+          <p className="mt-6 max-w-sm text-base font-normal leading-relaxed text-ink/85">
             Toplam {formatNumber(stats.totalMinutes)} dakika. Arka arkaya
             çalsan {formatYears(years)} yıl sürerdi.
           </p>
         </>
       ) : (
         <>
-          <p className="headline text-[clamp(3.4rem,15vw,7rem)] uppercase">
+          <p className="headline text-[clamp(3.25rem,14vw,6.5rem)] uppercase">
             İlk sen ol
           </p>
-          <p className="mt-4 max-w-sm text-base font-medium">
+          <p className="mt-6 max-w-sm text-base font-normal leading-relaxed text-ink/85">
             Henüz katılım yok. Yükleme açıldığında sayaç burada dönmeye
             başlayacak.
           </p>
@@ -65,9 +70,9 @@ async function Participation() {
 
 function ParticipationFallback() {
   return (
-    <div aria-hidden="true" className="animate-pulse">
-      <div className="h-[clamp(4.5rem,22vw,10rem)] w-3/4 rounded-xl bg-ink/15" />
-      <div className="mt-3 h-10 w-2/3 rounded-xl bg-ink/15" />
+    <div aria-hidden="true">
+      <div className="h-[clamp(4.5rem,20vw,9rem)] w-3/4 rounded-xl bg-ink/12" />
+      <div className="mt-4 h-10 w-2/3 rounded-xl bg-ink/12" />
     </div>
   );
 }
@@ -75,66 +80,78 @@ function ParticipationFallback() {
 export default function Home() {
   return (
     <main className="min-h-dvh overflow-x-clip bg-paper text-ink">
-      <section className="relative isolate flex min-h-dvh flex-col justify-between gap-4 overflow-hidden bg-lime px-5 py-5 sm:gap-5 sm:px-10 sm:py-6 lg:py-8">
-        <Blob
-          color="#ff4fb6"
-          className="pointer-events-none absolute -right-[16vw] -top-[12vw] -z-10 w-[56vw] max-w-[560px] animate-[spin_40s_linear_infinite] sm:-right-[12vw] sm:-top-[14vw] sm:w-[46vw]"
-        />
-        <Arch
-          color="#3d2bff"
-          className="pointer-events-none absolute -bottom-1 -right-[14vw] -z-10 w-[44vw] max-w-[400px] sm:-right-[6vw] sm:w-[30vw]"
-        />
-        <Burst
-          color="#ff7a1a"
-          className="pointer-events-none absolute right-[5vw] top-[34%] -z-10 w-[17vw] max-w-[160px] animate-[spin_18s_linear_infinite] sm:right-[7vw] sm:top-[44%] sm:w-[13vw]"
-        />
-
-        <header className="flex items-start justify-between gap-3 sm:items-center">
-          <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-            <span className="headline-wide text-lg lowercase tracking-tight">
+      <section className="flex min-h-dvh flex-col justify-between gap-8 bg-lime px-6 py-6 sm:px-10 sm:py-8">
+        <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="headline-wide text-lg lowercase">
               {SITE.handle}
             </span>
             <Suspense fallback={null}>
               <HeroDemoBadge />
             </Suspense>
           </div>
-          <span className="shrink-0 rounded-full bg-ink px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-lime">
+          <span className="shrink-0 text-sm font-medium text-ink/75 tabular-nums">
             Wrapped {SITE.year}
           </span>
         </header>
 
-        <h1 className="headline my-auto text-[length:clamp(3.6rem,min(20.5vw,20dvh),15rem)] leading-[0.94]! uppercase">
-          <span className="block">ESOGÜ</span>
-          <span className="block text-paper [-webkit-text-stroke:0.035em_#0b0b0b]">
-            ne
-          </span>
-          <span className="mt-[0.12em] block">dinliyor?</span>
-        </h1>
+        <div className="mx-auto my-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
+          <div className="flex flex-col items-start">
+            <h1 className="headline text-[clamp(3.75rem,12vw,9.5rem)] leading-[0.94]! uppercase">
+              <span className="block">ESOGÜ</span>
+              <span className="block">ne</span>
+              <span className="mt-[0.06em] block">dinliyor?</span>
+            </h1>
 
-        <div className="grid max-w-3xl gap-4 sm:grid-cols-[1.2fr_1fr] sm:items-end sm:gap-6">
-          <p className="text-[15px] font-semibold leading-snug sm:text-base lg:text-lg">
-            Eskişehir Osmangazi’nin müzik yılı tek hikâyede: kampüsün bir
-            numaralı sanatçısı, en çok dönen şarkılar, fakülteler arası kapışma
-            ve kimsenin bilmediği niş köşe.
-          </p>
-          <div className="flex flex-col items-start gap-2.5 sm:gap-3">
-            <a
-              href="#kampus-hikayesi"
-              className="group inline-flex items-center gap-3 rounded-full bg-ink py-3 pl-6 pr-4 text-base font-bold text-lime transition-transform hover:-rotate-2 hover:scale-[1.03] focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-ink active:scale-95 sm:py-3.5 sm:pl-7 sm:pr-5 sm:text-lg"
-            >
-              Hikâyeyi gör
-              <span className="grid size-8 place-items-center rounded-full bg-lime text-ink transition-transform group-hover:translate-x-1 sm:size-9">
-                →
+            <p className="mt-6 max-w-md text-base font-normal leading-relaxed text-ink/85 sm:text-lg">
+              Eskişehir Osmangazi’nin müzik yılı tek hikâyede: kampüsün bir
+              numaralı sanatçısı, en çok dönen şarkılar, fakülteler arası
+              kapışma ve kimsenin bilmediği niş köşe.
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              <a
+                href="#kampus-hikayesi"
+                className="group inline-flex h-12 items-center gap-3 rounded-xl bg-ink px-6 text-base font-medium text-lime transition-[background-color,transform] duration-150 hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98]"
+              >
+                Hikâyeyi gör
+                <svg
+                  viewBox="0 0 16 16"
+                  className="size-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 8h10M9 4l4 4-4 4" />
+                </svg>
+              </a>
+
+              <span
+                aria-disabled="true"
+                className="inline-flex h-12 items-center gap-2 rounded-xl border border-ink/25 px-4 text-sm font-normal text-ink/75"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 rounded-full bg-ink/50"
+                />
+                Yükleme yakında açılıyor
               </span>
-            </a>
-            <span
-              aria-disabled="true"
-              className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border-2 border-dashed border-ink/50 px-3.5 py-1.5 text-xs font-semibold text-ink/75 sm:px-4 sm:py-2 sm:text-sm"
-            >
-              <span className="size-2 rounded-full bg-ink/45" />
-              Yükleme yakında açılıyor
-            </span>
+            </div>
           </div>
+
+          <div className="w-full">
+            <Suspense fallback={<CoverWallFallback />}>
+              <HeroCoverWall />
+            </Suspense>
+          </div>
+        </div>
+
+        <div className="mx-auto hidden w-full max-w-6xl border-t border-ink/15 pt-4 text-xs font-normal text-ink/70 sm:flex sm:items-center sm:justify-between">
+          <span>Eskişehir Osmangazi Üniversitesi · {SITE.year}</span>
+          <span>{SITE.disclaimer}</span>
         </div>
       </section>
 
@@ -143,45 +160,29 @@ export default function Home() {
       <Marquee items={MARQUEE} />
 
       <section className="grid md:grid-cols-2">
-        <div className="relative isolate overflow-hidden bg-blue px-5 py-12 text-paper sm:px-10 sm:py-16">
-          <Rings
-            color="#c6f432"
-            className="absolute -bottom-24 -right-24 -z-10 w-80 opacity-60"
-          />
-          <p className="text-sm font-bold uppercase tracking-[0.18em] text-lime">
-            Büyük açılış
-          </p>
-          <h2 className="headline mt-2 text-[clamp(3rem,13vw,6rem)] uppercase">
+        <div className="bg-blue px-6 py-12 text-paper sm:px-10 sm:py-16">
+          <h2 className="headline text-[clamp(3rem,11vw,5.5rem)] uppercase">
             Açılışa kalan
           </h2>
-          <div className="mt-6 max-w-xl">
+          <div className="mt-8 max-w-xl">
             <Countdown target={REVEAL_AT} />
           </div>
-          <p className="mt-5 text-base font-medium text-paper/80">
-            Kampüs hikâyesi {revealLabel} itibarıyla herkese açılıyor.
+          <p className="mt-6 text-base font-normal text-paper/80">
+            Kampüs hikâyesi {revealLabel} itibarıyla herkese açılıyor
           </p>
         </div>
 
-        <div className="relative isolate overflow-hidden bg-pink px-5 py-12 sm:px-10 sm:py-16">
-          <Sparkle
-            color="#0b0b0b"
-            className="absolute right-6 top-8 -z-10 w-16 animate-[spin_12s_linear_infinite] sm:w-24"
-          />
-          <p className="text-sm font-bold uppercase tracking-[0.18em]">
-            Şu ana kadar
-          </p>
-          <div className="mt-2">
-            <Suspense fallback={<ParticipationFallback />}>
-              <Participation />
-            </Suspense>
-          </div>
+        <div className="bg-pink px-6 py-12 text-ink sm:px-10 sm:py-16">
+          <Suspense fallback={<ParticipationFallback />}>
+            <Participation />
+          </Suspense>
         </div>
       </section>
 
-      <footer className="flex flex-col gap-2 bg-ink px-5 py-8 text-sm text-paper/70 sm:flex-row sm:items-center sm:justify-between sm:px-10">
+      <footer className="flex flex-col gap-2 bg-ink px-6 py-8 text-sm font-normal text-paper/70 sm:flex-row sm:items-center sm:justify-between sm:px-10">
         <span>
           <span className="headline-wide text-paper">{SITE.handle}</span> ·
-          ESOGÜ öğrencileri için, gönüllü bir proje.
+          ESOGÜ öğrencileri için gönüllü bir proje
         </span>
         <span>{SITE.disclaimer}</span>
       </footer>

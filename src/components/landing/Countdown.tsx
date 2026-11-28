@@ -18,10 +18,10 @@ function splitDuration(totalSeconds: number): Unit[] {
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   return [
-    { label: "gün", value: days },
-    { label: "saat", value: hours },
-    { label: "dakika", value: minutes },
-    { label: "saniye", value: seconds },
+    { label: "Gün", value: days },
+    { label: "Saat", value: hours },
+    { label: "Dakika", value: minutes },
+    { label: "Saniye", value: seconds },
   ];
 }
 
@@ -39,34 +39,34 @@ export function Countdown({ target }: { target: string }) {
   if (remaining === 0) {
     return (
       <p className="headline text-[clamp(3rem,12vw,6.5rem)] uppercase">
-        Hikâye yayında!
+        Hikâye yayında
       </p>
     );
   }
 
   const units = remaining === null ? null : splitDuration(remaining);
-  const labels = ["gün", "saat", "dakika", "saniye"];
+  const labels = ["Gün", "Saat", "Dakika", "Saniye"];
 
   return (
     <div
-      className="grid grid-cols-4 gap-2 sm:gap-3"
+      className="grid grid-cols-4 gap-3"
       role="timer"
       aria-live="off"
       aria-label={
         units
-          ? units.map((u) => `${u.value} ${u.label}`).join(", ")
+          ? units.map((u) => `${u.value} ${u.label.toLocaleLowerCase("tr-TR")}`).join(", ")
           : "Geri sayım yükleniyor"
       }
     >
       {labels.map((label, i) => (
         <div
           key={label}
-          className="flex flex-col items-start rounded-2xl bg-ink px-3 pb-3 pt-2 text-lime sm:px-4"
+          className="flex flex-col items-start rounded-xl bg-ink px-3 py-3 text-lime sm:px-4 sm:py-4"
         >
-          <span className="headline text-[clamp(2.6rem,11vw,5.5rem)] tabular-nums">
+          <span className="headline text-[clamp(2.5rem,10vw,5rem)] tabular-nums">
             {units ? pad(units[i].value) : "––"}
           </span>
-          <span className="mt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-paper/70">
+          <span className="mt-2 text-xs font-normal text-paper/70">
             {label}
           </span>
         </div>

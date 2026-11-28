@@ -65,8 +65,8 @@ export function StoryPhonePreview() {
           >
             Kampüsün <br className="hidden md:block" />hikâyesi
           </h2>
-          <p className="mt-4 hidden max-w-xs text-base font-medium text-ink/75 md:block">
-            ESOGÜ’nün müzik yılını telefonun ekranından izle.
+          <p className="mt-4 hidden max-w-xs text-base font-normal text-ink/75 md:block">
+            ESOGÜ’nün müzik yılını telefonun ekranından izle
           </p>
         </div>
 
@@ -89,7 +89,7 @@ export function StoryPhonePreview() {
                 <StoryStage active={inView} onClose={() => setPlaying(false)} />
               ) : (
                 <div className="story-phone-idle flex h-full flex-col items-center justify-center gap-[6cqw] bg-blue px-[7cqw] text-center text-paper">
-                  <span className="text-[clamp(11px,4.2cqw,14px)] font-semibold">
+                  <span className="text-[clamp(11px,4cqw,14px)] font-medium text-paper/80">
                     {SITE.name} {SITE.year}
                   </span>
                   <p className="headline text-[clamp(1.75rem,14cqw,3.5rem)] leading-none! uppercase">
@@ -97,7 +97,7 @@ export function StoryPhonePreview() {
                   </p>
                   <span
                     aria-hidden="true"
-                    className="story-phone-cta inline-flex min-h-11 items-center gap-2 rounded-full bg-lime px-[5.5cqw] py-2 text-[clamp(12px,4.6cqw,16px)] font-bold text-ink"
+                    className="story-phone-cta inline-flex min-h-11 items-center gap-2 rounded-[2.6cqw] bg-lime px-[5.5cqw] py-2 text-[clamp(12px,4.4cqw,16px)] font-medium text-ink"
                   >
                     <svg
                       width="16"
