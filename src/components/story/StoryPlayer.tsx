@@ -261,7 +261,7 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
           </AnimatePresence>
 
           <div
-            className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-[3cqw] pt-[max(3cqw,env(safe-area-inset-top))] transition-colors duration-500 ${chromeColor}`}
+            className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-[3cqw] pt-[calc(var(--story-safe-top,0px)+max(3cqw,env(safe-area-inset-top)))] transition-colors duration-500 ${chromeColor}`}
           >
             <ProgressBars count={cards.length} index={index} progress={progress} />
             <div className="mt-[2.2cqw] flex items-center justify-between gap-[1.5cqw]">
@@ -342,7 +342,7 @@ function PlayerControl({
       aria-label={label}
       onClick={onClick}
       disabled={disabled}
-      className="grid h-11 flex-1 place-items-center transition-colors hover:bg-paper/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime disabled:opacity-35"
+      className="grid h-11 flex-1 place-items-center pb-1.5 transition-colors hover:bg-paper/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime disabled:opacity-35"
     >
       <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={path} />

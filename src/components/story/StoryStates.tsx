@@ -32,7 +32,7 @@ function ReturnAction({
 
 function StateTopBar({ badge, onClose }: CloseProps & { badge?: ReactNode }) {
   return (
-    <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-[1.5cqw] px-[3cqw] pt-[max(4cqw,env(safe-area-inset-top))]">
+    <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-[1.5cqw] px-[3cqw] pt-[calc(var(--story-safe-top,0px)+max(4cqw,env(safe-area-inset-top)))]">
       <div className={`flex min-w-0 items-center gap-[1.8cqw] ${onClose ? "flex-wrap" : ""}`}>
         <span className="headline shrink-0 whitespace-nowrap text-[3.8cqw] uppercase">
           {SITE.name}
@@ -119,7 +119,7 @@ type StoryErrorProps = CloseProps & {
 /** Veri yüklenemediğinde gösterilen hata ekranı. */
 export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
   return (
-    <CardShell className={`bg-orange text-ink ${onClose ? "pt-[max(18.5cqw,52px)]!" : ""}`}>
+    <CardShell className={`bg-orange text-ink ${onClose ? "pt-[calc(max(18.5cqw,52px)+var(--story-safe-top,0px))]!" : ""}`}>
       <Burst
         color="#c6f432"
         className="absolute -right-[20cqw] top-[18cqw] -z-10 size-[64cqw]"
@@ -167,7 +167,7 @@ export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
 /** Henüz hiç katılım yokken (`participants === 0`) gösterilen boş durum ekranı. */
 export function StoryEmpty({ isDemo, onClose }: CloseProps & { isDemo: boolean }) {
   return (
-    <CardShell className={`bg-blue text-paper ${onClose ? "pt-[max(18.5cqw,52px)]!" : ""}`}>
+    <CardShell className={`bg-blue text-paper ${onClose ? "pt-[calc(max(18.5cqw,52px)+var(--story-safe-top,0px))]!" : ""}`}>
       <Arch
         color="#ff4fb6"
         className="absolute -bottom-[2cqw] -left-[16cqw] -z-10 w-[96cqw]"

@@ -73,7 +73,6 @@ export function StoryPhonePreview() {
         <div ref={scene} className="story-phone-scene">
           <canvas ref={canvas} className="story-phone-model" aria-hidden="true" />
           <div ref={frame} className="story-phone-frame" data-playing={started}>
-            <div className="story-phone-camera" aria-hidden="true" />
             <div
               ref={screen}
               tabIndex={-1}
@@ -81,28 +80,31 @@ export function StoryPhonePreview() {
               aria-label="Hikâye telefonu"
               className="story-phone-screen"
             >
+              <div className="story-phone-island" aria-hidden="true" />
               {started ? (
                 <StoryStage active={inView} onClose={() => setPlaying(false)} />
               ) : (
-                <div className="flex h-full flex-col items-center justify-center gap-6 bg-blue px-4 text-center text-paper">
-                  <span className="text-sm font-semibold">{SITE.name} {SITE.year}</span>
-                  <p className="headline text-[clamp(2rem,14cqw,3.5rem)] leading-none! uppercase">
+                <div className="story-phone-idle flex h-full flex-col items-center justify-center gap-[6cqw] bg-blue px-[7cqw] text-center text-paper">
+                  <span className="text-[clamp(11px,4.2cqw,14px)] font-semibold">
+                    {SITE.name} {SITE.year}
+                  </span>
+                  <p className="headline text-[clamp(1.75rem,14cqw,3.5rem)] leading-none! uppercase">
                     ESOGÜ<br />ne dinliyor?
                   </p>
                   <button
                     type="button"
                     onClick={() => setPlaying(true)}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-lime px-4 py-2 font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-paper"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-lime px-[5.5cqw] py-2 text-[clamp(12px,4.6cqw,16px)] font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-paper"
                   >
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="shrink-0">
                       <path d="M4 2.5v11L13 8z" />
                     </svg>
                     Hikâyeyi oynat
                   </button>
                 </div>
               )}
+              <div className="story-phone-home-bar" aria-hidden="true" />
             </div>
-            <div className="story-phone-home-bar" aria-hidden="true" />
           </div>
         </div>
       </div>

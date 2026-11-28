@@ -55,7 +55,7 @@ export function CardShell({
 }) {
   return (
     <div
-      className={`absolute inset-0 isolate overflow-hidden px-[6cqw] pb-[6.5cqw] pt-[18.5cqw] ${className}`}
+      className={`absolute inset-0 isolate overflow-hidden px-[6cqw] pb-[6.5cqw] pt-[calc(18.5cqw+var(--story-safe-top,0px))] ${className}`}
     >
       {children}
     </div>
