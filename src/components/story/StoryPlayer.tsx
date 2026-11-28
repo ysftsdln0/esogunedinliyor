@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -37,6 +38,8 @@ export interface StoryCardDef {
   tone: StoryTone;
   /** Son kart gibi kendiliğinden geçmemesi gereken kartlar için `false`. */
   autoAdvance?: boolean;
+  /** Alt kısımda etkileşimli düğmeler içeren kartlar (gömülü dokunma katmanını kısaltır). */
+  hasFooterActions?: boolean;
   render: (api: StoryApi) => ReactNode;
 }
 
@@ -94,6 +97,7 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
 
   const holdTimer = useRef<number | null>(null);
   const heldRef = useRef(false);
+  const suppressTapClickRef = useRef(false);
   const player = useRef<HTMLDivElement>(null);
 
   const { index, direction, nonce } = position;
@@ -224,6 +228,54 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
     }
   };
 
+  const onTapZonePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic events in tests may not have an active pointerId.
+    }
+    clearHoldTimer();
+    heldRef.current = false;
+    suppressTapClickRef.current = false;
+    holdTimer.current = window.setTimeout(() => {
+      heldRef.current = true;
+      suppressTapClickRef.current = true;
+      setHeld(true);
+    }, HOLD_DELAY_MS);
+  };
+
+  const onTapZonePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    clearHoldTimer();
+    if (heldRef.current) {
+      heldRef.current = false;
+      setHeld(false);
+    }
+  };
+
+  const cancelTapZoneHold = () => {
+    clearHoldTimer();
+    if (heldRef.current) {
+      heldRef.current = false;
+      setHeld(false);
+    }
+  };
+
+  const handleTapZoneClick = (
+    event: ReactMouseEvent<HTMLButtonElement>,
+    action: () => void,
+  ) => {
+    if (suppressTapClickRef.current) {
+      suppressTapClickRef.current = false;
+      if (event.detail !== 0) return;
+    }
+    action();
+    if (event.detail !== 0) {
+      player.current?.focus({ preventScroll: true });
+    }
+  };
+
   if (!card) return null;
 
   const chromeColor = card.tone === "dark" ? "text-paper" : "text-ink";
@@ -233,14 +285,15 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
       <div
         ref={player}
         tabIndex={embedded ? -1 : undefined}
+        data-story-tone={card.tone}
         className="absolute inset-0"
       >
         <div
-          className={`absolute inset-x-0 top-0 touch-manipulation select-none [-webkit-touch-callout:none] ${embedded ? "bottom-11" : "bottom-0"}`}
-          onPointerDown={onPointerDown}
-          onPointerUp={onPointerUp}
-          onPointerCancel={cancelHold}
-          onPointerLeave={cancelHold}
+          className="absolute inset-0 touch-manipulation select-none [-webkit-touch-callout:none]"
+          onPointerDown={embedded ? undefined : onPointerDown}
+          onPointerUp={embedded ? undefined : onPointerUp}
+          onPointerCancel={embedded ? undefined : cancelHold}
+          onPointerLeave={embedded ? undefined : cancelHold}
           onContextMenu={(event) => event.preventDefault()}
           role="region"
           aria-roledescription="hikâye"
@@ -260,6 +313,37 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
             </motion.div>
           </AnimatePresence>
 
+          {embedded && (
+            <div
+              className={`absolute inset-x-0 top-0 z-10 flex ${chromeColor} ${
+                card.hasFooterActions
+                  ? "bottom-[calc(22cqw+var(--story-safe-bottom,0px))]"
+                  : "bottom-0"
+              }`}
+            >
+              <button
+                type="button"
+                aria-label="Önceki kart"
+                onPointerDown={onTapZonePointerDown}
+                onPointerUp={onTapZonePointerUp}
+                onPointerCancel={cancelTapZoneHold}
+                onLostPointerCapture={cancelTapZoneHold}
+                onClick={(event) => handleTapZoneClick(event, prev)}
+                className="h-full w-[30%] cursor-pointer bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-current"
+              />
+              <button
+                type="button"
+                aria-label="Sonraki kart"
+                onPointerDown={onTapZonePointerDown}
+                onPointerUp={onTapZonePointerUp}
+                onPointerCancel={cancelTapZoneHold}
+                onLostPointerCapture={cancelTapZoneHold}
+                onClick={(event) => handleTapZoneClick(event, next)}
+                className="h-full flex-1 cursor-pointer bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-current"
+              />
+            </div>
+          )}
+
           <div
             className={`pointer-events-none absolute inset-x-0 top-0 z-20 px-[3cqw] pt-[calc(var(--story-safe-top,0px)+max(3cqw,env(safe-area-inset-top)))] transition-colors duration-500 ${chromeColor}`}
           >
@@ -277,13 +361,30 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
                   />
                 )}
               </div>
-              {!embedded && (
-                <div className="flex shrink-0 items-center gap-[1.5cqw]">
-                  {paused && !hidden && (
-                    <span className="whitespace-nowrap rounded-full bg-current/15 px-[1.8cqw] py-[0.5cqw] text-[clamp(8.5px,2.5cqw,11px)] font-bold uppercase tracking-wider">
-                      Durdu
-                    </span>
-                  )}
+              <div className="flex shrink-0 items-center gap-[1.5cqw]">
+                {paused && !hidden && (
+                  <span className="whitespace-nowrap rounded-full bg-current/15 px-[1.8cqw] py-[0.5cqw] text-[clamp(8.5px,2.5cqw,11px)] font-bold uppercase tracking-wider">
+                    Durdu
+                  </span>
+                )}
+                {onClose ? (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    data-story-interactive
+                    aria-label="Hikâyeyi kapat"
+                    className="pointer-events-auto grid size-[7.5cqw] min-h-6 min-w-6 max-h-10 max-w-10 shrink-0 place-items-center rounded-full text-[5cqw] leading-none transition-colors hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                  >
+                    <svg viewBox="0 0 24 24" className="size-[60%]" aria-hidden="true">
+                      <path
+                        d="M5 5l14 14M19 5L5 19"
+                        stroke="currentColor"
+                        strokeWidth="2.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </button>
+                ) : (
                   <Link
                     href="/"
                     data-story-interactive
@@ -299,8 +400,8 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
                       />
                     </svg>
                   </Link>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
 
@@ -308,46 +409,8 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
             {`${index + 1} / ${cards.length}: ${card.label}`}
           </p>
         </div>
-        {onClose && (
-          <div role="group" aria-label="Hikâye kontrolleri" className="absolute inset-x-0 bottom-0 z-30 flex h-11 justify-center bg-ink text-paper">
-            <PlayerControl label="Önceki kart" onClick={prev} disabled={index === 0} path="m15 5-7 7 7 7" />
-            <PlayerControl
-              label={manualPause ? "Oynatmaya devam et" : "Hikâyeyi duraklat"}
-              onClick={togglePause}
-              path={manualPause ? "m9 5 10 7-10 7V5Z" : "M9 5v14m6-14v14"}
-            />
-            <PlayerControl label="Sonraki kart" onClick={next} disabled={index === cards.length - 1} path="m9 5 7 7-7 7" />
-            <PlayerControl label="Hikâyeyi kapat" onClick={onClose} path="m6 6 12 12M18 6 6 18" />
-          </div>
-        )}
       </div>
     </MotionConfig>
-  );
-}
-
-function PlayerControl({
-  label,
-  onClick,
-  disabled,
-  path,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  path: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      disabled={disabled}
-      className="grid h-11 flex-1 place-items-center pb-1.5 transition-colors hover:bg-paper/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime disabled:opacity-35"
-    >
-      <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d={path} />
-      </svg>
-    </button>
   );
 }
 

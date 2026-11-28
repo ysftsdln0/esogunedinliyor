@@ -126,7 +126,7 @@ export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
       />
       <StateTopBar onClose={onClose} />
 
-      <div role="alert" className="flex h-full flex-col">
+      <div role="alert" data-story-tone="light" className="flex h-full flex-col">
         <p className="text-[3.6cqw] font-bold uppercase tracking-[0.16em]">
           Bağlantı sorunu
         </p>

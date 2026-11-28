@@ -94,6 +94,7 @@ function buildStoryCards(
     label: "Sen ve ESOGÜ",
     tone: "light",
     autoAdvance: false,
+    hasFooterActions: true,
     render: ({ restart }) => (
       <PersonalCard
         campus={campus}

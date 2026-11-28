@@ -71,6 +71,7 @@
 
 .story-phone-screen {
   --story-safe-top: 10.6cqw;
+  --story-safe-bottom: max(10px, 4cqw);
 
   position: relative;
   min-width: 0;
@@ -138,12 +139,16 @@
 }
 
 .story-phone-home-bar {
-  bottom: clamp(4px, 1.8cqw, 7px);
+  bottom: clamp(5px, 2cqw, 8px);
   width: 34%;
-  height: clamp(2.5px, 1.15cqw, 4.5px);
+  height: clamp(3px, 1.25cqw, 4.5px);
   border-radius: 9999px;
-  background: rgb(255 255 255 / 44%);
-  box-shadow: 0 0 1px rgb(0 0 0 / 35%);
+  background: rgb(244 241 234 / 52%);
+  transition: background-color 0.4s ease;
+}
+
+.story-phone-screen:has([data-story-tone="light"]) .story-phone-home-bar {
+  background: rgb(11 11 11 / 38%);
 }
 
 .story-phone-idle {
