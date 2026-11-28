@@ -1,60 +1,98 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Burst, Rings, Sparkle } from "@/components/shapes";
+import { CoverArt } from "@/components/CoverArt";
 import { CountUp } from "@/components/story/CountUp";
-import { pop, rise, stagger } from "@/components/story/motion";
-import { CardShell, Eyebrow, MaskLine } from "@/components/story/primitives";
+import { rise, scaleIn, slideIn, stagger } from "@/components/story/motion";
+import { CardLead, CardShell, MaskLine } from "@/components/story/primitives";
 import { fitSize } from "@/lib/fit";
-import { describeShare, formatNumber, formatShare, formatYears, minutesToYears } from "@/lib/format";
+import {
+  describeShare,
+  formatNumber,
+  formatShare,
+  formatYears,
+  minutesToYears,
+} from "@/lib/format";
 import type { CampusStats } from "@/lib/types";
-
-const spin = (seconds: number) => ({
-  animate: { rotate: 360 },
-  transition: { duration: seconds, repeat: Infinity, ease: "linear" as const },
-});
 
 /** 1 · Katılım */
 export function ParticipationCard({ campus }: { campus: CampusStats }) {
   const years = minutesToYears(campus.totalMinutes);
+  const mosaic = [
+    ...campus.topArtists.slice(0, 10).map((a) => ({
+      key: `a-${a.rank}`,
+      name: a.name,
+      imageUrl: a.imageUrl,
+    })),
+    ...campus.topTracks.slice(0, 6).map((t) => ({
+      key: `t-${t.rank}`,
+      name: t.title,
+      imageUrl: t.imageUrl,
+    })),
+  ].slice(0, 12);
+
   return (
     <CardShell className="bg-blue text-paper">
-      <motion.div {...spin(40)} className="absolute -bottom-[30cqw] -left-[30cqw] -z-10 size-[95cqw]">
-        <Rings color="#c6f432" count={5} className="size-full" />
-      </motion.div>
-      <motion.div {...spin(14)} className="absolute right-[6cqw] top-[24cqw] -z-10 size-[16cqw]">
-        <Sparkle color="#ff7a1a" className="size-full" />
-      </motion.div>
-
-      <motion.div variants={stagger(0.1, 0.12)} initial="hidden" animate="show" className="flex h-full flex-col">
-        <Eyebrow className="text-lime">ESOGÜ Wrapped {campus.year}</Eyebrow>
-        <MaskLine className="headline mt-[3cqw] text-[14cqw] uppercase">Bu yıl</MaskLine>
-        <motion.div variants={rise} className="mt-[1cqw] shrink-0">
-          <CountUp
-            value={campus.participants}
-            className="headline block text-[35cqw] leading-[0.88]! text-lime"
-          />
-        </motion.div>
-        <MaskLine className="headline mt-[1cqw] text-[14cqw] uppercase">ESOGÜ’lü</MaskLine>
-        <MaskLine className="headline text-[14cqw] uppercase">katıldı</MaskLine>
-
-        <div className="mt-auto flex flex-col gap-[3cqw]">
-          <motion.div
-            variants={rise}
-            className="-rotate-2 self-start rounded-[3cqw] bg-lime px-[4.5cqw] py-[3cqw] text-ink"
-          >
-            <p className="text-[3.4cqw] font-bold uppercase tracking-[0.14em]">Toplam dinleme</p>
-            <p className="headline text-[11cqw]">
-              <CountUp value={campus.totalMinutes} duration={2} delay={0.6} /> dk
-            </p>
+      <motion.div
+        variants={stagger(0.06, 0.05)}
+        initial="hidden"
+        animate="show"
+        className="flex h-full flex-col justify-between gap-[4cqw]"
+      >
+        <div>
+          <MaskLine className="headline text-[11.5cqw] uppercase">Bu yıl</MaskLine>
+          <motion.div variants={rise} className="mt-[0.8cqw] shrink-0">
+            <CountUp
+              value={campus.participants}
+              duration={1}
+              delay={0.1}
+              className="headline block text-[31cqw] leading-[0.88]! text-lime"
+            />
           </motion.div>
-          <motion.div
-            variants={pop}
-            className="rotate-3 self-end rounded-full bg-pink px-[6cqw] py-[3.4cqw] text-ink"
-          >
-            <span className="headline text-[10cqw] uppercase">= {formatYears(years)} yıl müzik</span>
-          </motion.div>
+          <MaskLine className="headline mt-[0.8cqw] text-[11.5cqw] uppercase">
+            ESOGÜ’lü katıldı
+          </MaskLine>
         </div>
+
+        {mosaic.length > 0 && (
+          <motion.div
+            variants={stagger(0.14, 0.03)}
+            aria-hidden="true"
+            className="grid grid-cols-4 gap-[2.4cqw]"
+          >
+            {mosaic.map((tile) => (
+              <motion.div key={tile.key} variants={scaleIn}>
+                <CoverArt
+                  name={tile.name}
+                  imageUrl={tile.imageUrl}
+                  className="rounded-[1.6cqw]"
+                />
+              </motion.div>
+            ))}
+          </motion.div>
+        )}
+
+        <motion.div
+          variants={rise}
+          className="grid grid-cols-[1.5fr_0.85fr] gap-[4cqw] border-t border-paper/20 pt-[4cqw]"
+        >
+          <div className="min-w-0">
+            <p className="text-[3.4cqw] font-normal text-paper/75">
+              Toplam dinleme
+            </p>
+            <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-lime tabular-nums">
+              <CountUp value={campus.totalMinutes} duration={1} delay={0.15} /> dk
+            </p>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[3.4cqw] font-normal text-paper/75">
+              Arka arkaya
+            </p>
+            <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-paper tabular-nums">
+              {formatYears(years)} yıl
+            </p>
+          </div>
+        </motion.div>
       </motion.div>
     </CardShell>
   );
@@ -64,74 +102,58 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
 export function TopArtistCard({ campus }: { campus: CampusStats }) {
   const top = campus.topArtists[0];
   if (!top) return null;
-  const letters = Array.from(top.name);
+
   return (
     <CardShell className="bg-ink text-paper">
-      <motion.div variants={stagger(0.15, 0.14)} initial="hidden" animate="show" className="flex h-full flex-col">
-        <Eyebrow className="text-lime">Kampüsün bu yılki</Eyebrow>
-        <MaskLine className="headline mt-[2cqw] text-[15cqw] uppercase">bir numarası</MaskLine>
-
-        <div className="relative grid flex-1 place-items-center">
-          <motion.div
-            className="absolute size-[86cqw] rounded-full bg-pink"
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ delay: 0.7, type: "spring", stiffness: 120, damping: 14 }}
-          />
-          <motion.div
-            className="absolute size-[104cqw]"
-            initial={{ opacity: 0, rotate: -40 }}
-            animate={{ opacity: 1, rotate: 0 }}
-            transition={{ delay: 0.9, duration: 1.4, ease: "easeOut" }}
-          >
-            <Rings color="#c6f432" count={3} className="size-full" />
-          </motion.div>
+      <motion.div
+        variants={stagger(0.06, 0.06)}
+        initial="hidden"
+        animate="show"
+        className="flex h-full flex-col"
+      >
+        <div className="flex items-baseline justify-between gap-[3cqw]">
+          <CardLead className="text-paper/75">Kampüsün bir numarası</CardLead>
           <motion.span
-            className="headline absolute -top-[2cqw] left-0 text-[30cqw] text-lime"
-            initial={{ opacity: 0, x: -30, rotate: -12 }}
-            animate={{ opacity: 1, x: 0, rotate: -8 }}
-            transition={{ delay: 1.2, type: "spring", stiffness: 200, damping: 14 }}
+            variants={rise}
+            className="headline text-[10cqw] text-lime tabular-nums"
           >
             #1
           </motion.span>
-          <h2
-            className="headline relative max-w-[78cqw] break-words text-center uppercase text-ink"
-            style={{ fontSize: fitSize(top.name, 22, 150, "cqw") }}
-            aria-label={top.name}
-          >
-            {letters.map((letter, i) => (
-              <motion.span
-                key={`${letter}-${i}`}
-                aria-hidden="true"
-                className="inline-block"
-                initial={{ opacity: 0, y: "60%", scale: 1.6 }}
-                animate={{ opacity: 1, y: "0%", scale: 1 }}
-                transition={{ delay: 1 + i * 0.05, type: "spring", stiffness: 300, damping: 16 }}
-              >
-                {letter === " " ? "\u00a0" : letter}
-              </motion.span>
-            ))}
-          </h2>
         </div>
 
         <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 1.8, duration: 0.5 }}
-          className="flex flex-col gap-[3cqw]"
+          variants={scaleIn}
+          className="relative -mx-[6cqw] mt-[3cqw] min-h-0 flex-1 overflow-hidden border-y border-paper/15"
         >
-          <p className="text-[5.2cqw] font-semibold leading-tight">
-            {describeShare(top.topListShare)} onu top 5’ine koydu.
-          </p>
-          <div className="flex flex-wrap gap-[2cqw]">
-            <span className="rounded-full bg-lime px-[3.4cqw] py-[1.6cqw] text-[3.6cqw] font-bold text-ink">
-              {formatNumber(top.firstPlaceCount)} kişinin bir numarası
-            </span>
-            <span className="rounded-full border-[0.5cqw] border-paper/60 px-[3.4cqw] py-[1.6cqw] text-[3.6cqw] font-bold">
-              {formatShare(top.topListShare)} top listede
-            </span>
-          </div>
+          <CoverArt
+            name={top.name}
+            imageUrl={top.imageUrl}
+            fill
+            alt={`${top.name} kapak görseli`}
+          />
         </motion.div>
+
+        <div className="mt-[4cqw] shrink-0">
+          <MaskLine
+            className="headline uppercase text-paper"
+            style={{ fontSize: fitSize(top.name, 22, 165, "cqw") }}
+          >
+            {top.name}
+          </MaskLine>
+          <motion.p
+            variants={rise}
+            className="mt-[2.4cqw] text-[4.8cqw] font-medium leading-snug text-lime"
+          >
+            {describeShare(top.topListShare)} onu top 5’ine koydu
+          </motion.p>
+          <motion.p
+            variants={rise}
+            className="mt-[1.2cqw] text-[3.5cqw] font-normal text-paper/70 tabular-nums"
+          >
+            {formatNumber(top.firstPlaceCount)} kişinin bir numarası ·{" "}
+            {formatShare(top.topListShare)} top listede
+          </motion.p>
+        </div>
       </motion.div>
     </CardShell>
   );
@@ -139,29 +161,63 @@ export function TopArtistCard({ campus }: { campus: CampusStats }) {
 
 /** 3 · Top 10 sanatçı */
 export function TopArtistsCard({ campus }: { campus: CampusStats }) {
+  const [first, ...rest] = campus.topArtists.slice(0, 10);
+  if (!first) return null;
+
   return (
     <CardShell className="bg-pink text-ink">
-      <motion.div {...spin(22)} className="absolute -right-[16cqw] top-[14cqw] -z-10 size-[48cqw] opacity-90">
-        <Burst color="#ff7a1a" className="size-full" />
-      </motion.div>
-      <motion.div variants={stagger(0.1, 0.1)} initial="hidden" animate="show" className="flex h-full flex-col">
-        <Eyebrow>Kampüsün</Eyebrow>
-        <MaskLine className="headline mt-[1cqw] text-[15cqw] uppercase">Top 10</MaskLine>
-        <MaskLine className="headline text-[15cqw] uppercase">sanatçısı</MaskLine>
-        <motion.ol variants={stagger(0.35, 0.07)} className="mt-[3cqw] flex flex-col">
-          {campus.topArtists.slice(0, 10).map((artist) => (
+      <motion.div
+        variants={stagger(0.06, 0.05)}
+        initial="hidden"
+        animate="show"
+        className="flex h-full flex-col"
+      >
+        <MaskLine className="headline text-[13cqw] uppercase">
+          Top 10 sanatçı
+        </MaskLine>
+
+        <motion.div
+          variants={slideIn}
+          className="mt-[3.5cqw] flex shrink-0 items-center gap-[3cqw] rounded-[2.4cqw] bg-ink px-[3cqw] py-[2.4cqw] text-lime"
+        >
+          <span className="headline w-[6.5cqw] text-[8cqw] tabular-nums">
+            {first.rank}
+          </span>
+          <CoverArt
+            name={first.name}
+            imageUrl={first.imageUrl}
+            className="size-[12cqw] shrink-0 rounded-[1.2cqw]"
+          />
+          <span className="headline min-w-0 flex-1 truncate pb-[0.04em] pt-[0.14em] text-[8cqw] leading-[0.92]! uppercase">
+            {first.name}
+          </span>
+          <span className="shrink-0 text-[3.8cqw] font-medium tabular-nums">
+            {formatShare(first.topListShare)}
+          </span>
+        </motion.div>
+
+        <motion.ol
+          variants={stagger(0.16, 0.04)}
+          className="mt-[2.4cqw] flex min-h-0 flex-1 flex-col justify-between"
+        >
+          {rest.map((artist) => (
             <motion.li
               key={artist.rank}
-              variants={slideInRow}
-              className={`flex items-center gap-[3cqw] border-b-[0.4cqw] border-ink/20 px-[2cqw] py-[0.9cqw] last:border-b-0 ${
-                artist.rank === 1 ? "rounded-[2cqw] border-b-0 bg-ink text-lime" : ""
-              }`}
+              variants={slideIn}
+              className="flex flex-1 items-center gap-[2.8cqw] border-b border-ink/15 py-[0.8cqw] last:border-b-0"
             >
-              <span className="headline w-[8cqw] text-[7cqw] tabular-nums">{artist.rank}</span>
-              <span className="headline min-w-0 flex-1 truncate pb-[0.06em] pt-[0.18em] text-[7cqw] leading-[0.92]! uppercase">
+              <span className="headline w-[6.5cqw] text-[5.8cqw] text-ink/70 tabular-nums">
+                {artist.rank}
+              </span>
+              <CoverArt
+                name={artist.name}
+                imageUrl={artist.imageUrl}
+                className="size-[7.6cqw] shrink-0 rounded-[1cqw]"
+              />
+              <span className="headline min-w-0 flex-1 truncate pb-[0.04em] pt-[0.14em] text-[6cqw] leading-[0.92]! uppercase">
                 {artist.name}
               </span>
-              <span className="text-[3.6cqw] font-bold tabular-nums">
+              <span className="shrink-0 text-[3.5cqw] font-medium text-ink/80 tabular-nums">
                 {formatShare(artist.topListShare)}
               </span>
             </motion.li>
@@ -171,8 +227,3 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
     </CardShell>
   );
 }
-
-const slideInRow = {
-  hidden: { opacity: 0, x: 60 },
-  show: { opacity: 1, x: 0, transition: { type: "spring" as const, stiffness: 280, damping: 24 } },
-};
