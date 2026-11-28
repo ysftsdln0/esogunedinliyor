@@ -1,16 +1,14 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Burst, Rings } from "@/components/shapes";
+import { CoverArt } from "@/components/CoverArt";
 import { ShareButton } from "@/components/share/ShareButton";
 import { CountUp } from "@/components/story/CountUp";
-import { pop, rise, stagger } from "@/components/story/motion";
-import { CardShell, Eyebrow, MaskLine } from "@/components/story/primitives";
+import { rise, scaleIn, stagger } from "@/components/story/motion";
+import { CardShell, MaskLine } from "@/components/story/primitives";
 import { fitSize } from "@/lib/fit";
-import { formatNumber, formatRank } from "@/lib/format";
+import { formatRank } from "@/lib/format";
 import type { CampusStats, PersonalStats } from "@/lib/types";
-
-const formatPercent = (value: number) => `%${value}`;
 
 type PersonalCardProps = {
   campus: CampusStats;
@@ -18,51 +16,44 @@ type PersonalCardProps = {
   onRestart: () => void;
 };
 
-/** 8 · Sen ve ESOGÜ */
+/** 8 · Sen ve ESOGÜ (Wrapped özet kartı düzeni) */
 export function PersonalCard({ campus, personal, onRestart }: PersonalCardProps) {
   return (
     <CardShell className="bg-lime text-ink">
       <motion.div
-        animate={{ rotate: 360 }}
-        transition={{ duration: 30, repeat: Infinity, ease: "linear" }}
-        className="absolute -right-[26cqw] top-[16cqw] -z-10 size-[70cqw]"
-      >
-        <Burst color="#ff4fb6" className="size-full" />
-      </motion.div>
-      <div className="absolute -right-[12cqw] top-[24cqw] -z-10 size-[54cqw] opacity-25">
-        <Rings color="#0b0b0b" className="size-full" />
-      </div>
-
-      <motion.div
-        variants={stagger(0.1, 0.1)}
+        variants={stagger(0.06, 0.05)}
         initial="hidden"
         animate="show"
         className="flex h-full flex-col"
       >
-        <Eyebrow>Sen ve ESOGÜ</Eyebrow>
         {personal ? (
-          <PersonalBody campus={campus} personal={personal} />
+          <PersonalSummary campus={campus} personal={personal} />
         ) : (
-          <AnonymousBody />
+          <AnonymousSummary year={campus.year} />
         )}
 
-        <motion.div variants={rise} className="mt-auto flex shrink-0 gap-[2.4cqw] pt-[3cqw]">
+        <motion.div
+          variants={rise}
+          className="mt-[3.5cqw] flex shrink-0 gap-[2.4cqw]"
+        >
           <ShareButton campus={campus} personal={personal} className="flex-1" />
           <button
             type="button"
             data-story-interactive
             onClick={onRestart}
-            className="inline-flex items-center justify-center gap-[1.6cqw] rounded-full border-[0.6cqw] border-ink px-[4.4cqw] py-[3cqw] text-[4.2cqw] font-bold transition-transform hover:bg-ink/10 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-95"
+            className="inline-flex items-center justify-center gap-[1.8cqw] rounded-[2.6cqw] border border-ink/40 px-[4cqw] py-[3.2cqw] text-[4cqw] font-medium transition-[background-color,transform] duration-150 hover:bg-ink/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98]"
           >
-            <svg viewBox="0 0 24 24" className="size-[4.4cqw]" aria-hidden="true">
-              <path
-                d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+            <svg
+              viewBox="0 0 24 24"
+              className="size-[4.2cqw]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" />
             </svg>
             Baştan izle
           </button>
@@ -72,7 +63,7 @@ export function PersonalCard({ campus, personal, onRestart }: PersonalCardProps)
   );
 }
 
-function PersonalBody({
+function PersonalSummary({
   campus,
   personal,
 }: {
@@ -84,105 +75,251 @@ function PersonalBody({
 
   return (
     <>
-      <MaskLine className="headline mt-[1.5cqw] text-[12.5cqw] uppercase">Top</MaskLine>
-      <motion.div variants={rise} className="shrink-0">
-        <CountUp
-          value={personal.listenerTopPercent}
-          format={formatPercent}
-          className="headline block text-[32cqw] leading-[0.88]!"
-        />
-      </motion.div>
-      <MaskLine className="headline mt-[1cqw] text-[12.5cqw] uppercase">dinleyici</MaskLine>
-      <motion.p variants={rise} className="mt-[1.2cqw] text-[4cqw] font-semibold">
-        Bu yıl {formatNumber(personal.minutes)} dakika dinledin.
-      </motion.p>
+      <div className="flex shrink-0 items-center gap-[4cqw]">
+        <motion.div variants={scaleIn} className="shrink-0">
+          <CoverArt
+            name={personal.topArtist.name}
+            imageUrl={personal.topArtist.imageUrl}
+            className="size-[25cqw] rounded-[2.2cqw]"
+            alt={`${personal.topArtist.name} kapak görseli`}
+          />
+        </motion.div>
+        <div className="min-w-0 flex-1">
+          <motion.p
+            variants={rise}
+            className="text-[3.3cqw] font-medium text-ink/70"
+          >
+            Sen ve ESOGÜ · {campus.year}
+          </motion.p>
+          <MaskLine className="headline mt-[1cqw] text-[9.5cqw] uppercase tabular-nums">
+            Top %{personal.listenerTopPercent} dinleyici
+          </MaskLine>
+          <motion.p
+            variants={rise}
+            className="mt-[1.4cqw] text-[3.5cqw] font-medium leading-snug text-ink/85"
+          >
+            {rank === null ? (
+              <>Senin #1’in kampüs listesinde yok</>
+            ) : (
+              <>
+                Senin #1’in → kampüsün{" "}
+                <span className="font-medium underline decoration-ink/40 underline-offset-2 tabular-nums">
+                  {formatRank(rank)}
+                </span>
+              </>
+            )}
+          </motion.p>
+        </div>
+      </div>
 
       <motion.div
-        variants={pop}
-        className="mt-[3cqw] rounded-[4cqw] bg-ink px-[5cqw] py-[3.5cqw] text-paper"
+        variants={rise}
+        className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col rounded-[3.2cqw] bg-ink p-[4.2cqw] text-paper"
       >
-        <p className="text-[3.4cqw] font-bold uppercase tracking-[0.14em] text-lime">
-          Senin #1’in
-        </p>
-        <p
-          className="headline mt-[0.8cqw] truncate pb-[0.06em] pt-[0.18em] leading-[0.92]! uppercase"
-          style={{ fontSize: fitSize(personal.topArtist.name, 12, 120, "cqw") }}
-        >
-          {personal.topArtist.name}
-        </p>
-        <p className="mt-[0.8cqw] text-[4.5cqw] font-semibold">
-          {rank === null ? (
-            "→ kampüs listesinde yok. Öncüsün."
-          ) : (
-            <>
-              → kampüsün{" "}
-              <span className="headline text-[7.8cqw] text-lime">{formatRank(rank)}</span>
-            </>
-          )}
-        </p>
-      </motion.div>
+        <div className="grid min-h-0 flex-1 grid-cols-2 gap-[4cqw]">
+          <div className="flex min-w-0 flex-col">
+            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-medium text-lime">
+              Top sanatçılar
+            </p>
+            <ol className="flex min-h-0 flex-1 flex-col justify-between">
+              {personal.topArtists.slice(0, 5).map((artist, i) => (
+                <li
+                  key={`${artist.name}-${i}`}
+                  className="flex flex-1 items-center gap-[2cqw] border-b border-paper/10 py-[0.8cqw] last:border-b-0"
+                >
+                  <span className="w-[3.2cqw] shrink-0 text-[3.3cqw] font-medium text-paper/55 tabular-nums">
+                    {i + 1}
+                  </span>
+                  <CoverArt
+                    name={artist.name}
+                    imageUrl={artist.imageUrl}
+                    className="size-[7.6cqw] shrink-0 rounded-[1cqw]"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[3.6cqw] font-medium text-paper">
+                    {artist.name}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
 
-      <div className="mt-[2.2cqw] grid grid-cols-2 gap-[2.2cqw]">
-        <motion.div variants={pop} className="rounded-[4cqw] bg-pink px-[4cqw] py-[3cqw]">
-          <p className="text-[3cqw] font-bold uppercase tracking-[0.1em]">Zevk farklılığı</p>
-          <p className="headline mt-[0.8cqw] pb-[0.04em] pt-[0.16em] text-[8.6cqw] leading-[0.92]! uppercase">
-            Üst %{personal.tasteDistinctTopPercent}
-          </p>
-        </motion.div>
-        <motion.div
-          variants={pop}
-          className="rounded-[4cqw] bg-blue px-[4cqw] py-[3cqw] text-paper"
-        >
-          <p className="text-[3cqw] font-bold uppercase tracking-[0.1em]">Fakülte</p>
-          <p
-            className="headline mt-[0.8cqw] truncate pb-[0.06em] pt-[0.18em] leading-[0.92]! uppercase"
-            style={{ fontSize: fitSize(faculty?.shortName ?? "—", 8.8, 68, "cqw") }}
-          >
-            {faculty?.shortName ?? "—"}
-          </p>
-        </motion.div>
-      </div>
+          <div className="flex min-w-0 flex-col">
+            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-medium text-lime">
+              Top şarkılar
+            </p>
+            <ol className="flex min-h-0 flex-1 flex-col justify-between">
+              {personal.topTracks.slice(0, 5).map((track, i) => (
+                <li
+                  key={`${track.title}-${i}`}
+                  className="flex flex-1 items-center gap-[2cqw] border-b border-paper/10 py-[0.8cqw] last:border-b-0"
+                >
+                  <span className="w-[3.2cqw] shrink-0 text-[3.3cqw] font-medium text-paper/55 tabular-nums">
+                    {i + 1}
+                  </span>
+                  <CoverArt
+                    name={track.title}
+                    imageUrl={track.imageUrl}
+                    className="size-[7.6cqw] shrink-0 rounded-[1cqw]"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[3.6cqw] font-medium text-paper">
+                    {track.title}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+
+        <div className="mt-[3cqw] shrink-0 border-t border-paper/15 pt-[3cqw]">
+          <div className="grid grid-cols-2 items-end gap-[4cqw]">
+            <div className="min-w-0">
+              <p className="text-[3.1cqw] font-normal text-paper/65">
+                Dinleme dakikası
+              </p>
+              <CountUp
+                value={personal.minutes}
+                delay={0.15}
+                duration={1}
+                className="headline mt-[1cqw] block text-[8.8cqw] text-lime tabular-nums"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[3.1cqw] font-normal text-paper/65">Top tür</p>
+              <p
+                className="headline mt-[1cqw] pb-[0.04em] pt-[0.14em] leading-[0.94]! uppercase text-paper"
+                style={{ fontSize: fitSize(personal.topGenre, 6.2, 92, "cqw") }}
+              >
+                {personal.topGenre}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-[2.6cqw] flex items-center justify-between gap-[2cqw] border-t border-paper/10 pt-[2.2cqw] text-[3.1cqw] font-normal text-paper/70 tabular-nums">
+            <span className="truncate">{faculty?.shortName ?? "ESOGÜ"}</span>
+            <span className="shrink-0">
+              Üst %{personal.tasteDistinctTopPercent} farklı zevk
+            </span>
+          </div>
+        </div>
+      </motion.div>
     </>
   );
 }
 
-const TEASERS = [
-  { label: "Dinleyici sıran", value: "Top %?" },
-  { label: "#1’in kampüste", value: "#?" },
-  { label: "Zevk farklılığı", value: "Üst %?" },
-  { label: "Fakülten", value: "?" },
-] as const;
+const SKELETON_ROWS = [1, 2, 3, 4, 5] as const;
 
-function AnonymousBody() {
+function AnonymousSummary({ year }: { year: number }) {
   return (
     <>
-      <MaskLine className="headline mt-[1.5cqw] text-[13.5cqw] uppercase">Burada</MaskLine>
-      <MaskLine className="headline text-[13.5cqw] uppercase">sen</MaskLine>
-      <MaskLine className="headline text-[13.5cqw] uppercase">olacaksın</MaskLine>
-      <motion.p variants={rise} className="mt-[2cqw] text-[4.2cqw] font-semibold leading-snug">
-        Wrapped’ını yükleyince burada sen olacaksın: kampüsteki dinleyici sıran,
-        #1’inin kampüsteki yeri, fakülten ve zevkinin ne kadar farklı olduğu.
-      </motion.p>
-
-      <motion.ul variants={stagger(0.1, 0.08)} className="mt-[2.5cqw] grid grid-cols-2 gap-[2cqw]">
-        {TEASERS.map((teaser) => (
-          <motion.li
-            key={teaser.label}
-            variants={pop}
-            className="rounded-[3.6cqw] border-[0.6cqw] border-dashed border-ink/60 px-[3.4cqw] py-[2.2cqw]"
+      <div className="flex shrink-0 items-center gap-[4cqw]">
+        <motion.div
+          variants={scaleIn}
+          aria-hidden="true"
+          className="grid size-[24cqw] shrink-0 place-items-center rounded-[2.2cqw] border border-dashed border-ink/45 bg-ink/6"
+        >
+          <span className="headline text-[11cqw] text-ink/45">?</span>
+        </motion.div>
+        <div className="min-w-0 flex-1">
+          <motion.p
+            variants={rise}
+            className="text-[3.3cqw] font-medium text-ink/70"
           >
-            <p className="text-[2.9cqw] font-bold uppercase tracking-[0.1em] text-ink/70">
-              {teaser.label}
+            Sen ve ESOGÜ · {year}
+          </motion.p>
+          <MaskLine className="headline mt-[1cqw] text-[9cqw] uppercase">
+            Burada sen olacaksın
+          </MaskLine>
+          <motion.p
+            variants={rise}
+            className="mt-[1.2cqw] text-[3.4cqw] font-normal leading-snug text-ink/80"
+          >
+            Wrapped’ını yükleyince burada sen olacaksın
+          </motion.p>
+        </div>
+      </div>
+
+      <motion.div
+        variants={rise}
+        className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col rounded-[3.2cqw] bg-ink p-[4.2cqw] text-paper"
+      >
+        <div className="grid min-h-0 flex-1 grid-cols-2 gap-[4cqw]">
+          <div className="flex min-w-0 flex-col">
+            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-medium text-lime">
+              Top sanatçılar
             </p>
-            <p className="headline mt-[0.6cqw] pb-[0.04em] pt-[0.16em] text-[7.8cqw] leading-[0.92]! uppercase text-ink/50">
-              {teaser.value}
+            <ol
+              className="flex min-h-0 flex-1 flex-col justify-between"
+              aria-hidden="true"
+            >
+              {SKELETON_ROWS.map((n) => (
+                <li
+                  key={n}
+                  className="flex flex-1 items-center gap-[2cqw] border-b border-paper/10 py-[0.8cqw] last:border-b-0"
+                >
+                  <span className="w-[3.2cqw] shrink-0 text-[3.3cqw] font-medium text-paper/40 tabular-nums">
+                    {n}
+                  </span>
+                  <span className="size-[7.6cqw] shrink-0 rounded-[1cqw] border border-dashed border-paper/25 bg-paper/5" />
+                  <span
+                    className="h-[2.4cqw] rounded bg-paper/15"
+                    style={{ width: `${66 - n * 6}%` }}
+                  />
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className="flex min-w-0 flex-col">
+            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-medium text-lime">
+              Top şarkılar
             </p>
-          </motion.li>
-        ))}
-      </motion.ul>
-      <motion.p variants={rise} className="mt-[2cqw] text-[3.4cqw] font-bold uppercase tracking-[0.12em]">
-        Yükleme yakında açılıyor
-      </motion.p>
+            <ol
+              className="flex min-h-0 flex-1 flex-col justify-between"
+              aria-hidden="true"
+            >
+              {SKELETON_ROWS.map((n) => (
+                <li
+                  key={n}
+                  className="flex flex-1 items-center gap-[2cqw] border-b border-paper/10 py-[0.8cqw] last:border-b-0"
+                >
+                  <span className="w-[3.2cqw] shrink-0 text-[3.3cqw] font-medium text-paper/40 tabular-nums">
+                    {n}
+                  </span>
+                  <span className="size-[7.6cqw] shrink-0 rounded-[1cqw] border border-dashed border-paper/25 bg-paper/5" />
+                  <span
+                    className="h-[2.4cqw] rounded bg-paper/15"
+                    style={{ width: `${62 - n * 5}%` }}
+                  />
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+
+        <div className="mt-[3cqw] shrink-0 border-t border-paper/15 pt-[3cqw]">
+          <div className="grid grid-cols-2 gap-[4cqw]">
+            <div>
+              <p className="text-[3.1cqw] font-normal text-paper/65">
+                Dinleme dakikası
+              </p>
+              <p className="headline mt-[1cqw] text-[8cqw] text-paper/35">
+                ——
+              </p>
+            </div>
+            <div>
+              <p className="text-[3.1cqw] font-normal text-paper/65">Top tür</p>
+              <p className="headline mt-[1cqw] text-[8cqw] text-paper/35">
+                ——
+              </p>
+            </div>
+          </div>
+          <div className="mt-[2.6cqw] border-t border-paper/10 pt-[2.2cqw]">
+            <p className="text-[3.2cqw] font-medium text-lime">
+              Yükleme yakında açılıyor
+            </p>
+          </div>
+        </div>
+      </motion.div>
     </>
   );
 }

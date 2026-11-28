@@ -1,12 +1,11 @@
 import type { Ref } from "react";
-import { Blob as BlobShape, Burst, Rings, Sparkle } from "@/components/shapes";
+import { CoverArt } from "@/components/CoverArt";
 import { SITE } from "@/config/site";
 import { fitSize } from "@/lib/fit";
 import {
   describeShare,
   formatNumber,
   formatRank,
-  formatShare,
   formatYears,
   minutesToYears,
 } from "@/lib/format";
@@ -43,13 +42,11 @@ export function ShareCard({ campus, personal, ref }: ShareCardProps) {
 function Header({ isDemo, year }: { isDemo: boolean; year: number }) {
   return (
     <div className="flex items-center justify-between">
-      <span className="headline text-[58px] uppercase">
+      <span className="headline text-[54px] uppercase">
         ESOGÜ Wrapped {year}
       </span>
       {isDemo && (
-        <span className="rounded-full border-[3px] border-current px-6 py-2 text-[28px] font-bold uppercase tracking-[0.14em]">
-          Örnek veri
-        </span>
+        <span className="text-[28px] font-medium opacity-75">Örnek veri</span>
       )}
     </div>
   );
@@ -57,14 +54,11 @@ function Header({ isDemo, year }: { isDemo: boolean; year: number }) {
 
 function Footer() {
   return (
-    <div className="mt-auto flex items-end justify-between">
-      <div>
-        <p className="headline-wide text-[60px] lowercase">{SITE.handle}</p>
-        <p className="mt-2 text-[28px] font-medium opacity-75">
-          {SITE.disclaimer}
-        </p>
-      </div>
-      <Sparkle className="size-[120px]" />
+    <div className="mt-auto flex items-end justify-between border-t-[2px] border-current/15 pt-[36px]">
+      <span className="headline-wide text-[52px] lowercase">{SITE.handle}</span>
+      <span className="text-[26px] font-normal opacity-75">
+        {SITE.disclaimer}
+      </span>
     </div>
   );
 }
@@ -80,74 +74,123 @@ function PersonalShare({
 }) {
   const faculty = campus.faculties.find((f) => f.id === personal.facultyId);
   const rank = personal.topArtist.campusRank;
+
   return (
-    <div className="relative isolate flex h-full flex-col bg-lime p-[88px] text-ink">
-      <Burst
-        color="#ff4fb6"
-        className="absolute -right-[120px] top-[260px] -z-10 size-[520px]"
-      />
-      <Rings
-        color="#0b0b0b"
-        className="absolute -right-[60px] top-[320px] -z-10 size-[400px] opacity-30"
-      />
+    <div className="relative isolate flex h-full flex-col bg-lime p-[80px] text-ink">
       <Header isDemo={isDemo} year={campus.year} />
 
-      <p className="mt-[120px] text-[44px] font-bold uppercase tracking-[0.16em]">
-        Sen ve ESOGÜ
-      </p>
-      <p className="headline mt-6 text-[160px] uppercase">Top</p>
-      <p className="headline text-[420px] leading-[0.78]">
-        {formatShare(personal.listenerTopPercent / 100)}
-      </p>
-      <p className="headline text-[160px] uppercase">dinleyici</p>
-
-      <div className="mt-[64px] rounded-[44px] bg-ink p-[56px] text-paper">
-        <p className="text-[38px] font-bold uppercase tracking-[0.12em] text-lime">
-          Senin #1’in
-        </p>
-        <p
-          className="headline mt-3 uppercase"
-          style={{ fontSize: fitSize(personal.topArtist.name, 130, 1300, "px") }}
-        >
-          {personal.topArtist.name}
-        </p>
-        <p className="mt-4 text-[50px] font-semibold">
-          {rank === null ? (
-            "→ kampüs listesinde yok. Öncüsün."
-          ) : (
-            <>
-              → kampüsün{" "}
-              <span className="headline text-[86px] text-lime">
-                {formatRank(rank)}
-              </span>
-            </>
-          )}
-        </p>
-      </div>
-
-      <div className="mt-[32px] grid grid-cols-2 gap-[32px]">
-        <div className="rounded-[44px] bg-pink p-[48px]">
-          <p className="text-[34px] font-bold uppercase tracking-[0.1em]">
-            Zevk farklılığı
+      <div className="mt-[56px] flex items-center gap-[48px]">
+        <CoverArt
+          name={personal.topArtist.name}
+          imageUrl={personal.topArtist.imageUrl}
+          className="size-[304px] shrink-0 rounded-[24px]"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-[36px] font-medium text-ink/70">Sen ve ESOGÜ</p>
+          <p className="headline mt-[12px] text-[104px] uppercase leading-[0.98]! tabular-nums">
+            Top %{personal.listenerTopPercent} dinleyici
           </p>
-          <p className="headline mt-3 text-[110px] uppercase">
-            Üst {formatShare(personal.tasteDistinctTopPercent / 100)}
-          </p>
-        </div>
-        <div className="rounded-[44px] bg-blue p-[48px] text-paper">
-          <p className="text-[34px] font-bold uppercase tracking-[0.1em]">
-            Fakülte
-          </p>
-          <p
-            className="headline mt-3 uppercase"
-            style={{ fontSize: fitSize(faculty?.shortName ?? "—", 110, 900, "px") }}
-          >
-            {faculty?.shortName ?? "—"}
+          <p className="mt-[20px] text-[38px] font-medium leading-snug text-ink/85">
+            {rank === null ? (
+              "Senin #1’in kampüs listesinde yok"
+            ) : (
+              <>
+                Senin #1’in → kampüsün{" "}
+                <span className="underline decoration-ink/40 underline-offset-4 tabular-nums">
+                  {formatRank(rank)}
+                </span>
+              </>
+            )}
           </p>
         </div>
       </div>
 
-      <Footer />
+      <div className="mt-[52px] flex flex-1 flex-col rounded-[36px] bg-ink p-[56px] text-paper">
+        <div className="grid flex-1 grid-cols-2 gap-[48px]">
+          <div className="flex min-w-0 flex-col">
+            <p className="mb-[28px] shrink-0 text-[36px] font-medium text-lime">
+              Top sanatçılar
+            </p>
+            <ol className="flex flex-1 flex-col justify-between">
+              {personal.topArtists.slice(0, 5).map((artist, i) => (
+                <li
+                  key={`${artist.name}-${i}`}
+                  className="flex flex-1 items-center gap-[22px] border-b-[2px] border-paper/10 py-[12px] last:border-b-0"
+                >
+                  <span className="w-[34px] shrink-0 text-[36px] font-medium text-paper/55 tabular-nums">
+                    {i + 1}
+                  </span>
+                  <CoverArt
+                    name={artist.name}
+                    imageUrl={artist.imageUrl}
+                    className="size-[84px] shrink-0 rounded-[12px]"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[38px] font-medium text-paper">
+                    {artist.name}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className="flex min-w-0 flex-col">
+            <p className="mb-[28px] shrink-0 text-[36px] font-medium text-lime">
+              Top şarkılar
+            </p>
+            <ol className="flex flex-1 flex-col justify-between">
+              {personal.topTracks.slice(0, 5).map((track, i) => (
+                <li
+                  key={`${track.title}-${i}`}
+                  className="flex flex-1 items-center gap-[22px] border-b-[2px] border-paper/10 py-[12px] last:border-b-0"
+                >
+                  <span className="w-[34px] shrink-0 text-[36px] font-medium text-paper/55 tabular-nums">
+                    {i + 1}
+                  </span>
+                  <CoverArt
+                    name={track.title}
+                    imageUrl={track.imageUrl}
+                    className="size-[84px] shrink-0 rounded-[12px]"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[38px] font-medium text-paper">
+                    {track.title}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+
+        <div className="mt-[44px] shrink-0 border-t-[2px] border-paper/15 pt-[40px]">
+          <div className="grid grid-cols-2 items-end gap-[48px]">
+            <div>
+              <p className="text-[32px] font-normal text-paper/65">
+                Dinleme dakikası
+              </p>
+              <p className="headline mt-[12px] text-[100px] text-lime tabular-nums">
+                {formatNumber(personal.minutes)}
+              </p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[32px] font-normal text-paper/65">Top tür</p>
+              <p
+                className="headline mt-[12px] pb-[6px] pt-[12px] leading-[0.94]! uppercase text-paper"
+                style={{ fontSize: fitSize(personal.topGenre, 68, 920, "px") }}
+              >
+                {personal.topGenre}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-[32px] flex items-center justify-between gap-[24px] border-t-[2px] border-paper/10 pt-[28px] text-[32px] font-normal text-paper/70 tabular-nums">
+            <span>{faculty?.shortName ?? "ESOGÜ"}</span>
+            <span>Üst %{personal.tasteDistinctTopPercent} farklı zevk</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-[52px]">
+        <Footer />
+      </div>
     </div>
   );
 }
@@ -161,63 +204,83 @@ function CampusShare({
 }) {
   const [top, ...rest] = campus.topArtists;
   const years = minutesToYears(campus.totalMinutes);
+
   return (
-    <div className="relative isolate flex h-full flex-col bg-blue p-[88px] text-paper">
-      <BlobShape
-        color="#ff4fb6"
-        className="absolute -left-[180px] top-[360px] -z-10 size-[760px]"
-      />
-      <Burst
-        color="#ff7a1a"
-        className="absolute -right-[90px] top-[180px] -z-10 size-[320px]"
-      />
+    <div className="relative isolate flex h-full flex-col bg-blue p-[80px] text-paper">
       <Header isDemo={isDemo} year={campus.year} />
 
-      <p className="mt-[150px] text-[48px] font-bold uppercase tracking-[0.14em] text-lime">
-        ESOGÜ’nün bu yılki
-      </p>
-      <p className="headline text-[300px] uppercase leading-[0.8]">#1’i</p>
       {top && (
-        <>
-          <p
-            className="headline mt-6 uppercase text-lime"
-            style={{ fontSize: fitSize(top.name, 240, 1800, "px") }}
-          >
-            {top.name}
-          </p>
-          <p className="mt-6 max-w-[820px] text-[46px] font-semibold leading-tight">
-            {describeShare(top.topListShare)} onu top 5’ine koydu.
-          </p>
-        </>
+        <div className="mt-[64px] flex items-center gap-[48px]">
+          <CoverArt
+            name={top.name}
+            imageUrl={top.imageUrl}
+            className="size-[320px] shrink-0 rounded-[24px]"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[36px] font-medium text-lime">
+              Kampüsün bir numarası
+            </p>
+            <p
+              className="headline mt-[16px] uppercase text-paper"
+              style={{ fontSize: fitSize(top.name, 140, 1100, "px") }}
+            >
+              {top.name}
+            </p>
+            <p className="mt-[20px] text-[36px] font-normal leading-snug text-paper/85">
+              {describeShare(top.topListShare)} onu top 5’ine koydu
+            </p>
+          </div>
+        </div>
       )}
 
-      <ol className="mt-[72px] flex flex-col gap-4 border-t-[4px] border-paper pt-8">
-        {rest.slice(0, 4).map((artist) => (
-          <li key={artist.rank} className="flex items-baseline gap-8">
-            <span className="headline w-[90px] text-[80px] text-lime">
-              {artist.rank}
-            </span>
-            <span className="headline text-[80px] uppercase">{artist.name}</span>
-          </li>
-        ))}
-      </ol>
-
-      <div className="mt-[56px] flex gap-[32px]">
-        <div className="rounded-[44px] bg-lime px-[44px] py-[36px] text-ink">
-          <p className="headline text-[96px]">{formatNumber(campus.participants)}</p>
-          <p className="text-[32px] font-bold uppercase tracking-[0.1em]">
-            ESOGÜ’lü
+      <div className="mt-[64px] flex flex-1 flex-col justify-between rounded-[36px] bg-ink p-[56px] text-paper">
+        <div>
+          <p className="mb-[32px] text-[34px] font-medium text-lime">
+            Kampüsün ilk 5 sanatçısı
           </p>
+          <ol className="flex flex-col gap-[24px]">
+            {[...(top ? [top] : []), ...rest.slice(0, 4)].map((artist) => (
+              <li
+                key={artist.rank}
+                className="flex items-center gap-[28px] border-b-[2px] border-paper/12 pb-[22px] last:border-b-0 last:pb-0"
+              >
+                <span className="headline w-[56px] text-[64px] text-lime tabular-nums">
+                  {artist.rank}
+                </span>
+                <CoverArt
+                  name={artist.name}
+                  imageUrl={artist.imageUrl}
+                  className="size-[84px] shrink-0 rounded-[12px]"
+                />
+                <span className="headline min-w-0 flex-1 truncate pb-[6px] pt-[12px] text-[64px] leading-[0.94]! uppercase">
+                  {artist.name}
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
-        <div className="rounded-[44px] bg-ink px-[44px] py-[36px]">
-          <p className="headline text-[96px] text-pink">{formatYears(years)} yıl</p>
-          <p className="text-[32px] font-bold uppercase tracking-[0.1em]">
-            müzik
-          </p>
+
+        <div className="mt-[48px] grid grid-cols-2 gap-[48px] border-t-[2px] border-paper/15 pt-[44px]">
+          <div>
+            <p className="text-[32px] font-normal text-paper/65">Katılımcı</p>
+            <p className="headline mt-[12px] text-[96px] text-lime tabular-nums">
+              {formatNumber(campus.participants)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[32px] font-normal text-paper/65">
+              Toplam müzik
+            </p>
+            <p className="headline mt-[12px] text-[96px] text-paper tabular-nums">
+              {formatYears(years)} yıl
+            </p>
+          </div>
         </div>
       </div>
 
-      <Footer />
+      <div className="mt-[56px]">
+        <Footer />
+      </div>
     </div>
   );
 }

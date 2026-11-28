@@ -20,7 +20,7 @@ type Status =
 
 const LABELS: Record<Status["kind"], string> = {
   idle: "Story’de paylaş",
-  working: "Hazırlanıyor…",
+  working: "Hazırlanıyor",
   ready: "Hazır, paylaş",
   done: "",
   error: "Olmadı, tekrar dene",
@@ -71,8 +71,8 @@ export function ShareButton({ campus, personal, className = "" }: ShareButtonPro
   const label =
     status.kind === "done"
       ? status.outcome === "shared"
-        ? "Paylaşıldı ✓"
-        : "İndirildi ✓"
+        ? "Paylaşıldı"
+        : "İndirildi"
       : LABELS[status.kind];
 
   return (
@@ -82,10 +82,24 @@ export function ShareButton({ campus, personal, className = "" }: ShareButtonPro
         data-story-interactive
         onClick={handleClick}
         aria-busy={status.kind === "working"}
-        className={`relative inline-flex items-center justify-center gap-[2cqw] rounded-full bg-ink px-[5cqw] py-[3.6cqw] text-[4.4cqw] font-bold text-lime transition-transform hover:scale-[1.02] focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-95 ${className}`}
+        className={`relative inline-flex items-center justify-center gap-[2cqw] rounded-[2.6cqw] bg-ink px-[5cqw] py-[3.4cqw] text-[4.2cqw] font-medium text-lime transition-[background-color,transform] duration-150 hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98] ${className}`}
       >
         {status.kind === "working" && (
-          <span className="size-[3.6cqw] animate-spin rounded-full border-[0.7cqw] border-current border-t-transparent" />
+          <span className="size-[3.6cqw] animate-spin rounded-full border-[0.6cqw] border-current border-t-transparent" />
+        )}
+        {status.kind === "done" && (
+          <svg
+            viewBox="0 0 24 24"
+            className="size-[4.2cqw]"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 13l4 4L19 7" />
+          </svg>
         )}
         {label}
       </button>
