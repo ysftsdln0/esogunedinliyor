@@ -13,7 +13,7 @@ export function StoryPhonePreview() {
   const screen = useRef<HTMLDivElement>(null);
   const redraw = useRef<(() => void) | null>(null);
   const enteredViewport = useInView(scene, { once: true, amount: 0.05 });
-  const inView = useInView(screen, { amount: 0.6 });
+  const inView = useInView(screen, { amount: 0.25 });
   const [started, setStarted] = useState(false);
 
   useEffect(() => {
@@ -72,12 +72,16 @@ export function StoryPhonePreview() {
 
         <div ref={scene} className="story-phone-scene">
           <canvas ref={canvas} className="story-phone-model" aria-hidden="true" />
-          <div ref={frame} className="story-phone-frame" data-playing={started}>
+          <div
+            ref={frame}
+            role="group"
+            aria-label="Hikâye telefonu"
+            className="story-phone-frame"
+            data-playing={started}
+          >
             <div
               ref={screen}
               tabIndex={-1}
-              role="group"
-              aria-label="Hikâye telefonu"
               className="story-phone-screen"
             >
               <div className="story-phone-island" aria-hidden="true" />
@@ -91,20 +95,34 @@ export function StoryPhonePreview() {
                   <p className="headline text-[clamp(1.75rem,14cqw,3.5rem)] leading-none! uppercase">
                     ESOGÜ<br />ne dinliyor?
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setPlaying(true)}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-lime px-[5.5cqw] py-2 text-[clamp(12px,4.6cqw,16px)] font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-paper"
+                  <span
+                    aria-hidden="true"
+                    className="story-phone-cta inline-flex min-h-11 items-center gap-2 rounded-full bg-lime px-[5.5cqw] py-2 text-[clamp(12px,4.6cqw,16px)] font-bold text-ink"
                   >
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="shrink-0">
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      fill="currentColor"
+                      aria-hidden="true"
+                      className="story-phone-cta-icon shrink-0"
+                    >
                       <path d="M4 2.5v11L13 8z" />
                     </svg>
                     Hikâyeyi oynat
-                  </button>
+                  </span>
                 </div>
               )}
               <div className="story-phone-home-bar" aria-hidden="true" />
             </div>
+            {!started && (
+              <button
+                type="button"
+                onClick={() => setPlaying(true)}
+                aria-label="Hikâyeyi oynat"
+                className="story-phone-play-hit"
+              />
+            )}
           </div>
         </div>
       </div>

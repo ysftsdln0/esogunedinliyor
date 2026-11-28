@@ -154,6 +154,60 @@
 .story-phone-idle {
   padding-top: calc(var(--story-safe-top) + 4cqw);
   padding-bottom: max(18px, 6cqw);
+  transition: background-color 180ms ease;
+}
+
+.story-phone-play-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  cursor: pointer;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  background: transparent;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.story-phone-play-hit:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 6px;
+}
+
+.story-phone-cta {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.story-phone-cta-icon {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.story-phone-frame:has(.story-phone-play-hit:hover) .story-phone-idle {
+  background-color: #3423eb;
+}
+
+.story-phone-frame:has(.story-phone-play-hit:active) .story-phone-idle {
+  background-color: #2b1cd4;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .story-phone-frame:has(.story-phone-play-hit:hover) .story-phone-cta {
+    transform: rotate(-2deg) scale(1.04);
+  }
+
+  .story-phone-frame:has(.story-phone-play-hit:hover) .story-phone-cta-icon {
+    transform: translateX(2px);
+  }
+
+  .story-phone-frame:has(.story-phone-play-hit:active) .story-phone-cta {
+    transform: scale(0.95);
+  }
+}
+
+.story-phone-frame:has(.story-phone-play-hit:focus-visible) .story-phone-cta {
+  outline: 2px solid var(--color-paper);
+  outline-offset: 4px;
 }
 
 @media (min-width: 768px), (min-width: 600px) and (orientation: landscape) {
