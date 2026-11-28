@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { Suspense } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
 import { Countdown } from "@/components/landing/Countdown";
 import { Marquee } from "@/components/landing/Marquee";
+import { StoryPhonePreview } from "@/components/landing/StoryPhonePreview";
 import { Arch, Blob, Burst, Rings, Sparkle } from "@/components/shapes";
 import { REVEAL_AT, SITE } from "@/config/site";
 import { formatNumber, formatYears, minutesToYears } from "@/lib/format";
@@ -118,15 +118,15 @@ export default function Home() {
             ve kimsenin bilmediği niş köşe.
           </p>
           <div className="flex flex-col items-start gap-2.5 sm:gap-3">
-            <Link
-              href="/hikaye"
+            <a
+              href="#kampus-hikayesi"
               className="group inline-flex items-center gap-3 rounded-full bg-ink py-3 pl-6 pr-4 text-base font-bold text-lime transition-transform hover:-rotate-2 hover:scale-[1.03] focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-ink active:scale-95 sm:py-3.5 sm:pl-7 sm:pr-5 sm:text-lg"
             >
               Hikâyeyi gör
               <span className="grid size-8 place-items-center rounded-full bg-lime text-ink transition-transform group-hover:translate-x-1 sm:size-9">
                 →
               </span>
-            </Link>
+            </a>
             <span
               aria-disabled="true"
               className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border-2 border-dashed border-ink/50 px-3.5 py-1.5 text-xs font-semibold text-ink/75 sm:px-4 sm:py-2 sm:text-sm"
@@ -137,6 +137,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <StoryPhonePreview />
 
       <Marquee items={MARQUEE} />
 
