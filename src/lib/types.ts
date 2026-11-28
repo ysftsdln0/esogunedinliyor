@@ -14,6 +14,8 @@ export interface RankedArtist {
   /** 1'den başlayan sıra. */
   rank: number;
   name: string;
+  /** Opsiyonel katalog görseli; Faz 2'de doldurulur. */
+  imageUrl?: string;
   /** Bu sanatçıyı kişisel top listesine koyan katılımcı sayısı. */
   listeners: number;
   /** `listeners / participants` (0–1). */
@@ -27,6 +29,8 @@ export interface RankedTrack {
   rank: number;
   title: string;
   artist: string;
+  /** Opsiyonel albüm kapağı görseli; Faz 2'de doldurulur. */
+  imageUrl?: string;
   /** Bu şarkıyı kişisel top listesine koyan katılımcı sayısı. */
   listeners: number;
   /** `listeners / participants` (0–1). */
@@ -53,11 +57,15 @@ export interface FacultyStats {
   avgMinutes: number;
   /** Fakültenin en çok dinlediği sanatçı. */
   topArtist: string;
+  /** Fakültenin 1 numaralı sanatçısının opsiyonel görseli. */
+  topArtistImageUrl?: string;
 }
 
 /** Yalnızca çok az kişinin top listesinde görünen sanatçı. */
 export interface NicheArtist {
   name: string;
+  /** Opsiyonel katalog görseli; Faz 2'de doldurulur. */
+  imageUrl?: string;
   /** Bu sanatçıyı listesine koyan kişi sayısı (1 veya 2). */
   listeners: number;
 }
@@ -84,6 +92,19 @@ export interface CampusStats {
   nicheArtists: NicheArtist[];
 }
 
+/** Kişisel özet kartındaki sanatçı satırı. */
+export interface PersonalArtistItem {
+  name: string;
+  imageUrl?: string;
+}
+
+/** Kişisel özet kartındaki şarkı satırı. */
+export interface PersonalTrackItem {
+  title: string;
+  artist: string;
+  imageUrl?: string;
+}
+
 /** Katılımcının kendi Wrapped'ı ile kampüs arasındaki karşılaştırma. */
 export interface PersonalStats {
   source: DataSource;
@@ -99,9 +120,16 @@ export interface PersonalStats {
   /** Kişinin kendi 1 numaralı sanatçısı. */
   topArtist: {
     name: string;
+    imageUrl?: string;
     /** Kampüs sıralamasındaki yeri; kampüs listesinde yoksa `null`. */
     campusRank: number | null;
   };
+  /** Kişinin en çok dinlediği ilk 5 sanatçı. */
+  topArtists: PersonalArtistItem[];
+  /** Kişinin en çok dinlediği ilk 5 şarkı. */
+  topTracks: PersonalTrackItem[];
+  /** Kişinin en çok dinlediği müzik türü. */
+  topGenre: string;
   /**
    * Zevkin kampüs ortalamasından ne kadar farklı olduğu, üst yüzdelik dilim
    * olarak (1–100). 5 → "üst %5 farklı zevk".

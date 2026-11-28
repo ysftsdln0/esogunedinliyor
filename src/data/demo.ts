@@ -169,6 +169,21 @@ export const demoPersonalStats: PersonalStats = {
   minutes: 58_214,
   listenerTopPercent: 12,
   topArtist: { name: "Sanatçı D", campusRank: 4 },
+  topArtists: [
+    { name: "Sanatçı D" },
+    { name: "Sanatçı A" },
+    { name: "Sanatçı F" },
+    { name: "Sanatçı C" },
+    { name: "Sanatçı H" },
+  ],
+  topTracks: [
+    { title: "Şarkı G", artist: "Sanatçı D" },
+    { title: "Şarkı K", artist: "Sanatçı A" },
+    { title: "Şarkı Ş", artist: "Sanatçı F" },
+    { title: "Şarkı B", artist: "Sanatçı C" },
+    { title: "Şarkı Ü", artist: "Sanatçı H" },
+  ],
+  topGenre: "Alternatif / indie",
   tasteDistinctTopPercent: 5,
 };
 
