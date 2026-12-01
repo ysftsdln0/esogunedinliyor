@@ -1,0 +1,88 @@
+# Include once inside the host Nginx http {} block. Replace wrapped.example.com.
+map $request_method $wrapped_post_key {
+    default "";
+    POST $binary_remote_addr;
+}
+
+limit_req_zone $wrapped_post_key zone=wrapped_post_rate:10m rate=10r/m;
+limit_conn_zone $wrapped_post_key zone=wrapped_post_conn:10m;
+
+# $uri is the normalized path without arguments. Omit IP, Referer and headers.
+map $uri $wrapped_log_path {
+    default $uri;
+    ~*^/sen(?:/|$) /sen/[redacted];
+}
+
+log_format wrapped_privacy escape=json
+    '$time_iso8601 "$request_method $wrapped_log_path" $status $body_bytes_sent $request_time';
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name wrapped.example.com;
+    server_tokens off;
+    access_log /var/log/nginx/wrapped.access.log wrapped_privacy;
+    error_log /var/log/nginx/wrapped.error.log crit;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/wrapped-acme;
+    }
+
+    location / {
+        return 308 https://wrapped.example.com$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name wrapped.example.com;
+    ssl_certificate /etc/letsencrypt/live/wrapped.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/wrapped.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+
+    access_log /var/log/nginx/wrapped.access.log wrapped_privacy;
+    error_log /var/log/nginx/wrapped.error.log crit;
+
+    # Next enforces 41 MB. Leave headroom at the proxy for 5 × 8 MB + multipart.
+    client_max_body_size 45m;
+    client_body_timeout 30s;
+    limit_req zone=wrapped_post_rate burst=10 nodelay;
+    limit_req_status 429;
+    limit_conn wrapped_post_conn 3;
+    limit_conn_status 429;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 90s;
+    proxy_buffering off;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    # Server Actions POST to the page URL. Stream uploads on this exact route.
+    location = /yukle {
+        proxy_request_buffering off;
+        proxy_pass http://127.0.0.1:3000;
+    }
+
+    location ^~ /_next/static/ {
+        # Preserve the one-year immutable Cache-Control from standalone Next.js.
+        proxy_buffering on;
+        proxy_pass http://127.0.0.1:3000;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+    }
+}
