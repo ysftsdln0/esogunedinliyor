@@ -89,9 +89,21 @@ function acceptArtist(norm: string, lookup: CatalogLookup<CatalogArtist>): Catal
   return trigramSimilarity(norm, normalizeName(lookup.item.name)) >= CATALOG_ACCEPT_THRESHOLD ? lookup : { status: "not_found" };
 }
 
-function acceptTrack(norm: string, lookup: CatalogLookup<CatalogTrack>): CatalogLookup<CatalogTrack> {
+/**
+ * Şarkı adı ve Spotify'daki birincil sanatçı, kullanıcının girdiğiyle yeterince
+ * benzer değilse sonuç (spotify_id, kapak) kullanılmaz.
+ */
+export function acceptTrack(
+  titleNorm: string,
+  artistNorm: string,
+  lookup: CatalogLookup<CatalogTrack>,
+): CatalogLookup<CatalogTrack> {
   if (lookup.status !== "found") return lookup;
-  return trigramSimilarity(norm, normalizeName(lookup.item.title)) >= CATALOG_ACCEPT_THRESHOLD ? lookup : { status: "not_found" };
+  const { title, primaryArtist } = lookup.item;
+  const titleMatches = trigramSimilarity(titleNorm, normalizeName(title)) >= CATALOG_ACCEPT_THRESHOLD;
+  const artistMatches = primaryArtist !== null
+    && trigramSimilarity(artistNorm, normalizeName(primaryArtist)) >= CATALOG_ACCEPT_THRESHOLD;
+  return titleMatches && artistMatches ? lookup : { status: "not_found" };
 }
 
 /**
@@ -139,7 +151,7 @@ export async function planCanonical(
       }
       lookups += 1;
       const raw = await catalog.searchTrack(title, artist);
-      const lookup = acceptTrack(titleNorm, raw);
+      const lookup = acceptTrack(titleNorm, artistPlan.norm, raw);
       if (lookup.status !== "found") {
         misses.push({ kind: "track", reason: raw.status === "found" ? "mismatch" : lookup.status });
       }

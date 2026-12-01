@@ -5,6 +5,7 @@ import { sha256 } from "../../src/server/crypto";
 import {
   artists, drafts, events, imageHashes, rateLimits, submissionArtists, submissionTracks, submissions, tracks,
 } from "../../src/server/schema";
+import type { MusicCatalog } from "../../src/server/spotify";
 import { cardPathFor, parseScreenshotsCore, submitWrappedCore } from "../../src/server/upload";
 import { mockTurnstileVerifier } from "../../src/server/turnstile";
 import { VisionError, type VisionClient } from "../../src/server/vision";
@@ -128,6 +129,32 @@ describe("parse → submit happy path", () => {
     expect(await eventCounts()).toMatchObject({ spotify_miss: 2, submit_ok: 1 });
     const [artist] = await db.select().from(artists);
     expect(artist).toMatchObject({ name: "Yerel Grup", nameNorm: "yerel grup", spotifyId: null });
+  });
+
+  it("does not attach a Spotify track whose primary artist differs from the user's artist", async () => {
+    const parsed = await parseOk([135]);
+    const catalog: MusicCatalog = {
+      async searchArtist(name) {
+        return { status: "found", item: { spotifyId: "artist-yerel", name, imageUrl: "https://i.scdn.co/image/artist" } };
+      },
+      async searchTrack(title, artist) {
+        return title === "Demo"
+          ? { status: "found", item: { spotifyId: "track-cover", title: "Demo", primaryArtist: "Başka Sanatçı", imageUrl: "https://i.scdn.co/image/wrong" } }
+          : { status: "found", item: { spotifyId: "track-ok", title, primaryArtist: artist, imageUrl: "https://i.scdn.co/image/ok" } };
+      },
+    };
+    const { result } = await submitWrappedCore(submitContext(db, { catalog }), submitInput(parsed.draftToken, {
+      topArtists: ["Yerel Grup"],
+      topTracks: [{ title: "Demo", artist: "Yerel Grup" }, { title: "Prova", artist: "Yerel Grup" }],
+    }));
+    expect(result.ok).toBe(true);
+    const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId, imageUrl: tracks.imageUrl }).from(tracks);
+    expect(rows.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
+      { title: "Demo", spotifyId: null, imageUrl: null },
+      { title: "Prova", spotifyId: "track-ok", imageUrl: "https://i.scdn.co/image/ok" },
+    ]);
+    const misses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
+    expect(misses.map(({ meta }) => meta)).toEqual([{ kind: "track", reason: "mismatch" }]);
   });
 
   it("flags outliers but still returns the personal card", async () => {

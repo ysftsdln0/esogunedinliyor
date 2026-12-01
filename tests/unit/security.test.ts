@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionValue, verifySessionValue } from "../../src/server/admin-auth";
-import { trigramSimilarity } from "../../src/server/canonical";
+import { acceptTrack, trigramSimilarity } from "../../src/server/canonical";
 import { UNKNOWN_CLIENT_IP, getClientIp } from "../../src/server/client-ip";
 import { ConfigError, getAppOrigin, getAppSecret, isMockExternalEnabled } from "../../src/server/config";
 import { hashPassword, isValidPasswordHash, verifyPassword } from "../../src/server/password";
 import { rateLimitKey } from "../../src/server/rate-limit";
 import { isSameOriginRequest } from "../../src/server/request-guard";
-import { createSpotifyCatalog, getMusicCatalog, mockCatalog } from "../../src/server/spotify";
+import { createSpotifyCatalog, getMusicCatalog, mockCatalog, safeArtworkUrl } from "../../src/server/spotify";
 import { createTurnstileVerifier, getTurnstileVerifier, mockTurnstileVerifier } from "../../src/server/turnstile";
 import { outlierReasons, verifyDraftToken } from "../../src/server/upload";
 import { getVisionClient, mockVisionClient, sanitizeVisionOutput } from "../../src/server/vision";
@@ -275,6 +275,42 @@ describe("spotify catalog", () => {
     });
     expect(await catalog.searchTrack("Yok Böyle Şarkı", "Sezen Aksu")).toEqual({ status: "not_found" });
     expect(tokenRequests).toBe(1);
+  });
+
+  it("returns the primary artist and accepts artwork only from https://i.scdn.co/", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://accounts.spotify.com")) return Response.json({ access_token: "tok", expires_in: 3600 });
+      if (url.includes("type=artist")) {
+        return Response.json({ artists: { items: [{ id: "a1", name: "Tarkan", images: [
+          { url: "http://i.scdn.co/image/plain" }, { url: "https://i.scdn.co.evil.test/image/x" }, { url: "javascript:alert(1)" },
+        ] }] } });
+      }
+      return Response.json({ tracks: { items: [{
+        id: "t1", name: "Kuzu Kuzu", artists: [{ name: "Tarkan" }, { name: "Konuk" }],
+        album: { images: [{ url: "https://evil.test/cover.jpg" }, { url: "https://i.scdn.co/image/t1" }] },
+      }] } });
+    });
+    const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, now: () => now.getTime() });
+    expect(await catalog.searchArtist("Tarkan")).toEqual({
+      status: "found", item: { spotifyId: "a1", name: "Tarkan", imageUrl: null },
+    });
+    expect(await catalog.searchTrack("Kuzu Kuzu", "Tarkan")).toEqual({
+      status: "found", item: { spotifyId: "t1", title: "Kuzu Kuzu", primaryArtist: "Tarkan", imageUrl: "https://i.scdn.co/image/t1" },
+    });
+    expect(safeArtworkUrl([{ url: "https://user:pw@i.scdn.co/image/x" }])).toBeNull();
+  });
+
+  it("accepts a track only when title and primary artist both match the user's input", () => {
+    const found = (title: string, primaryArtist: string | null) => ({
+      status: "found" as const, item: { spotifyId: "t1", title, primaryArtist, imageUrl: "https://i.scdn.co/image/t1" },
+    });
+    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "Sezen Aksu")).status).toBe("found");
+    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "SEZEN AKSU")).status).toBe("found");
+    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "Tarkan"))).toEqual({ status: "not_found" });
+    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", null))).toEqual({ status: "not_found" });
+    expect(acceptTrack("gulumse", "sezen aksu", found("Kuzu Kuzu", "Sezen Aksu"))).toEqual({ status: "not_found" });
+    expect(acceptTrack("gulumse", "sezen aksu", { status: "unavailable" })).toEqual({ status: "unavailable" });
   });
 
   it("reports unavailable instead of throwing on network failure", async () => {
