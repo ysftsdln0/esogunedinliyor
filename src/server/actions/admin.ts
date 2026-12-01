@@ -13,14 +13,19 @@ import { getClientIp } from "../client-ip";
 import { ConfigError } from "../config";
 import { ADMIN_COOKIE, adminCookieOptions } from "../cookies";
 import { getDb } from "../db";
+import { logError } from "../log";
 import { isSameOriginRequest } from "../request-guard";
 
 async function hasSession(): Promise<boolean> {
   return verifySessionValue((await cookies()).get(ADMIN_COOKIE)?.value, new Date());
 }
 
-function logFailure(action: string, error: unknown): void {
-  console.error(`[panel] ${action} başarısız:`, error instanceof Error ? error.message : "bilinmeyen hata");
+/** Next yakalanmamış hatayı mesajıyla günlüğe yazar; ayrıntısız bir hata fırlatılır. */
+class PanelActionError extends Error {
+  constructor() {
+    super("Panel işlemi tamamlanamadı.");
+    this.name = "PanelActionError";
+  }
 }
 
 /** `/panel/giris` formu (`useActionState`). Başarıda `/panel`'e yönlendirir. */
@@ -36,7 +41,7 @@ export async function loginAdmin(_previous: LoginResult, formData: FormData): Pr
       typeof password === "string" ? password : "",
     );
   } catch (error) {
-    logFailure("giriş", error);
+    logError("login_failed", error);
     return actionError("server_misconfigured");
   }
   if (!outcome.ok) {
@@ -66,9 +71,9 @@ export async function setFlagged(input: unknown): Promise<SetFlaggedResult> {
     if (!(await setSubmissionFlagged(getDb(), submissionId, flagged))) return actionError("not_found");
     return { ok: true, data: { submissionId, flagged } };
   } catch (error) {
-    logFailure("işaretleme", error);
+    logError("flag_failed", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");
-    throw error;
+    throw new PanelActionError();
   }
 }
 
@@ -79,8 +84,8 @@ export async function fetchDashboard(): Promise<DashboardResult> {
     if (!(await hasSession())) return actionError("unauthorized");
     return { ok: true, data: await getDashboard(getDb(), new Date()) };
   } catch (error) {
-    logFailure("panel verisi", error);
+    logError("dashboard_failed", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");
-    throw error;
+    throw new PanelActionError();
   }
 }

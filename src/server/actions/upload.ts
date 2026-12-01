@@ -9,15 +9,12 @@ import { getClientIp } from "../client-ip";
 import { ConfigError } from "../config";
 import { CARD_COOKIE, cardCookieOptions } from "../cookies";
 import { getDb } from "../db";
+import { logError } from "../log";
 import { isSameOriginRequest } from "../request-guard";
 import { getMusicCatalog } from "../spotify";
 import { getTurnstileVerifier } from "../turnstile";
 import { parseScreenshotsCore, submitWrappedCore } from "../upload";
 import { getVisionClient } from "../vision";
-
-function logFailure(action: string, error: unknown): void {
-  console.error(`[yükleme] ${action} başarısız:`, error instanceof Error ? error.message : "bilinmeyen hata");
-}
 
 /**
  * Adım 2 → 3. FormData: `images` (1–5 dosya), `turnstileToken`.
@@ -39,7 +36,7 @@ export async function parseScreenshots(formData: FormData): Promise<ParseResult>
       turnstileToken: typeof token === "string" ? token : "",
     });
   } catch (error) {
-    logFailure("okuma", error);
+    logError("parse_failed", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");
     return actionError("vision_failed");
   }
@@ -65,7 +62,7 @@ export async function submitWrapped(input: unknown): Promise<SubmitResult> {
     if (issuedToken) cookieStore.set(CARD_COOKIE, issuedToken, cardCookieOptions);
     return result;
   } catch (error) {
-    logFailure("gönderim", error);
+    logError("submit_failed", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");
     return actionError("submit_failed");
   }

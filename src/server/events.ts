@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Db } from "./db";
+import { logError } from "./log";
 import { events, type eventTypes } from "./schema";
 
 export type EventType = (typeof eventTypes)[number];
@@ -11,12 +12,12 @@ type EventDb = Pick<Db, "insert">;
 
 /**
  * Hat sağlığı için olay yazar. Olay kaydı başarısız olsa bile kullanıcı akışı
- * durmaz; hata sunucu günlüğüne (gizli bilgi olmadan) yazılır.
+ * durmaz; hata sunucu günlüğüne yalnızca kod ve hata sınıfıyla yazılır.
  */
 export async function recordEvent(db: EventDb, type: EventType, meta: EventMeta = {}, createdAt?: Date): Promise<void> {
   try {
     await db.insert(events).values({ type, meta, ...(createdAt ? { createdAt } : {}) });
   } catch (error) {
-    console.error(`[events] ${type} olayı yazılamadı:`, error instanceof Error ? error.message : "bilinmeyen hata");
+    logError("event_write_failed", error);
   }
 }
