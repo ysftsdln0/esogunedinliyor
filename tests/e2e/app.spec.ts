@@ -60,17 +60,22 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     const stepLabels = page.getByTestId("step-label");
     await expect(stepLabels).toHaveCount(3);
-    const labelMetrics = await stepLabels.evaluateAll((elements) =>
-      elements.map((el) => ({
-        text: el.textContent?.trim() ?? "",
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      })),
-    );
-    for (const metric of labelMetrics) {
-      expect(metric.clientWidth).toBeGreaterThan(0);
-      expect(metric.scrollWidth).toBeLessThanOrEqual(metric.clientWidth);
+    for (let i = 0; i < 3; i += 1) {
+      await expect(stepLabels.nth(i)).toBeVisible();
     }
+    await expect(async () => {
+      const labelMetrics = await stepLabels.evaluateAll((elements) =>
+        elements.map((el) => ({
+          text: el.textContent?.trim() ?? "",
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        })),
+      );
+      for (const metric of labelMetrics) {
+        expect(metric.clientWidth).toBeGreaterThan(0);
+        expect(metric.scrollWidth).toBeLessThanOrEqual(metric.clientWidth);
+      }
+    }).toPass();
 
     await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
     await page.getByRole("button", { name: "Devam et" }).click();
@@ -85,13 +90,15 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     const turnstileStep2 = page.getByTestId("turnstile-mock");
     await expect(turnstileStep2).toBeVisible();
     await expect(turnstileStep2).toHaveAttribute("data-size", "compact");
-    const turnstileBox = await turnstileStep2.boundingBox();
-    expect(turnstileBox).not.toBeNull();
-    expect(turnstileBox!.width).toBeLessThan(300);
-    const pageOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    );
-    expect(pageOverflow).toBe(false);
+    await expect(async () => {
+      const turnstileBox = await turnstileStep2.boundingBox();
+      expect(turnstileBox).not.toBeNull();
+      expect(turnstileBox!.width).toBeLessThan(300);
+      const pageOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      expect(pageOverflow).toBe(false);
+    }).toPass();
 
     const screenshot = await makeScreenshot(7099);
     await uploadImageFile(page, "wrapped-mobile.png", screenshot);
