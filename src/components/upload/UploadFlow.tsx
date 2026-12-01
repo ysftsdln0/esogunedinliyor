@@ -30,6 +30,7 @@ import {
   MAX_NAME_LENGTH,
   MAX_TOTAL_IMAGE_BYTES,
   PARSE_FORM_FIELDS,
+  TURNSTILE_ACTIONS,
   type ActionError,
   type ClassYear,
   type FacultyOption,
@@ -279,6 +280,9 @@ export function UploadFlow({
     formData.append(PARSE_FORM_FIELDS.turnstileToken, parseToken);
     formData.append(PARSE_FORM_FIELDS.kvkkConsent, "true");
 
+    // Turnstile tokenları tek kullanımlık: her denemeden sonra widget'tan taze token beklenir.
+    setParseToken("");
+
     try {
       const result = await parseScreenshots(formData);
       if (!result.ok) {
@@ -306,6 +310,7 @@ export function UploadFlow({
       setMissingMinutes(data.parsed.minutes === null);
       setTopGenre(data.parsed.topGenre ?? "");
       setSubmitError(null);
+      setSubmitToken("");
       setSubmitTurnstileReset((k) => k + 1);
       setStep(3);
     } catch {
@@ -327,13 +332,15 @@ export function UploadFlow({
     const numericMinutes =
       trimmedMinutes === "" ? Number.NaN : Number(trimmedMinutes);
 
+    const turnstileToken = submitToken;
     setSubmitting(true);
     setSubmitError(null);
+    setSubmitToken("");
 
     try {
       const result = await submitWrapped({
         draftToken: parseResult.draftToken,
-        turnstileToken: submitToken,
+        turnstileToken,
         facultyId,
         classYear: classYear || null,
         topArtists: artists.map((name) => name.trim()).filter(Boolean),
@@ -729,6 +736,7 @@ export function UploadFlow({
             <TurnstileWidget
               siteKey={status.turnstileSiteKey}
               mockExternal={status.mockExternal}
+              action={TURNSTILE_ACTIONS.parse}
               resetKey={parseTurnstileReset}
               onToken={handleParseToken}
             />
@@ -1268,6 +1276,7 @@ export function UploadFlow({
             <TurnstileWidget
               siteKey={status.turnstileSiteKey}
               mockExternal={status.mockExternal}
+              action={TURNSTILE_ACTIONS.submit}
               resetKey={submitTurnstileReset}
               onToken={handleSubmitToken}
             />
@@ -1313,6 +1322,7 @@ export function UploadFlow({
                   onClick={() => {
                     setParseResult(null);
                     setSubmitError(null);
+                    setParseToken("");
                     setParseTurnstileReset((k) => k + 1);
                     setStep(2);
                   }}
@@ -1329,6 +1339,7 @@ export function UploadFlow({
               type="button"
               disabled={submitting}
               onClick={() => {
+                setParseToken("");
                 setParseTurnstileReset((k) => k + 1);
                 setStep(2);
               }}

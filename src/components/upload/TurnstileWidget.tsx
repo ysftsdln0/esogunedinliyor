@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { mockTurnstileToken, type TurnstileAction } from "@/lib/upload-contract";
 
 interface TurnstileApi {
   render(
     container: HTMLElement,
     options: {
       sitekey: string;
+      /** Siteverify yanıtında geri döner; sunucu `TURNSTILE_ACTIONS` ile karşılaştırır. */
+      action?: string;
       theme?: "light" | "dark" | "auto";
       language?: string;
       callback?: (token: string) => void;
@@ -63,6 +66,8 @@ function loadTurnstileScript(): Promise<void> {
 type TurnstileWidgetProps = {
   siteKey: string | null;
   mockExternal: boolean;
+  /** `TURNSTILE_ACTIONS.parse` (okuma) veya `TURNSTILE_ACTIONS.submit` (gönderim). */
+  action: TurnstileAction;
   resetKey: number;
   onToken: (token: string) => void;
 };
@@ -70,6 +75,7 @@ type TurnstileWidgetProps = {
 export function TurnstileWidget({
   siteKey,
   mockExternal,
+  action,
   resetKey,
   onToken,
 }: TurnstileWidgetProps) {
@@ -84,8 +90,8 @@ export function TurnstileWidget({
 
   useEffect(() => {
     if (!mockExternal) return;
-    onTokenRef.current(`mock-turnstile-token-${resetKey}`);
-  }, [mockExternal, resetKey]);
+    onTokenRef.current(mockTurnstileToken(action, resetKey));
+  }, [mockExternal, action, resetKey]);
 
   useEffect(() => {
     if (mockExternal || !siteKey) return;
@@ -101,6 +107,7 @@ export function TurnstileWidget({
         }
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: siteKey,
+          action,
           theme: "light",
           language: "tr",
           callback: (token) => onTokenRef.current(token),
@@ -122,7 +129,7 @@ export function TurnstileWidget({
         widgetIdRef.current = null;
       }
     };
-  }, [mockExternal, siteKey]);
+  }, [mockExternal, siteKey, action]);
 
   useEffect(() => {
     if (mockExternal || resetKey === 0) return;
