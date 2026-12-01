@@ -33,8 +33,6 @@ openssl rand -hex 32
 | `TRUST_PROXY` | `1`. Nginx, uygulamanın okuduğu `X-Real-IP` başlığını TCP bağlantısının adresinden yazar. |
 | `KVKK_CONTROLLER_NAME`, `KVKK_CONTACT` | Aydınlatma metnindeki veri sorumlusu adı ve iletişim bilgisi. Her ikisi de dolduğunda yükleme açılabilir. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile widget anahtarları. İzin verilen hostname listesine `APP_ORIGIN` içindeki alan adını, şema veya port eklemeden yaz. |
-| `ANTHROPIC_API_KEY` | Ekran görüntüsü okuma anahtarı. |
-| `VISION_MODEL` | Anthropic model kimliği. Varsayılan `claude-haiku-5-5`. |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify uygulamasının Client Credentials bilgileri. Bunlar boşsa katalog eşleştirmesi ve kapak görselleri atlanır. |
 | `ADMIN_PASSWORD_HASH` | Aşağıdaki komutun ürettiği scrypt özeti. Boşsa panel girişi kapalıdır. |
 | `MOCK_EXTERNAL`, `NOW_OVERRIDE` | Üretimde satırları kaldır veya boş bırak. Sahte dış servisler ve sabit saat geliştirme ve E2E içindir. |
@@ -64,12 +62,7 @@ curl -fsS http://127.0.0.1:3000/api/health
 3. `deploy/nginx.conf.example` dosyasını HTTP bağlamında bir kez yüklenen bir konuma kopyala. Örneğin `/etc/nginx/conf.d/wrapped.conf` veya Debian’da `sites-enabled` üzerinden `/etc/nginx/sites-available/wrapped`. Örnek hostname ve sertifika yollarını değiştir. Geçici HTTP bloğunu kaldır. `sudo nginx -t && sudo systemctl reload nginx` çalıştır.
 4. `sudo certbot renew --dry-run` ile yenilemeyi dene. Sertifika yenilendiğinde Nginx’i yeniden yükleyen bir Certbot deploy hook’u kullan. Siteyi HTTPS üzerinden aç. Yönetim paneli `https://<alan-adı>/panel` adresindedir.
 
-Nginx, HTTP’yi HTTPS’ye yönlendirir ve sertifika yenilemesi için ACME yolunu HTTP üzerinden sunar. `45m` Nginx’in taşıma sınırıdır. Uygulamada Server Action gövdesi için `41mb` sınırı beş adet 8 MB görsel ve multipart ek yüküne yer bırakır. Server Action, `/yukle` sayfasına POST gönderdiği için istek gövdesinin tamponlanması bu konumda kapalıdır. Yanıtlar akış halinde iletilir. `/_next/static/` dosyaları Next’in bir yıllık `immutable` başlığını taşır. POST istekleri IP başına hız ve eşzamanlı bağlantı sınırına tabidir.
-
-`/yukle` için Nginx’in gönderme ve okuma zaman aşımı 75 saniyedir. Görselleri
-hazırlama, kopya kontrolü, Vision istekleri ve en fazla bir yeniden denemenin
-bekleme süresi uygulamada aynı 55 saniyelik bütçeyi paylaşır. Süre dolduğunda
-Vision isteği iptal edilir ve uygulama Türkçe okuma hatası döndürür.
+Nginx, HTTP’yi HTTPS’ye yönlendirir ve sertifika yenilemesi için ACME yolunu HTTP üzerinden sunar. Ekran görüntüleri sunucuya hiç gelmez: tarayıcıda okunur (OCR dosyaları `public/ocr/` altından aynı origin’den sunulur, CDN kullanılmaz) ve sunucuya yalnızca formda onaylanan metin gönderilir. Bu yüzden Nginx’in gövde sınırı `1m`, uygulamanın Server Action gövde sınırı `100kb`’dır; `/yukle` için ayrı zaman aşımı veya tamponlama ayarı gerekmez. Yanıtlar akış halinde iletilir. `/_next/static/` dosyaları Next’in bir yıllık `immutable` başlığını taşır. POST istekleri IP başına hız ve eşzamanlı bağlantı sınırına tabidir.
 
 Site erişim günlüğü yalnızca metot, sorgusuz URL yolu, zaman, durum, boyut ve süreyi kaydeder. `/sen/<token>` yolu `/sen/[redacted]` olarak yazılır. Erişim günlüğü IP kaydetmez. Hata günlüğü `crit` düzeyindedir ve Nginx’in standart hata biçimini kullanır. Bu siteye ait erişim ve hata günlüklerini logrotate ile günde bir döndürüp 7 gün tutmak uygun bir başlangıç ayarıdır.
 
@@ -90,10 +83,9 @@ docker compose logs -f --tail=100 app db cleanup backup
 ## Veri saklama ve temizlik
 
 `cleanup` ilk başlatmada ve ardından saatte bir `npm run cleanup` çalıştırır.
-Süresi dolmuş 30 dakikalık taslaklar ve her hız sınırı kovasının kendi penceresi
-dolmuş sayaçları silinir. İşlem kayıtları 30, gönderimler ve görsel parmak
-izleri 365 gün sonra temizlenir. Gönderim silindiğinde sanatçı ve şarkı
-sıraları ile bağlı parmak izleri aynı işlemde silinir. Temizlik site trafiğine
+Her hız sınırı kovasının kendi penceresi dolmuş sayaçları silinir. İşlem
+kayıtları 30, gönderimler 365 gün sonra temizlenir. Gönderim silindiğinde
+sanatçı ve şarkı sıraları ile satırdaki içerik parmak izi aynı işlemde silinir. Temizlik site trafiğine
 bağlı değildir. Son çalışmayı `docker compose logs --tail=20 cleanup` ile
 kontrol edebilirsin.
 

@@ -46,7 +46,7 @@ Faz 1, tipli veri sözleşmesi (`src/lib/types.ts`) ve örnek veri seti (`src/da
 
 ## Faz 2 Yol Haritası (Planlanan)
 
-- **Ekran görüntüsü yükleme ve görsel (vision) ayrıştırma:** Öğrencilerin Wrapped ekran görüntülerini yükleyip yapılandırılmış istatistiklere dönüştürme.
+- **Tarayıcıda okuma ve elle giriş:** Wrapped ekran görüntüleri cihazdan çıkmadan tarayıcıda okunur (OCR) ya da öğrenci bilgileri elle girer; sunucuya yalnızca onaylanan metin gider.
 - **ESOGÜ öğrenci e-posta doğrulama:** Katılımı kampüs öğrencileriyle sınırlayan doğrulama akışı.
 - **Veritabanı ve kampüs agregasyonu:** Gerçek katılımların saklanması, anonimleştirilmiş toplu istatistiklerin hesaplanması ve canlı API entegrasyonu.
 - **Açılış kilidi (reveal gating):** Belirlenen açılış tarihine kadar hikâyeyi kilitleme ve açılışta herkese yayınlama.
