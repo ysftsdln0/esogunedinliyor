@@ -1,7 +1,11 @@
+import { resolve } from "node:path";
 import { expect, test, type Browser, type Page, type Request } from "@playwright/test";
 
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "e2e-admin-pass-2026";
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
+const OCR_FIXTURES_DIR = resolve(process.cwd(), "tests", "fixtures", "ocr");
+const ocrFixture = (name: string) => resolve(OCR_FIXTURES_DIR, name);
 
 const WRAPPED = {
   artists: ["E2E Grup Bir", "E2E Grup İki", "E2E Grup Üç"],
@@ -256,6 +260,229 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(freshPage.getByRole("heading", { name: "Wrapped’ın eklendi" })).toHaveCount(0);
 
     await freshContext.close();
+  });
+
+  test("/yukle tarayıcıda OCR yolu: sentetik fixture okuma, düzenleme, ocrCorrections ve ağ gizliliği", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.71");
+    const page = await context.newPage();
+
+    const networkUrls: string[] = [];
+    const requestBodies: Buffer[] = [];
+    const actionBodies: string[] = [];
+
+    page.on("request", (request: Request) => {
+      const url = request.url();
+      if (url.startsWith("http://") || url.startsWith("https://")) {
+        networkUrls.push(url);
+      }
+      const body = request.postDataBuffer();
+      if (body && body.length > 0) {
+        requestBodies.push(body);
+      }
+      if (request.method() === "POST" && request.headers()["next-action"]) {
+        actionBodies.push((body ?? Buffer.alloc(0)).toString("utf8"));
+      }
+    });
+
+    await page.goto("/yukle");
+    const expectedOrigin = new URL(page.url()).origin;
+
+    // Sayfa ilk yüklenirken OCR varlıkları indirilmemeli (dinamik import).
+    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(false);
+
+    await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    await expect(page.getByText("Görsellerin telefonundan çıkmaz")).toBeVisible();
+    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(false);
+
+    // Gerçek tesseract.js ile tarayıcıda 3 sentetik Wrapped kartını oku.
+    await page
+      .locator("#wrapped-images-input")
+      .setInputFiles([
+        ocrFixture("tr-top-artists.png"),
+        ocrFixture("tr-top-songs.png"),
+        ocrFixture("tr-minutes-genre.png"),
+      ]);
+
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
+      timeout: 45_000,
+    });
+    await expect(page.getByText("Görselden okundu")).toBeVisible();
+
+    // OCR varlıkları aynı origin'den yüklendi.
+    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(true);
+
+    // Ön doldurulan alanları doğrula.
+    await expect(page.locator("#review-minutes")).toHaveValue("48275");
+    await expect(page.locator("#review-genre")).toHaveValue("Anadolu Rock");
+    const firstArtistInput = page.getByLabel("1. sanatçı", { exact: true });
+    const originalFirstArtist = await firstArtistInput.inputValue();
+    expect(originalFirstArtist).toBe("Kuzey Rüzgarı");
+    await expect(page.getByLabel("1. şarkı adı")).toHaveValue("Gece Feneri");
+    await expect(page.getByLabel("1. şarkının sanatçısı")).toHaveValue("Kuzey Rüzgarı");
+
+    // Tek bir alanı düzenle → ocrCorrections = 1 olmalı.
+    await firstArtistInput.fill(`${originalFirstArtist} Akustik`);
+    await page.locator("#kvkk-consent").check();
+    await expect(page.getByTestId("turnstile-mock")).toBeVisible();
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+
+    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    const cardPath = await page.getByLabel("Kişisel kart bağlantısı").inputValue();
+    expect(cardPath).toMatch(/^\/sen\/[A-Za-z0-9_-]{32,}$/);
+
+    // Sunucu isteği entryMethod:"ocr" ve ocrCorrections:1 içermeli.
+    expect(actionBodies.length).toBeGreaterThan(0);
+    const submitBody = actionBodies.find((body) => body.includes('"entryMethod":"ocr"'));
+    expect(submitBody).toBeDefined();
+    expect(submitBody).toContain('"ocrCorrections":1');
+
+    // Ağ gizliliği: tüm HTTP(S) istekleri aynı origin'e, PNG/JPEG imzası yok, < 20 KB.
+    for (const url of networkUrls) {
+      expect(new URL(url).origin).toBe(expectedOrigin);
+    }
+    for (const body of requestBodies) {
+      expect(body.length).toBeLessThan(20 * 1024);
+      expect(body.includes(PNG_SIGNATURE)).toBe(false);
+      expect(body.includes(JPEG_SIGNATURE)).toBe(false);
+    }
+
+    await context.close();
+  });
+
+  test("/yukle düşük güven ve eksik zorunlu alan işaretlerini gösterir, istemci doğrulaması geçersiz formu engeller", async ({
+    browser,
+  }) => {
+    // Gerçek tesseract.js ile tarayıcıda kesin olarak `confidence: "low"` üreten
+    // ve eksik şarkı sanatçısı içeren sentetik bir kart üret.
+    const cardPage = await browser.newPage({ viewport: { width: 900, height: 1500 } });
+    await cardPage.setContent(`<!doctype html>
+      <html><body style="margin:0;background:#101418;color:#fff;font-family:Georgia,serif;padding:88px 72px;">
+        <div style="font-size:28px;font-weight:700;color:#1ED760;margin-bottom:18px;font-family:Arial,sans-serif;">2026 WRAPPED</div>
+        <h1 style="font-size:48px;font-weight:800;margin:0 0 36px;font-family:Arial,sans-serif;">En çok dinlediğin sanatçılar</h1>
+        <div style="font-size:42px;font-weight:700;line-height:1.65;">
+          <div>!. Kuzey Rüzgarı</div>
+          <div>2. Mavi İstasyon</div>
+        </div>
+        <h2 style="font-size:44px;font-weight:800;margin:56px 0 28px;font-family:Arial,sans-serif;">En çok dinlediğin şarkılar</h2>
+        <div style="font-size:42px;font-weight:700;line-height:1.65;">
+          <div>1. Gece Feneri</div>
+        </div>
+        <div style="margin-top:64px;font-size:34px;font-weight:700;color:#B3B3B3;font-family:Arial,sans-serif;">Dinleme dakikası</div>
+        <div style="font-size:70px;font-weight:900;color:#1ED760;">34.82O dakika</div>
+      </body></html>`);
+    const lowConfidencePng = await cardPage.screenshot({ type: "png" });
+    await cardPage.close();
+
+    const context = await uploadContext(browser, "203.0.113.72");
+    const page = await context.newPage();
+
+    let submitActionCalls = 0;
+    page.on("request", (request: Request) => {
+      if (request.method() === "POST" && request.headers()["next-action"]) {
+        submitActionCalls += 1;
+      }
+    });
+
+    await page.goto("/yukle");
+    await page.locator("#faculty-select").selectOption("fen");
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    await page.locator("#wrapped-images-input").setInputFiles({
+      name: "noisy-card.png",
+      mimeType: "image/png",
+      buffer: lowConfidencePng,
+    });
+
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
+      timeout: 45_000,
+    });
+
+    // Renk dışında metin/ikon ve aria-describedby ile düşük güven + eksik alan işaretleri görünür.
+    await expect(page.getByTestId("ocr-attention-banner")).toBeVisible();
+    const lowBadges = page.getByTestId("low-confidence-badge");
+    await expect(lowBadges.first()).toBeVisible();
+    await expect(lowBadges.first()).toContainText("Kontrol et");
+
+    const lowInput = page.locator('input[data-confidence="low"]').first();
+    await expect(lowInput).toBeVisible();
+    const describedBy = await lowInput.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+
+    const missingBadges = page.getByTestId("missing-required-badge");
+    await expect(missingBadges.first()).toBeVisible();
+    await expect(missingBadges.first()).toContainText("Sanatçı eksik");
+
+    // Satır sıralaması çalışmalı.
+    const artist1Before = await page.getByLabel("1. sanatçı", { exact: true }).inputValue();
+    const artist2Before = await page.getByLabel("2. sanatçı", { exact: true }).inputValue();
+    await page.getByRole("button", { name: "2. sanatçıyı yukarı taşı" }).click();
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveValue(artist2Before);
+    await expect(page.getByLabel("2. sanatçı", { exact: true })).toHaveValue(artist1Before);
+
+    // Eksik şarkı sanatçıları varken gönderime basılınca istemci doğrulaması durdurmalı (sunucuya istek yok).
+    await page.locator("#kvkk-consent").check();
+    await expect(page.getByTestId("turnstile-mock")).toBeVisible();
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+
+    await expect(page.getByText("Bu alan boş olamaz.").first()).toBeVisible();
+    expect(submitActionCalls).toBe(0);
+
+    await context.close();
+  });
+
+  test("/yukle OCR sırasında iptal çalışır ve HEIC dosyası Türkçe uyarıyla reddedilir", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.73");
+    const page = await context.newPage();
+
+    // Dil dosyasını kısa süre geciktirerek ilerleme ve iptal düğmesini kararlı biçimde yakala.
+    await page.route("**/ocr/lang/**", async (route) => {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 1200));
+      await route.continue();
+    });
+
+    await page.goto("/yukle");
+    await page.locator("#faculty-select").selectOption("tip");
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    await page
+      .locator("#wrapped-images-input")
+      .setInputFiles([
+        ocrFixture("tr-top-artists.png"),
+        ocrFixture("tr-top-songs.png"),
+        ocrFixture("tr-minutes-genre.png"),
+      ]);
+
+    const progressPanel = page.getByTestId("ocr-progress-panel");
+    await expect(progressPanel).toBeVisible();
+    await page.getByRole("button", { name: "İptal et" }).click();
+
+    await expect(progressPanel).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
+    await expect(page.getByText("Görsel okuma iptal edildi.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tekrar oku" })).toBeVisible();
+
+    // Temizle ve HEIC dosya seç → Türkçe uyarı + elle giriş yedek düğmesi.
+    await page.getByRole("button", { name: "Temizle" }).click();
+    await page.locator("#wrapped-images-input").setInputFiles({
+      name: "wrapped-foto.heic",
+      mimeType: "image/heic",
+      buffer: Buffer.from("fake-heic-content"),
+    });
+
+    await expect(
+      page.getByRole("alert").getByText(/HEIC\/HEIF biçimi tarayıcıda okunamıyor/),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Bilgileri elle gir" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
+    await expect(page.locator("#review-minutes")).toHaveValue("");
+
+    await context.close();
   });
 
   for (const token of ["gecersiz-token-ornek", "z".repeat(43)]) {
