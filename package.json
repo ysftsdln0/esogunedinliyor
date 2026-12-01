@@ -9,7 +9,10 @@
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "seed:fake": "tsx scripts/seed-fake.ts"
+    "seed:fake": "tsx scripts/seed-fake.ts",
+    "test:unit": "vitest run tests/unit",
+    "test:int": "bash scripts/test-int.sh",
+    "test": "npm run test:unit && npm run test:int"
   },
   "dependencies": {
     "@next/env": "16.4.6",
