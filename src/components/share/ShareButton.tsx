@@ -29,10 +29,16 @@ const LABELS: Record<Status["kind"], string> = {
 type ShareButtonProps = {
   campus: CampusStats;
   personal: PersonalStats | null;
+  size?: "stage" | "default";
   className?: string;
 };
 
-export function ShareButton({ campus, personal, className = "" }: ShareButtonProps) {
+export function ShareButton({
+  campus,
+  personal,
+  size = "stage",
+  className = "",
+}: ShareButtonProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const shareText = `ESOGÜ ne dinliyor? ${SITE.name} ${campus.year}`;
@@ -75,6 +81,16 @@ export function ShareButton({ campus, personal, className = "" }: ShareButtonPro
         : "İndirildi"
       : LABELS[status.kind];
 
+  const buttonSize =
+    size === "default"
+      ? "h-12 gap-2 rounded-xl border-2 border-ink px-5 text-sm font-semibold shadow-[4px_4px_0_#0b0b0b] hover:-translate-y-0.5 hover:shadow-[5px_5px_0_#3d2bff]"
+      : "gap-[2cqw] rounded-[2.6cqw] px-[5cqw] py-[3.4cqw] text-[4.2cqw] font-medium";
+  const spinnerSize =
+    size === "default"
+      ? "size-4 border-2"
+      : "size-[3.6cqw] border-[0.6cqw]";
+  const iconSize = size === "default" ? "size-4" : "size-[4.2cqw]";
+
   return (
     <>
       <button
@@ -82,15 +98,15 @@ export function ShareButton({ campus, personal, className = "" }: ShareButtonPro
         data-story-interactive
         onClick={handleClick}
         aria-busy={status.kind === "working"}
-        className={`relative inline-flex items-center justify-center gap-[2cqw] rounded-[2.6cqw] bg-ink px-[5cqw] py-[3.4cqw] text-[4.2cqw] font-medium text-lime transition-[background-color,transform] duration-150 hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98] ${className}`}
+        className={`relative inline-flex items-center justify-center bg-ink text-lime transition-[background-color,transform,box-shadow] duration-150 hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98] ${buttonSize} ${className}`}
       >
         {status.kind === "working" && (
-          <span className="size-[3.6cqw] animate-spin rounded-full border-[0.6cqw] border-current border-t-transparent" />
+          <span className={`animate-spin rounded-full border-current border-t-transparent ${spinnerSize}`} />
         )}
         {status.kind === "done" && (
           <svg
             viewBox="0 0 24 24"
-            className="size-[4.2cqw]"
+            className={iconSize}
             fill="none"
             stroke="currentColor"
             strokeWidth="1.75"
