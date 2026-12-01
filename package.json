@@ -3,7 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "ocr:assets": "node scripts/copy-ocr-assets.mjs",
+    "postinstall": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');if(fs.existsSync('scripts/copy-ocr-assets.mjs'))cp.execFileSync(process.execPath,['scripts/copy-ocr-assets.mjs'],{stdio:'inherit'})\"",
+    "predev": "node scripts/copy-ocr-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-ocr-assets.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -27,6 +31,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1",
+    "tesseract.js": "7.0.0",
     "three": "^0.187.0",
     "zod": "^4.6.7"
   },
