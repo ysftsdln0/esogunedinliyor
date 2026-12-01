@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { SITE } from "@/config/site";
+import { resolveFacultyShortName } from "@/lib/faculties";
 import { fitSize } from "@/lib/fit";
 import {
   describeShare,
@@ -72,8 +73,11 @@ function PersonalShare({
   personal: PersonalStats;
   isDemo: boolean;
 }) {
-  const faculty = campus.faculties.find((f) => f.id === personal.facultyId);
+  const facultyShortName = resolveFacultyShortName(personal.facultyId, campus.faculties);
   const rank = personal.topArtist.campusRank;
+  const comparisonAvailable = personal.comparisonAvailable !== false;
+  const campusPending = personal.campusPending === true;
+  const topGenreLabel = personal.topGenre.trim() || "—";
 
   return (
     <div className="relative isolate flex h-full flex-col bg-lime p-[80px] text-ink">
@@ -87,11 +91,19 @@ function PersonalShare({
         />
         <div className="min-w-0 flex-1">
           <p className="text-[36px] font-medium text-ink/70">Sen ve ESOGÜ</p>
-          <p className="headline mt-[12px] text-[104px] uppercase leading-[0.98]! tabular-nums">
-            Top %{personal.listenerTopPercent} dinleyici
-          </p>
+          {comparisonAvailable ? (
+            <p className="headline mt-[12px] text-[104px] uppercase leading-[0.98]! tabular-nums">
+              Top %{personal.listenerTopPercent} dinleyici
+            </p>
+          ) : (
+            <p className="headline mt-[12px] text-[68px] uppercase leading-[1.02]!">
+              Yeterli katılım olunca hesaplanacak
+            </p>
+          )}
           <p className="mt-[20px] text-[38px] font-medium leading-snug text-ink/85">
-            {rank === null ? (
+            {campusPending ? (
+              "Kampüs sırası açılışta belli olacak"
+            ) : rank === null ? (
               "Senin #1’in kampüs listesinde yok"
             ) : (
               <>
@@ -137,26 +149,30 @@ function PersonalShare({
             <p className="mb-[28px] shrink-0 text-[36px] font-medium text-lime">
               Top şarkılar
             </p>
-            <ol className="flex flex-1 flex-col justify-between">
-              {personal.topTracks.slice(0, 5).map((track, i) => (
-                <li
-                  key={`${track.title}-${i}`}
-                  className="flex flex-1 items-center gap-[22px] border-b-[2px] border-paper/10 py-[12px] last:border-b-0"
-                >
-                  <span className="w-[34px] shrink-0 text-[36px] font-medium text-paper/55 tabular-nums">
-                    {i + 1}
-                  </span>
-                  <CoverArt
-                    name={track.title}
-                    imageUrl={track.imageUrl}
-                    className="size-[84px] shrink-0 rounded-[12px]"
-                  />
-                  <span className="min-w-0 flex-1 truncate text-[38px] font-medium text-paper">
-                    {track.title}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            {personal.topTracks.length > 0 ? (
+              <ol className="flex flex-1 flex-col justify-between">
+                {personal.topTracks.slice(0, 5).map((track, i) => (
+                  <li
+                    key={`${track.title}-${i}`}
+                    className="flex flex-1 items-center gap-[22px] border-b-[2px] border-paper/10 py-[12px] last:border-b-0"
+                  >
+                    <span className="w-[34px] shrink-0 text-[36px] font-medium text-paper/55 tabular-nums">
+                      {i + 1}
+                    </span>
+                    <CoverArt
+                      name={track.title}
+                      imageUrl={track.imageUrl}
+                      className="size-[84px] shrink-0 rounded-[12px]"
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[38px] font-medium text-paper">
+                      {track.title}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="text-[34px] text-paper/55">Şarkı eklenmedi</p>
+            )}
           </div>
         </div>
 
@@ -174,16 +190,20 @@ function PersonalShare({
               <p className="text-[32px] font-normal text-paper/65">Top tür</p>
               <p
                 className="headline mt-[12px] pb-[6px] pt-[12px] leading-[0.94]! uppercase text-paper"
-                style={{ fontSize: fitSize(personal.topGenre, 68, 920, "px") }}
+                style={{ fontSize: fitSize(topGenreLabel, 68, 920, "px") }}
               >
-                {personal.topGenre}
+                {topGenreLabel}
               </p>
             </div>
           </div>
 
           <div className="mt-[32px] flex items-center justify-between gap-[24px] border-t-[2px] border-paper/10 pt-[28px] text-[32px] font-normal text-paper/70 tabular-nums">
-            <span>{faculty?.shortName ?? "ESOGÜ"}</span>
-            <span>Üst %{personal.tasteDistinctTopPercent} farklı zevk</span>
+            <span>{facultyShortName}</span>
+            <span>
+              {comparisonAvailable
+                ? `Üst %${personal.tasteDistinctTopPercent} farklı zevk`
+                : "Yeterli katılım olunca hesaplanacak"}
+            </span>
           </div>
         </div>
       </div>
@@ -272,7 +292,7 @@ function CampusShare({
               Toplam müzik
             </p>
             <p className="headline mt-[12px] text-[96px] text-paper tabular-nums">
-              {formatYears(years)} yıl
+              {campus.totalMinutes > 0 ? `${formatYears(years)} yıl` : "Açılışta"}
             </p>
           </div>
         </div>

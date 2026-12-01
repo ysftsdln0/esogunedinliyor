@@ -264,13 +264,19 @@ export function ParticipationPanel({
           <p className="headline mt-2 text-[clamp(2rem,7vw,3.5rem)] uppercase">
             ESOGÜ’lü katıldı
           </p>
-          <p className="mt-6 max-w-sm text-base font-medium leading-relaxed text-ink/90">
-            Toplam {formatNumber(totalMinutes)} dakika. Arka arkaya çalsan{" "}
-            <span className="rounded bg-ink px-1.5 py-0.5 font-semibold text-lime">
-              {formatYears(years)} yıl
-            </span>{" "}
-            sürerdi.
-          </p>
+          {totalMinutes > 0 ? (
+            <p className="mt-6 max-w-sm text-base font-medium leading-relaxed text-ink/90">
+              Toplam {formatNumber(totalMinutes)} dakika. Arka arkaya çalsan{" "}
+              <span className="rounded bg-ink px-1.5 py-0.5 font-semibold text-lime">
+                {formatYears(years)} yıl
+              </span>{" "}
+              sürerdi.
+            </p>
+          ) : (
+            <p className="mt-6 max-w-sm text-base font-medium leading-relaxed text-ink/90">
+              Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak.
+            </p>
+          )}
         </>
       ) : (
         <>

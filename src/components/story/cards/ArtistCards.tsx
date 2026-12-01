@@ -116,27 +116,44 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
           </m.div>
         )}
 
-        <m.div
-          variants={rise}
-          className="grid grid-cols-[1.5fr_0.85fr] gap-[4cqw] border-t border-paper/25 pt-[3.6cqw]"
-        >
-          <div className="min-w-0">
+        {campus.totalMinutes > 0 ? (
+          <m.div
+            variants={rise}
+            className="grid grid-cols-[1.5fr_0.85fr] gap-[4cqw] border-t border-paper/25 pt-[3.6cqw]"
+          >
+            <div className="min-w-0">
+              <p className="text-[3.4cqw] font-normal text-paper/80">
+                Toplam dinleme
+              </p>
+              <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-lime tabular-nums">
+                <CountUp value={campus.totalMinutes} duration={1} delay={0.15} /> dk
+              </p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[3.4cqw] font-normal text-paper/80">
+                Arka arkaya
+              </p>
+              <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-paper tabular-nums">
+                {formatYears(years)} yıl
+              </p>
+            </div>
+          </m.div>
+        ) : (
+          <m.div
+            variants={rise}
+            className="border-t border-paper/25 pt-[3.6cqw]"
+          >
             <p className="text-[3.4cqw] font-normal text-paper/80">
-              Toplam dinleme
+              Kampüs istatistikleri
             </p>
-            <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-lime tabular-nums">
-              <CountUp value={campus.totalMinutes} duration={1} delay={0.15} /> dk
+            <p className="headline mt-[1cqw] text-[7.6cqw] uppercase text-lime">
+              Açılışta açıklanacak
             </p>
-          </div>
-          <div className="min-w-0">
-            <p className="text-[3.4cqw] font-normal text-paper/80">
-              Arka arkaya
+            <p className="mt-[1.4cqw] text-[3.5cqw] font-normal leading-snug text-paper/85">
+              Toplam dinleme ve kampüs sıralaması 12 Aralık 20:00’de açılıyor.
             </p>
-            <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-paper tabular-nums">
-              {formatYears(years)} yıl
-            </p>
-          </div>
-        </m.div>
+          </m.div>
+        )}
       </m.div>
     </CardShell>
   );

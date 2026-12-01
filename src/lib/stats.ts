@@ -8,7 +8,7 @@ import type { CampusStats, PersonalStats } from "@/lib/types";
 import { getDb } from "@/server/db";
 import { computeCampusStats, computePersonalStats, isCampusRevealed } from "@/server/stats";
 
-function isDemoSource(): boolean {
+export function isDemoSource(): boolean {
   return process.env.DATA_SOURCE === "demo" || !process.env.DATABASE_URL;
 }
 

@@ -13,6 +13,7 @@ import {
   stagger,
 } from "@/components/story/motion";
 import { CardShell, MaskLine } from "@/components/story/primitives";
+import { resolveFacultyShortName } from "@/lib/faculties";
 import { fitSize } from "@/lib/fit";
 import { formatRank } from "@/lib/format";
 import type { CampusStats, PersonalStats } from "@/lib/types";
@@ -98,8 +99,11 @@ function PersonalSummary({
   campus: CampusStats;
   personal: PersonalStats;
 }) {
-  const faculty = campus.faculties.find((f) => f.id === personal.facultyId);
+  const facultyShortName = resolveFacultyShortName(personal.facultyId, campus.faculties);
   const rank = personal.topArtist.campusRank;
+  const comparisonAvailable = personal.comparisonAvailable !== false;
+  const campusPending = personal.campusPending === true;
+  const topGenreLabel = personal.topGenre.trim() || "—";
 
   return (
     <>
@@ -119,14 +123,25 @@ function PersonalSummary({
           >
             Sen ve ESOGÜ · {campus.year}
           </m.p>
-          <MaskLine className="headline mt-[1cqw] text-[9.5cqw] uppercase tabular-nums">
-            Top %{personal.listenerTopPercent} dinleyici
-          </MaskLine>
+          {comparisonAvailable ? (
+            <MaskLine className="headline mt-[1cqw] text-[9.5cqw] uppercase tabular-nums">
+              Top %{personal.listenerTopPercent} dinleyici
+            </MaskLine>
+          ) : (
+            <m.p
+              variants={rise}
+              className="headline mt-[1cqw] text-[6.4cqw] leading-[1.02]! uppercase"
+            >
+              Yeterli katılım olunca hesaplanacak
+            </m.p>
+          )}
           <m.p
             variants={rise}
             className="mt-[1.4cqw] text-[3.5cqw] font-semibold leading-snug text-ink/90"
           >
-            {rank === null ? (
+            {campusPending ? (
+              <>Kampüs sırası açılışta belli olacak</>
+            ) : rank === null ? (
               <>Senin #1’in kampüs listesinde yok</>
             ) : (
               <>
@@ -175,26 +190,30 @@ function PersonalSummary({
             <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-semibold text-pink">
               Top şarkılar
             </p>
-            <ol className="flex min-h-0 flex-1 flex-col justify-between">
-              {personal.topTracks.slice(0, 5).map((track, i) => (
-                <li
-                  key={`${track.title}-${i}`}
-                  className="flex flex-1 items-center gap-[2cqw] border-b border-paper/10 py-[0.8cqw] last:border-b-0"
-                >
-                  <span className="w-[3.2cqw] shrink-0 text-[3.3cqw] font-medium text-paper/55 tabular-nums">
-                    {i + 1}
-                  </span>
-                  <CoverArt
-                    name={track.title}
-                    imageUrl={track.imageUrl}
-                    className="size-[7.6cqw] shrink-0 rounded-[1cqw]"
-                  />
-                  <span className="min-w-0 flex-1 truncate text-[3.6cqw] font-medium text-paper">
-                    {track.title}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            {personal.topTracks.length > 0 ? (
+              <ol className="flex min-h-0 flex-1 flex-col justify-between">
+                {personal.topTracks.slice(0, 5).map((track, i) => (
+                  <li
+                    key={`${track.title}-${i}`}
+                    className="flex flex-1 items-center gap-[2cqw] border-b border-paper/10 py-[0.8cqw] last:border-b-0"
+                  >
+                    <span className="w-[3.2cqw] shrink-0 text-[3.3cqw] font-medium text-paper/55 tabular-nums">
+                      {i + 1}
+                    </span>
+                    <CoverArt
+                      name={track.title}
+                      imageUrl={track.imageUrl}
+                      className="size-[7.6cqw] shrink-0 rounded-[1cqw]"
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[3.6cqw] font-medium text-paper">
+                      {track.title}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="text-[3.3cqw] text-paper/55">Şarkı eklenmedi</p>
+            )}
           </div>
         </div>
 
@@ -215,17 +234,19 @@ function PersonalSummary({
               <p className="text-[3.1cqw] font-normal text-paper/65">Top tür</p>
               <p
                 className="headline mt-[1cqw] pb-[0.04em] pt-[0.14em] leading-[0.94]! uppercase text-paper"
-                style={{ fontSize: fitSize(personal.topGenre, 6.2, 92, "cqw") }}
+                style={{ fontSize: fitSize(topGenreLabel, 6.2, 92, "cqw") }}
               >
-                {personal.topGenre}
+                {topGenreLabel}
               </p>
             </div>
           </div>
 
           <div className="mt-[2.6cqw] flex items-center justify-between gap-[2cqw] border-t border-paper/10 pt-[2.2cqw] text-[3.1cqw] font-normal text-paper/75 tabular-nums">
-            <span className="truncate">{faculty?.shortName ?? "ESOGÜ"}</span>
+            <span className="truncate">{facultyShortName}</span>
             <span className="shrink-0 text-lime">
-              Üst %{personal.tasteDistinctTopPercent} farklı zevk
+              {comparisonAvailable
+                ? `Üst %${personal.tasteDistinctTopPercent} farklı zevk`
+                : "Yeterli katılım olunca hesaplanacak"}
             </span>
           </div>
         </div>
