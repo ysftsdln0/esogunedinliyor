@@ -105,7 +105,7 @@ export const rateLimits = pgTable("rate_limits", {
 
 export const eventTypes = [
   "parse_ok", "parse_fail", "duplicate_rejected", "rate_limited",
-  "turnstile_fail", "submit_ok", "spotify_miss", "flagged",
+  "turnstile_fail", "submit_ok", "spotify_miss", "flagged", "server_misconfigured",
 ] as const;
 export const eventType = pgEnum("event_type", eventTypes);
 

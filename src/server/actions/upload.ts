@@ -5,12 +5,11 @@ import {
   PARSE_FORM_FIELDS, actionError,
   type ParseResult, type SubmitResult,
 } from "../../lib/upload-contract";
-import { getClientIp } from "../client-ip";
 import { ConfigError } from "../config";
 import { CARD_COOKIE, cardCookieOptions } from "../cookies";
 import { getDb } from "../db";
 import { logError } from "../log";
-import { isSameOriginRequest } from "../request-guard";
+import { guardRequest } from "../request-guard";
 import { getMusicCatalog } from "../spotify";
 import { getTurnstileVerifier } from "../turnstile";
 import { parseScreenshotsCore, submitWrappedCore } from "../upload";
@@ -21,14 +20,14 @@ import { getVisionClient } from "../vision";
  * Görseller yalnızca bellekte işlenir; diske veya veritabanına yazılmaz.
  */
 export async function parseScreenshots(formData: FormData): Promise<ParseResult> {
-  const requestHeaders = await headers();
-  if (!isSameOriginRequest(requestHeaders)) return actionError("origin_rejected");
+  const guard = await guardRequest(await headers());
+  if (!guard.ok) return actionError(guard.code);
   const token = formData.get(PARSE_FORM_FIELDS.turnstileToken);
   try {
     return await parseScreenshotsCore({
       db: getDb(),
       now: new Date(),
-      ip: getClientIp(requestHeaders),
+      ip: guard.ip,
       turnstile: getTurnstileVerifier(),
       vision: getVisionClient(),
     }, {
@@ -47,14 +46,14 @@ export async function parseScreenshots(formData: FormData): Promise<ParseResult>
  * Bu cihazda geçerli bir kart çerezi varsa `already_submitted` + `cardPath` döner.
  */
 export async function submitWrapped(input: unknown): Promise<SubmitResult> {
-  const requestHeaders = await headers();
-  if (!isSameOriginRequest(requestHeaders)) return actionError("origin_rejected");
+  const guard = await guardRequest(await headers());
+  if (!guard.ok) return actionError(guard.code);
   const cookieStore = await cookies();
   try {
     const { result, issuedToken } = await submitWrappedCore({
       db: getDb(),
       now: new Date(),
-      ip: getClientIp(requestHeaders),
+      ip: guard.ip,
       turnstile: getTurnstileVerifier(),
       catalog: getMusicCatalog(),
       existingCardToken: cookieStore.get(CARD_COOKIE)?.value ?? null,

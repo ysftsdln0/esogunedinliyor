@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionValue, verifySessionValue } from "../../src/server/admin-auth";
 import { trigramSimilarity } from "../../src/server/canonical";
 import { UNKNOWN_CLIENT_IP, getClientIp } from "../../src/server/client-ip";
-import { ConfigError, getAppSecret, isMockExternalEnabled } from "../../src/server/config";
+import { ConfigError, getAppOrigin, getAppSecret, isMockExternalEnabled } from "../../src/server/config";
 import { hashPassword, isValidPasswordHash, verifyPassword } from "../../src/server/password";
 import { rateLimitKey } from "../../src/server/rate-limit";
 import { isSameOriginRequest } from "../../src/server/request-guard";
@@ -95,6 +95,67 @@ describe("origin check", () => {
     expect(isSameOriginRequest(forwarded)).toBe(false);
     vi.stubEnv("TRUST_PROXY", "1");
     expect(isSameOriginRequest(forwarded)).toBe(true);
+  });
+});
+
+describe("production fail-closed proxy and origin", () => {
+  const reasonOf = (run: () => unknown) => {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof ConfigError ? error.reason : "other";
+    }
+    return null;
+  };
+  const sameOrigin = (origin: string, extra: Record<string, string> = {}) =>
+    isSameOriginRequest(new Headers({ host: "wrapped.example", origin, ...extra }));
+
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("TRUST_PROXY", "1");
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example");
+  });
+
+  it("requires APP_ORIGIN to be an absolute https origin", () => {
+    expect(getAppOrigin()).toBe("https://wrapped.example");
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example/");
+    expect(getAppOrigin()).toBe("https://wrapped.example");
+    for (const value of ["", "http://wrapped.example", "wrapped.example", "https://wrapped.example/panel",
+      "https://wrapped.example?x=1", "https://user:pw@wrapped.example"]) {
+      vi.stubEnv("APP_ORIGIN", value);
+      expect(reasonOf(() => getAppOrigin())).toBe("app_origin");
+      expect(reasonOf(() => sameOrigin("https://wrapped.example"))).toBe("app_origin");
+    }
+  });
+
+  it("compares the full origin against APP_ORIGIN only, never Host or X-Forwarded-Host", () => {
+    expect(sameOrigin("https://wrapped.example")).toBe(true);
+    expect(sameOrigin("http://wrapped.example")).toBe(false);
+    expect(sameOrigin("https://wrapped.example:8443")).toBe(false);
+    expect(isSameOriginRequest(new Headers({
+      host: "evil.test", "x-forwarded-host": "evil.test", origin: "https://evil.test",
+    }))).toBe(false);
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example:8443");
+    expect(sameOrigin("https://wrapped.example:8443")).toBe(true);
+    expect(sameOrigin("https://wrapped.example")).toBe(false);
+  });
+
+  it("requires TRUST_PROXY=1 and a valid X-Real-IP instead of a shared bucket", () => {
+    expect(getClientIp(new Headers({ "x-real-ip": "203.0.113.9" }))).toBe("203.0.113.9");
+    expect(reasonOf(() => getClientIp(new Headers({ "x-forwarded-for": "1.2.3.4" })))).toBe("client_ip");
+    expect(reasonOf(() => getClientIp(new Headers({ "x-real-ip": "not-an-ip" })))).toBe("client_ip");
+    vi.stubEnv("TRUST_PROXY", "");
+    expect(reasonOf(() => getClientIp(new Headers({ "x-real-ip": "203.0.113.9" })))).toBe("trust_proxy");
+  });
+
+  it("keeps development workable without proxy settings", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("TRUST_PROXY", "");
+    vi.stubEnv("APP_ORIGIN", "");
+    expect(getClientIp(new Headers())).toBe(UNKNOWN_CLIENT_IP);
+    expect(isSameOriginRequest(new Headers({ host: "localhost:3000", origin: "http://localhost:3000" }))).toBe(true);
+    vi.stubEnv("APP_ORIGIN", "http://localhost:3000");
+    expect(getAppOrigin()).toBe("http://localhost:3000");
   });
 });
 

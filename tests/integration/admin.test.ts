@@ -127,6 +127,38 @@ describe("panel login", () => {
     expect(await actions.loginAdmin(null, loginForm(PASSWORD))).toMatchObject({ ok: false, error: { code: "origin_rejected" } });
   });
 
+  it("fails closed in production when the proxy or origin is misconfigured", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.test");
+    const misconfigured = { ok: false, error: { code: "server_misconfigured" } };
+
+    request.headers = new Headers({ host: "wrapped.test", origin: "https://wrapped.test" });
+    expect(await actions.loginAdmin(null, loginForm(PASSWORD))).toMatchObject(misconfigured);
+    request.headers = new Headers({ host: "wrapped.test", origin: "https://wrapped.test", "x-real-ip": "bogus" });
+    expect(await actions.fetchDashboard()).toMatchObject(misconfigured);
+
+    sameOrigin();
+    vi.stubEnv("TRUST_PROXY", "0");
+    expect(await actions.loginAdmin(null, loginForm(PASSWORD))).toMatchObject(misconfigured);
+    vi.stubEnv("TRUST_PROXY", "1");
+    vi.stubEnv("APP_ORIGIN", "http://wrapped.test");
+    expect(await actions.setFlagged({ submissionId: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b", flagged: true }))
+      .toMatchObject(misconfigured);
+    vi.stubEnv("APP_ORIGIN", "");
+    expect(await actions.loginAdmin(null, loginForm(PASSWORD))).toMatchObject(misconfigured);
+
+    const rows = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "server_misconfigured"));
+    expect(rows.map(({ meta }) => meta.reason)).toEqual(["client_ip", "client_ip", "trust_proxy", "app_origin", "app_origin"]);
+    expect(JSON.stringify(rows)).not.toContain("203.0.113");
+    expect(request.cookies.has(ADMIN_COOKIE)).toBe(false);
+
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.test");
+    request.headers = new Headers({ host: "evil.test", "x-forwarded-host": "evil.test", origin: "https://evil.test", "x-real-ip": "203.0.113.5" });
+    expect(await actions.loginAdmin(null, loginForm(PASSWORD))).toMatchObject({ ok: false, error: { code: "origin_rejected" } });
+    sameOrigin();
+    await expect(actions.loginAdmin(null, loginForm(PASSWORD))).rejects.toThrow("REDIRECT:/panel");
+  });
+
   it("limits login attempts to 5 per 15 minutes per IP", async () => {
     const context = { db, now: BASE_NOW, ip: "203.0.113.50" };
     for (let attempt = 0; attempt < 5; attempt += 1) {
