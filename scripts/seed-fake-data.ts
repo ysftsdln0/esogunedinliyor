@@ -1,0 +1,188 @@
+import { createHash } from "node:crypto";
+import { en, Faker } from "@faker-js/faker";
+import { asc, sql } from "drizzle-orm";
+import { REVEAL_AT } from "../src/config/site";
+import type { Db } from "../src/server/db";
+import { normalizeName } from "../src/server/normalize";
+import {
+  artists, events, faculties, submissions, submissionArtists, submissionTracks, tracks,
+} from "../src/server/schema";
+
+interface SeedOptions {
+  count: number;
+  seed: number;
+  reset?: boolean;
+}
+
+const ARTIST_COUNT = 400;
+const TRACK_COUNT = 1500;
+const BATCH_SIZE = 250;
+const RARE_ARTISTS = 12;
+const FIXTURE_PREFIX = "9cd712ea-42ab-4";
+const DAY = 24 * 60 * 60 * 1000;
+const FIRST_DATE = Date.parse(REVEAL_AT) - 17 * DAY;
+
+const SMALL_FACULTIES = ["ilahiyat", "sanat-tasarim"];
+const FACULTY_WEIGHTS: Record<string, number> = {
+  "muhendislik-mimarlik": 26,
+  tip: 13,
+  iibf: 12,
+  egitim: 10,
+  "saglik-bilimleri": 8,
+  "insan-toplum-bilimleri": 8,
+  fen: 6,
+  ziraat: 4,
+  turizm: 4,
+  hukuk: 4,
+  "dis-hekimligi": 3,
+};
+
+const YEARS = [
+  { value: "hazirlik", weight: 6 },
+  { value: "1", weight: 27 },
+  { value: "2", weight: 22 },
+  { value: "3", weight: 19 },
+  { value: "4", weight: 17 },
+  { value: "yuksek-lisans", weight: 4 },
+  { value: "doktora", weight: 1 },
+  { value: null, weight: 4 },
+];
+
+const GENRES = [
+  { value: "Türkçe rap", weight: 23 },
+  { value: "Pop", weight: 18 },
+  { value: "Alternatif / indie", weight: 13 },
+  { value: "Rock", weight: 11 },
+  { value: "Arabesk", weight: 6 },
+  { value: "Elektronik", weight: 5 },
+  { value: "Caz", weight: 4 },
+  { value: null, weight: 20 },
+];
+
+const FAILED_EVENTS = ["parse_fail", "duplicate_rejected", "rate_limited", "turnstile_fail"] as const;
+type Event = typeof events.$inferInsert;
+
+function fixtureId(key: string): string {
+  const hash = createHash("sha256").update(key).digest("hex");
+  return `${FIXTURE_PREFIX}${hash.slice(0, 3)}-a${hash.slice(3, 6)}-${hash.slice(6, 18)}`;
+}
+
+function catalogName(kind: string, index: number): string {
+  return `${kind} ${String(index + 1).padStart(3, "0")}`;
+}
+
+async function chunks<T>(rows: T[], insert: (batch: T[]) => PromiseLike<unknown>) {
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    await insert(rows.slice(i, i + BATCH_SIZE));
+  }
+}
+
+export async function seedFakeData(db: Db, { count, seed, reset = false }: SeedOptions) {
+  const faker = new Faker({ locale: [en], seed });
+
+  return db.transaction(async (tx) => {
+    // Serialize fixture runs so overlapping seed and reset commands have predictable results.
+    await tx.execute(sql`select pg_advisory_xact_lock(1670287646)`);
+    if (reset) {
+      const pattern = `${FIXTURE_PREFIX}%`;
+      await tx.delete(events).where(sql`${events.id}::text like ${pattern}`);
+      await tx.delete(submissions).where(sql`${submissions.id}::text like ${pattern}`);
+    }
+
+    const facultyRows = await tx.select({ id: faculties.id }).from(faculties).orderBy(asc(faculties.id));
+    const facultyWeights = facultyRows.filter(({ id }) => !SMALL_FACULTIES.includes(id))
+      .map(({ id }) => ({ value: id, weight: FACULTY_WEIGHTS[id] ?? 2 }));
+    const smallFacultyIds = facultyRows.map(({ id }) => id).filter((id) => SMALL_FACULTIES.includes(id));
+    if (facultyWeights.length === 0 || smallFacultyIds.length !== SMALL_FACULTIES.length) {
+      throw new Error("Fakülte kayıtları eksik. Önce npm run db:migrate çalıştırın.");
+    }
+
+    const artistCatalog = Array.from({ length: ARTIST_COUNT }, (_, index) => {
+      const name = catalogName("Sanatçı", index);
+      return { id: fixtureId(`artist:${index}`), name, nameNorm: normalizeName(name) };
+    });
+    const trackCatalog = Array.from({ length: TRACK_COUNT }, (_, index) => {
+      const title = catalogName("Şarkı", index);
+      return {
+        id: fixtureId(`track:${index}`), title, titleNorm: normalizeName(title),
+        artistId: artistCatalog[index % ARTIST_COUNT].id,
+      };
+    });
+    await chunks(artistCatalog, (rows) => tx.insert(artists).values(rows).onConflictDoNothing({ target: artists.id }));
+    await chunks(trackCatalog, (rows) => tx.insert(tracks).values(rows).onConflictDoNothing({ target: tracks.id }));
+
+    const artistWeights = Array.from({ length: ARTIST_COUNT - RARE_ARTISTS }, (_, index) => ({
+      value: index,
+      weight: 1 / (index + 1) ** 1.05,
+    }));
+
+    function makeFixture(index: number) {
+      const key = `${seed}:${index}`;
+      const id = fixtureId(`submission:${key}`);
+      const flagged = index % 100 < 3;
+      const normal = faker.number.float({ min: Number.EPSILON, max: 1 });
+      const angle = 2 * Math.PI * faker.number.float();
+      const logNormal = Math.sqrt(-2 * Math.log(normal)) * Math.cos(angle);
+      const minutes = flagged
+        ? faker.number.int({ min: 300_001, max: 525_600 })
+        : Math.min(300_000, Math.round(30_000 * Math.exp(0.65 * logNormal - 0.65 ** 2 / 2)));
+      const smallFaculty = index >= 3 && index < 3 + RARE_ARTISTS;
+      const facultyId = smallFaculty
+        ? smallFacultyIds[(index - 3) % smallFacultyIds.length]
+        : faker.helpers.weightedArrayElement(facultyWeights);
+      const createdAt = new Date(FIRST_DATE + faker.number.int({ min: 0, max: DAY * 5 }));
+      const row = {
+        id, minutes, facultyId, createdAt, flagged,
+        tokenHash: createHash("sha256").update(`wrapped-fixture:${id}`).digest(),
+        topGenre: faker.helpers.weightedArrayElement(GENRES),
+        classYear: faker.helpers.weightedArrayElement(YEARS),
+      };
+
+      const preferred = new Set<number>();
+      while (preferred.size < (smallFaculty ? 4 : 5)) {
+        preferred.add(faker.helpers.weightedArrayElement(artistWeights));
+      }
+      if (smallFaculty) preferred.add(ARTIST_COUNT - RARE_ARTISTS + index - 3);
+      const artistIndices = [...preferred];
+      const artistRanks = artistIndices.map((artistIndex, rank) => ({
+        submissionId: id, rank: rank + 1, artistId: artistCatalog[artistIndex].id,
+      }));
+      const trackRanks = faker.helpers.shuffle(artistIndices).map((artistIndex, rank) => {
+        const maxOffset = Math.floor((TRACK_COUNT - 1 - artistIndex) / ARTIST_COUNT);
+        const trackIndex = artistIndex + ARTIST_COUNT * faker.number.int({ min: 0, max: maxOffset });
+        return { submissionId: id, rank: rank + 1, trackId: trackCatalog[trackIndex].id };
+      });
+
+      const eventRows: Event[] = [];
+      const logEvent = (type: Event["type"], offsetMs: number) => {
+        eventRows.push({
+          id: fixtureId(`event:${key}:${type}`),
+          type,
+          createdAt: new Date(createdAt.getTime() + offsetMs),
+          meta: { synthetic: true },
+        });
+      };
+      logEvent("parse_ok", -faker.number.int({ min: 10_000, max: 90_000 }));
+      logEvent("submit_ok", 0);
+      if (flagged) logEvent("flagged", 0);
+      if (faker.number.float() < 0.09) logEvent("spotify_miss", -500);
+      if (faker.number.float() < 0.1) logEvent(faker.helpers.arrayElement(FAILED_EVENTS), -DAY / 4);
+
+      return { row, artistRanks, trackRanks, eventRows };
+    }
+
+    let inserted = 0;
+    for (let offset = 0; offset < count; offset += BATCH_SIZE) {
+      const batch = Array.from({ length: Math.min(count - offset, BATCH_SIZE) }, (_, i) => makeFixture(offset + i));
+      const newRows = await tx.insert(submissions).values(batch.map(({ row }) => row))
+        .onConflictDoNothing({ target: submissions.id }).returning({ id: submissions.id });
+      const newIds = new Set(newRows.map(({ id }) => id));
+      const added = batch.filter(({ row }) => newIds.has(row.id));
+      inserted += added.length;
+      await chunks(added.flatMap(({ artistRanks }) => artistRanks), (rows) => tx.insert(submissionArtists).values(rows));
+      await chunks(added.flatMap(({ trackRanks }) => trackRanks), (rows) => tx.insert(submissionTracks).values(rows));
+      await chunks(added.flatMap(({ eventRows }) => eventRows), (rows) => tx.insert(events).values(rows));
+    }
+    return { inserted };
+  });
+}

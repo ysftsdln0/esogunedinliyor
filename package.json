@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "seed:fake": "tsx scripts/seed-fake.ts"
   },
   "dependencies": {
     "@next/env": "16.4.6",
