@@ -1,0 +1,17 @@
+.git
+.env*
+**/.env*
+node_modules
+.next
+out
+coverage
+tests
+test-results
+playwright-report
+playwright/.cache
+.superpowers
+backups
+*.tsbuildinfo
+next-env.d.ts
+*.pem
+*.key
