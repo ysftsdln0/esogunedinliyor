@@ -33,6 +33,7 @@ E2E_DATABASE_URL="postgres://wrapped:wrapped@${address}/esoguwrapped_e2e"
 
 DATABASE_URL="$E2E_DATABASE_URL" npm run db:migrate
 DATABASE_URL="$E2E_DATABASE_URL" npm run seed:fake -- --count 60 --seed 42
+E2E_DATABASE_URL="$E2E_DATABASE_URL" ./node_modules/.bin/tsx tests/e2e/seed-reveal.ts
 
 E2E_ADMIN_PASSWORD="e2e-admin-pass-2026"
 ADMIN_PASSWORD_HASH=$(./node_modules/.bin/tsx -e "import { hashPassword } from './src/server/password'; hashPassword(process.argv[1]).then((h) => process.stdout.write(h));" "$E2E_ADMIN_PASSWORD")
@@ -79,7 +80,7 @@ export E2E_BASE_URL E2E_ADMIN_PASSWORD
 
 # Faz 1: Açılış öncesi (2026-12-05)
 start_server "2026-12-05T12:00:00+03:00"
-./node_modules/.bin/playwright test tests/e2e/app.spec.ts
+./node_modules/.bin/playwright test tests/e2e/app.spec.ts tests/e2e/reveal-privacy.spec.ts
 
 # Faz 2: Açılış sonrası (2026-12-13)
 start_server "2026-12-13T12:00:00+03:00"
