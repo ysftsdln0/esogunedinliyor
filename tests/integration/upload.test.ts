@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
+import { findLocalArtist, findLocalTrack, trigramSimilarity } from "../../src/server/canonical";
 import { lookupCard, findSubmissionIdByToken } from "../../src/server/card-lookup";
 import { sha256 } from "../../src/server/crypto";
 import {
@@ -99,6 +100,47 @@ describe("parse → submit happy path", () => {
 
     const replay = await submitWrappedCore(submitContext(db, { ip: "198.51.100.9" }), input);
     expect(replay.result).toMatchObject({ ok: false, error: { code: "draft_expired" } });
+  });
+
+  it("canonicalizes topGenre whitespace and Turkish casing on write", async () => {
+    const parsed = await parseOk([125]);
+    const { result } = await submitWrappedCore(
+      submitContext(db),
+      submitInput(parsed.draftToken, { topGenre: "  türkçe   İNDİE  " }),
+    );
+    expect(result.ok).toBe(true);
+    const [row] = await db.select({ topGenre: submissions.topGenre }).from(submissions);
+    expect(row.topGenre).toBe("Türkçe İndie");
+  });
+
+  it("matches local artists and tracks at >= 0.85 without leaking pg_trgm threshold", async () => {
+    const [artist] = await db.insert(artists)
+      .values({ name: "Mor ve Ötesi İstanbul", nameNorm: "mor ve otesi istanbul" })
+      .returning();
+    const [otherArtist] = await db.insert(artists)
+      .values({ name: "Diğer Sanatçı", nameNorm: "diger sanatci" })
+      .returning();
+    const [track] = await db.insert(tracks)
+      .values({ title: "Bir Derdim Var İstanbul", titleNorm: "bir derdim var istanbul", artistId: artist.id })
+      .returning();
+    await db.insert(tracks)
+      .values({ title: "Alev Alev", titleNorm: "alev alev", artistId: otherArtist.id });
+
+    expect(trigramSimilarity("mor ve otesi istanbul", "mor ve otesi istanbull")).toBeGreaterThanOrEqual(0.85);
+    expect(trigramSimilarity("mor ve otesi istanbul", "mor ve otesi")).toBeLessThan(0.85);
+    expect(trigramSimilarity("bir derdim var istanbul", "bir derdim var istanbull")).toBeGreaterThanOrEqual(0.85);
+    expect(trigramSimilarity("bir derdim var istanbul", "bir derdim var")).toBeLessThan(0.85);
+
+    expect(await findLocalArtist(db, "mor ve otesi istanbull")).toBe(artist.id);
+    expect(await findLocalArtist(db, "mor ve otesi")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "bir derdim var istanbull")).toBe(track.id);
+    expect(await findLocalTrack(db, artist.id, "bir derdim var")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "alev alev")).toBeNull();
+
+    const [setting] = await db.execute<{ value: string }>(
+      sql`select current_setting('pg_trgm.similarity_threshold') as value`,
+    );
+    expect(Number(setting.value)).toBeCloseTo(0.3, 2);
   });
 
   it("continues without Spotify and records spotify_miss", async () => {

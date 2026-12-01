@@ -11,8 +11,8 @@ export const LOCAL_MATCH_THRESHOLD = 0.85;
 /** Spotify'ın döndürdüğü ilk sonucun kabulü için girilen adla en düşük benzerlik. */
 export const CATALOG_ACCEPT_THRESHOLD = 0.6;
 
-type ReadDb = Pick<Db, "select">;
-type WriteDb = Pick<Db, "select" | "insert">;
+type ReadDb = Pick<Db, "select" | "transaction">;
+type WriteDb = Pick<Db, "select" | "insert" | "transaction">;
 
 function trigrams(value: string): Set<string> {
   const grams = new Set<string>();
@@ -37,29 +37,40 @@ function nameScore(column: typeof artists.nameNorm | typeof tracks.titleNorm, no
   return sql<number>`similarity(${column}, ${norm})`.mapWith(Number);
 }
 
+const SET_LOCAL_THRESHOLD = sql.raw(`SET LOCAL pg_trgm.similarity_threshold = ${LOCAL_MATCH_THRESHOLD}`);
+
 export async function findLocalArtist(db: ReadDb, norm: string): Promise<string | null> {
-  const score = nameScore(artists.nameNorm, norm);
-  const [row] = await db.select({ id: artists.id, score })
-    .from(artists)
-    .where(sql`${artists.nameNorm} % ${norm} and ${score} >= ${LOCAL_MATCH_THRESHOLD}`)
-    .orderBy(sql`${score} desc, ${artists.spotifyId} is null, ${artists.id}`)
-    .limit(1);
-  if (row) return row.id;
-  const [exact] = await db.select({ id: artists.id }).from(artists).where(eq(artists.nameNorm, norm)).limit(1);
-  return exact?.id ?? null;
+  return db.transaction(async (tx) => {
+    await tx.execute(SET_LOCAL_THRESHOLD);
+    const score = nameScore(artists.nameNorm, norm);
+    const [row] = await tx.select({ id: artists.id })
+      .from(artists)
+      .where(sql`${artists.nameNorm} % ${norm}`)
+      .orderBy(sql`${score} desc, ${artists.spotifyId} is null, ${artists.id}`)
+      .limit(1);
+    if (row) return row.id;
+    const [exact] = await tx.select({ id: artists.id }).from(artists).where(eq(artists.nameNorm, norm)).limit(1);
+    return exact?.id ?? null;
+  });
 }
 
 export async function findLocalTrack(db: ReadDb, artistId: string, titleNorm: string): Promise<string | null> {
-  const score = nameScore(tracks.titleNorm, titleNorm);
-  const [row] = await db.select({ id: tracks.id })
-    .from(tracks)
-    .where(and(
-      eq(tracks.artistId, artistId),
-      sql`(${tracks.titleNorm} = ${titleNorm} or ${score} >= ${LOCAL_MATCH_THRESHOLD})`,
-    ))
-    .orderBy(sql`${score} desc, ${tracks.id}`)
-    .limit(1);
-  return row?.id ?? null;
+  return db.transaction(async (tx) => {
+    await tx.execute(SET_LOCAL_THRESHOLD);
+    const score = nameScore(tracks.titleNorm, titleNorm);
+    const [row] = await tx.select({ id: tracks.id })
+      .from(tracks)
+      .where(and(eq(tracks.artistId, artistId), sql`${tracks.titleNorm} % ${titleNorm}`))
+      .orderBy(sql`${score} desc, ${tracks.id}`)
+      .limit(1);
+    if (row) return row.id;
+    const [exact] = await tx.select({ id: tracks.id })
+      .from(tracks)
+      .where(and(eq(tracks.artistId, artistId), eq(tracks.titleNorm, titleNorm)))
+      .orderBy(tracks.id)
+      .limit(1);
+    return exact?.id ?? null;
+  });
 }
 
 export interface ArtistPlan {

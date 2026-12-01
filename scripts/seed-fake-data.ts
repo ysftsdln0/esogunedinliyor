@@ -14,6 +14,38 @@ interface SeedOptions {
   reset?: boolean;
 }
 
+export interface SeedGuardOptions {
+  nodeEnv: string | undefined;
+  databaseUrl: string | undefined;
+  allowProduction?: boolean;
+  allowRemote?: boolean;
+}
+
+const LOCAL_DATABASE_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+
+/** Üretim ortamında veya uzak veritabanında yanlışlıkla sentetik veri üretimini engeller. */
+export function assertSafeSeedTarget(options: SeedGuardOptions): string {
+  if (options.nodeEnv === "production" && !options.allowProduction) {
+    throw new Error("NODE_ENV=production iken sentetik veri üretimi reddedildi (--allow-production gerekir).");
+  }
+  if (!options.databaseUrl) {
+    throw new Error("DATABASE_URL tanımlı değil.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(options.databaseUrl);
+  } catch {
+    throw new Error("DATABASE_URL geçerli bir bağlantı adresi değil.");
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!LOCAL_DATABASE_HOSTS.has(host) && !options.allowRemote) {
+    throw new Error(
+      `Uzak veritabanı hostu (${host || "boş"}) için sentetik veri üretimi reddedildi (--allow-remote gerekir).`,
+    );
+  }
+  return options.databaseUrl;
+}
+
 const ARTIST_COUNT = 400;
 const TRACK_COUNT = 1500;
 const BATCH_SIZE = 250;
