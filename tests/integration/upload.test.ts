@@ -6,6 +6,7 @@ import {
   artists, drafts, events, imageHashes, rateLimits, submissionArtists, submissionTracks, submissions, tracks,
 } from "../../src/server/schema";
 import { cardPathFor, parseScreenshotsCore, submitWrappedCore } from "../../src/server/upload";
+import { mockTurnstileVerifier } from "../../src/server/turnstile";
 import { VisionError, type VisionClient } from "../../src/server/vision";
 import type { ParseSuccess } from "../../src/lib/upload-contract";
 import { connectTestDb } from "./database";
@@ -198,14 +199,13 @@ describe("rate limits", () => {
 });
 
 describe("refusals", () => {
-  it("fails turnstile before consuming rate limit or reading images", async () => {
+  it("rejects failed turnstile without reading images and counts it toward the parse limit", async () => {
     const vision: VisionClient = { read: vi.fn() };
-    const result = await parseScreenshotsCore(uploadContext(db, { vision }), {
-      images: await screenshots(401), turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN,
-    });
+    const images = await screenshots(401);
+    const result = await parseScreenshotsCore(uploadContext(db, { vision }), { images, turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN });
     expect(result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
     expect(vision.read).not.toHaveBeenCalled();
-    expect(await db.select().from(rateLimits)).toHaveLength(0);
+    expect(await db.select().from(rateLimits)).toHaveLength(1);
 
     const parsed = await parseOk([402]);
     const submit = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken, { turnstileToken: "" }));
@@ -213,6 +213,27 @@ describe("refusals", () => {
     const rejected = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken, { turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN }));
     expect(rejected.result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
     expect(await eventCounts()).toMatchObject({ turnstile_fail: 3 });
+
+    // 1 başarısız okuma + 1 başarılı okuma + 2 başarısız gönderim = 4; kalan 6 başarısız deneme kotayı doldurur.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const failed = await parseScreenshotsCore(uploadContext(db, { vision }), { images, turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN });
+      expect(failed).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
+    }
+    const turnstile = { verify: vi.fn(mockTurnstileVerifier.verify) };
+    const blocked = await parseScreenshotsCore(uploadContext(db, { vision, turnstile }), { images, turnstileToken: "ok" });
+    expect(blocked).toMatchObject({ ok: false, error: { code: "rate_limited" } });
+    expect(turnstile.verify).not.toHaveBeenCalled();
+    expect(vision.read).not.toHaveBeenCalled();
+    const blockedSubmit = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken, { turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN }));
+    expect(blockedSubmit.result).toMatchObject({ ok: false, error: { code: "rate_limited" } });
+    expect(await eventCounts()).toMatchObject({ turnstile_fail: 10, rate_limited: 2 });
+  });
+
+  it("passes the parse and submit actions to turnstile", async () => {
+    const turnstile = { verify: vi.fn(mockTurnstileVerifier.verify) };
+    const parsed = await parseOk([403], { turnstile });
+    await submitWrappedCore(submitContext(db, { turnstile }), submitInput(parsed.draftToken));
+    expect(turnstile.verify.mock.calls).toEqual([["ok", "parse"], ["ok", "submit"]]);
   });
 
   it("requires KVKK consent", async () => {

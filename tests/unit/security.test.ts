@@ -200,20 +200,58 @@ describe("draft token", () => {
 });
 
 describe("turnstile", () => {
+  const respond = (body: unknown, status = 200) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
+
   it("accepts success, rejects failure and fails closed on network errors", async () => {
-    const respond = (body: unknown, status = 200) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
     const ok = respond({ success: true });
-    expect(await createTurnstileVerifier("secret", ok).verify("token")).toEqual({ ok: true });
+    expect(await createTurnstileVerifier("secret", { fetchImpl: ok }).verify("token", "parse")).toEqual({ ok: true });
     const sent = ok.mock.calls[0][1]?.body;
     expect(sent instanceof URLSearchParams && sent.get("remoteip")).toBe(null);
 
-    expect(await createTurnstileVerifier("secret", respond({ success: false })).verify("token"))
+    expect(await createTurnstileVerifier("secret", { fetchImpl: respond({ success: false }) }).verify("token", "parse"))
       .toEqual({ ok: false, reason: "rejected" });
-    expect(await createTurnstileVerifier("secret", respond({}, 500)).verify("token"))
+    expect(await createTurnstileVerifier("secret", { fetchImpl: respond({}, 500) }).verify("token", "parse"))
       .toEqual({ ok: false, reason: "unavailable" });
     const offline = vi.fn<typeof fetch>(async () => { throw new TypeError("fetch failed"); });
-    expect(await createTurnstileVerifier("secret", offline).verify("token")).toEqual({ ok: false, reason: "unavailable" });
-    expect(await createTurnstileVerifier("secret", ok).verify("")).toEqual({ ok: false, reason: "missing" });
+    expect(await createTurnstileVerifier("secret", { fetchImpl: offline }).verify("token", "parse"))
+      .toEqual({ ok: false, reason: "unavailable" });
+    expect(await createTurnstileVerifier("secret", { fetchImpl: ok }).verify("", "parse")).toEqual({ ok: false, reason: "missing" });
+  });
+
+  it("validates hostname and action from Siteverify", async () => {
+    const strict = (body: unknown) => createTurnstileVerifier("secret", {
+      fetchImpl: respond(body), expectedHostname: "wrapped.example", strictAction: true,
+    });
+    expect(await strict({ success: true, hostname: "wrapped.example", action: "parse" }).verify("t", "parse")).toEqual({ ok: true });
+    expect(await strict({ success: true, hostname: "wrapped.example", action: "submit" }).verify("t", "submit")).toEqual({ ok: true });
+    const mismatch = { ok: false, reason: "mismatch" };
+    expect(await strict({ success: true, hostname: "evil.test", action: "parse" }).verify("t", "parse")).toEqual(mismatch);
+    expect(await strict({ success: true, action: "parse" }).verify("t", "parse")).toEqual(mismatch);
+    expect(await strict({ success: true, hostname: "wrapped.example", action: "submit" }).verify("t", "parse")).toEqual(mismatch);
+    expect(await strict({ success: true, hostname: "wrapped.example", action: "" }).verify("t", "parse")).toEqual(mismatch);
+    expect(await strict({ success: true, hostname: "wrapped.example" }).verify("t", "parse")).toEqual(mismatch);
+
+    const lenient = (body: unknown) => createTurnstileVerifier("secret", { fetchImpl: respond(body) });
+    expect(await lenient({ success: true, hostname: "example.com", action: "" }).verify("t", "parse")).toEqual({ ok: true });
+    expect(await lenient({ success: true, hostname: "example.com", action: "submit" }).verify("t", "parse")).toEqual(mismatch);
+  });
+
+  it("checks the APP_ORIGIN hostname and exact action in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("MOCK_EXTERNAL", "");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example");
+    const fetchMock = respond({ success: true, hostname: "staging.wrapped.example", action: "parse" });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await getTurnstileVerifier().verify("t", "parse")).toEqual({ ok: false, reason: "mismatch" });
+      fetchMock.mockImplementation(async () => Response.json({ success: true, hostname: "wrapped.example", action: "parse" }));
+      expect(await getTurnstileVerifier().verify("t", "parse")).toEqual({ ok: true });
+      vi.stubEnv("APP_ORIGIN", "");
+      expect(() => getTurnstileVerifier()).toThrow(ConfigError);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

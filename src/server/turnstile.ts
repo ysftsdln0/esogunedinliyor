@@ -1,7 +1,8 @@
 import "server-only";
 
 import { z } from "zod";
-import { ConfigError, getTurnstileConfig, isMockExternalEnabled } from "./config";
+import type { TurnstileAction } from "../lib/upload-contract";
+import { ConfigError, getAppOrigin, getTurnstileConfig, isMockExternalEnabled, isProduction } from "./config";
 
 /** Sahte modda bu token her zaman reddedilir (hata yolu testleri için). */
 export const MOCK_TURNSTILE_FAIL_TOKEN = "mock-turnstile-fail";
@@ -12,18 +13,37 @@ const MAX_TOKEN_LENGTH = 2048;
 
 export type TurnstileOutcome =
   | { ok: true }
-  | { ok: false; reason: "missing" | "rejected" | "unavailable" };
+  /** `mismatch`: token başka bir hostname veya action için üretilmiş. */
+  | { ok: false; reason: "missing" | "rejected" | "mismatch" | "unavailable" };
 
 export interface TurnstileVerifier {
-  verify(token: string): Promise<TurnstileOutcome>;
+  /** `action`, widget'a verilen `data-action` ile aynı olmalıdır (`TURNSTILE_ACTIONS`). */
+  verify(token: string, action: TurnstileAction): Promise<TurnstileOutcome>;
 }
 
-const siteverifyResponse = z.object({ success: z.boolean() });
+export interface TurnstileVerifierOptions {
+  fetchImpl?: typeof fetch;
+  /** Siteverify `hostname` alanının eşleşmesi gereken değer; `null` ise kontrol edilmez. */
+  expectedHostname?: string | null;
+  /**
+   * `true` ise yanıttaki `action` birebir eşleşmelidir (boş action reddedilir).
+   * `false` iken (geliştirme, Cloudflare test anahtarları boş action döner) yalnızca
+   * dolu ve farklı bir action reddedilir.
+   */
+  strictAction?: boolean;
+}
+
+const siteverifyResponse = z.object({
+  success: z.boolean(),
+  hostname: z.string().optional(),
+  action: z.string().optional(),
+});
 
 /** Cloudflare siteverify. Ağ hatası veya zaman aşımında kapalı kalır (reddeder). */
-export function createTurnstileVerifier(secretKey: string, fetchImpl: typeof fetch = fetch): TurnstileVerifier {
+export function createTurnstileVerifier(secretKey: string, options: TurnstileVerifierOptions = {}): TurnstileVerifier {
+  const { fetchImpl = fetch, expectedHostname = null, strictAction = false } = options;
   return {
-    async verify(token) {
+    async verify(token, action) {
       if (!token || token.length > MAX_TOKEN_LENGTH) return { ok: false, reason: "missing" };
       try {
         const response = await fetchImpl(VERIFY_URL, {
@@ -34,7 +54,12 @@ export function createTurnstileVerifier(secretKey: string, fetchImpl: typeof fet
         if (!response.ok) return { ok: false, reason: "unavailable" };
         const parsed = siteverifyResponse.safeParse(await response.json());
         if (!parsed.success) return { ok: false, reason: "unavailable" };
-        return parsed.data.success ? { ok: true } : { ok: false, reason: "rejected" };
+        const result = parsed.data;
+        if (!result.success) return { ok: false, reason: "rejected" };
+        if (expectedHostname !== null && result.hostname !== expectedHostname) return { ok: false, reason: "mismatch" };
+        const givenAction = result.action ?? "";
+        if ((strictAction || givenAction !== "") && givenAction !== action) return { ok: false, reason: "mismatch" };
+        return { ok: true };
       } catch {
         return { ok: false, reason: "unavailable" };
       }
@@ -49,9 +74,20 @@ export const mockTurnstileVerifier: TurnstileVerifier = {
   },
 };
 
+/** Üretimde Siteverify `hostname` alanı `APP_ORIGIN` hostu ile eşleşmelidir. */
+function productionHostname(): string {
+  const origin = getAppOrigin();
+  if (!origin) throw new ConfigError("Üretimde APP_ORIGIN tanımlı olmalı.", "app_origin");
+  return new URL(origin).hostname;
+}
+
 export function getTurnstileVerifier(): TurnstileVerifier {
   if (isMockExternalEnabled()) return mockTurnstileVerifier;
   const { secretKey } = getTurnstileConfig();
   if (!secretKey) throw new ConfigError("TURNSTILE_SECRET_KEY tanımlı değil.");
-  return createTurnstileVerifier(secretKey);
+  const production = isProduction();
+  return createTurnstileVerifier(secretKey, {
+    expectedHostname: production ? productionHostname() : null,
+    strictAction: production,
+  });
 }

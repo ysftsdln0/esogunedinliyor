@@ -48,9 +48,21 @@ export const EXPECTED_WRAPPED_YEAR = 2026;
 export const PARSE_FORM_FIELDS = {
   /** Birden fazla `File`; aynı ad tekrar eder. */
   images: "images",
-  /** Cloudflare Turnstile yanıt tokenı. */
+  /** Cloudflare Turnstile yanıt tokenı (widget `action`: `TURNSTILE_ACTIONS.parse`). */
   turnstileToken: "turnstileToken",
 } as const;
+
+/**
+ * Cloudflare Turnstile widget'ına verilecek `action` (`data-action` / `action`
+ * seçeneği). Sunucu Siteverify yanıtındaki `action`'ı bununla karşılaştırır;
+ * okuma widget'ı `parse`, gönderim widget'ı `submit` kullanmalıdır. Üretimde
+ * yanıttaki `hostname` de `APP_ORIGIN` hostu ile eşleşmelidir.
+ *
+ * Başarısız doğrulamalar (okuma ve gönderimde) okuma hız sınırından düşer
+ * (`rate_limited`, 10/saat/IP).
+ */
+export const TURNSTILE_ACTIONS = { parse: "parse", submit: "submit" } as const;
+export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[keyof typeof TURNSTILE_ACTIONS];
 
 /** Sınıf seçenekleri; değer DB'ye yazılır, etiket arayüzde gösterilir. */
 export const CLASS_YEARS = [
@@ -183,6 +195,7 @@ export type SubmitErrorCode =
 /** Kullanıcının onay ekranında düzenlediği son hâl. */
 export interface SubmitInput {
   draftToken: string;
+  /** Widget `action`: `TURNSTILE_ACTIONS.submit`. */
   turnstileToken: string;
   /** `faculties.id` (ör. `muhendislik-mimarlik`). */
   facultyId: string;
