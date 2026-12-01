@@ -14,6 +14,9 @@ export const LOG_CODES = [
   "login_failed",
   "flag_failed",
   "dashboard_failed",
+  "card_read_failed",
+  "campus_stats_failed",
+  "upload_page_read_failed",
   "event_write_failed",
   "server_misconfigured",
 ] as const;
