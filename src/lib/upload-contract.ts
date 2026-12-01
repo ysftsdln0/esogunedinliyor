@@ -66,6 +66,17 @@ export const PARSE_FORM_FIELDS = {
 export const TURNSTILE_ACTIONS = { parse: "parse", submit: "submit" } as const;
 export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[keyof typeof TURNSTILE_ACTIONS];
 
+/** Sahte (`MOCK_EXTERNAL=1`) Turnstile tokenlarının ön eki; gerçek tokenlar bu biçimde değildir. */
+export const MOCK_TURNSTILE_TOKEN_PREFIX = "mock-turnstile:";
+
+/**
+ * Sahte widget'ın ürettiği token: `mock-turnstile:<action>:<nonce>`. Sahte doğrulayıcı
+ * gerçek Siteverify gibi tokendaki action'ı beklenen action ile karşılaştırır.
+ */
+export function mockTurnstileToken(action: TurnstileAction, nonce: number): string {
+  return `${MOCK_TURNSTILE_TOKEN_PREFIX}${action}:${nonce}`;
+}
+
 /** Sınıf seçenekleri; değer DB'ye yazılır, etiket arayüzde gösterilir. */
 export const CLASS_YEARS = [
   { value: "hazirlik", label: "Hazırlık" },

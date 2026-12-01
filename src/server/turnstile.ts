@@ -1,7 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
-import type { TurnstileAction } from "../lib/upload-contract";
+import { MOCK_TURNSTILE_TOKEN_PREFIX, type TurnstileAction } from "../lib/upload-contract";
 import { ConfigError, getAppOrigin, getTurnstileConfig, isMockExternalEnabled, isProduction } from "./config";
 
 /** Sahte modda bu token her zaman reddedilir (hata yolu testleri için). */
@@ -67,10 +67,20 @@ export function createTurnstileVerifier(secretKey: string, options: TurnstileVer
   };
 }
 
+/**
+ * Sahte doğrulayıcı. Sahte widget tokenları (`mock-turnstile:<action>:<nonce>`) gerçek
+ * Siteverify gibi action eşleşmesi ister; başka bir action için üretilmiş token `mismatch`
+ * döner. Diğer boş olmayan tokenlar (birim/entegrasyon testleri) kabul edilir.
+ */
 export const mockTurnstileVerifier: TurnstileVerifier = {
-  async verify(token) {
+  async verify(token, action) {
     if (!token) return { ok: false, reason: "missing" };
-    return token === MOCK_TURNSTILE_FAIL_TOKEN ? { ok: false, reason: "rejected" } : { ok: true };
+    if (token === MOCK_TURNSTILE_FAIL_TOKEN) return { ok: false, reason: "rejected" };
+    if (token.startsWith(MOCK_TURNSTILE_TOKEN_PREFIX)) {
+      const tokenAction = token.slice(MOCK_TURNSTILE_TOKEN_PREFIX.length).split(":", 1)[0];
+      if (tokenAction !== action) return { ok: false, reason: "mismatch" };
+    }
+    return { ok: true };
   },
 };
 

@@ -9,6 +9,7 @@ import { isSameOriginRequest } from "../../src/server/request-guard";
 import { createSpotifyCatalog, getMusicCatalog, mockCatalog, safeArtworkUrl } from "../../src/server/spotify";
 import { createTurnstileVerifier, getTurnstileVerifier, mockTurnstileVerifier } from "../../src/server/turnstile";
 import { outlierReasons, verifyDraftToken } from "../../src/server/upload";
+import { mockTurnstileToken } from "../../src/lib/upload-contract";
 import { getVisionClient, mockVisionClient, sanitizeVisionOutput } from "../../src/server/vision";
 
 const SECRET = "test-secret-0123456789-abcdefghijklmnop";
@@ -265,6 +266,22 @@ describe("turnstile", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("mock turnstile", () => {
+  it("honors the action encoded in mock widget tokens", async () => {
+    expect(await mockTurnstileVerifier.verify(mockTurnstileToken("parse", 1), "parse")).toEqual({ ok: true });
+    expect(await mockTurnstileVerifier.verify(mockTurnstileToken("submit", 2), "submit")).toEqual({ ok: true });
+    expect(await mockTurnstileVerifier.verify(mockTurnstileToken("parse", 1), "submit")).toEqual({ ok: false, reason: "mismatch" });
+    expect(await mockTurnstileVerifier.verify(mockTurnstileToken("submit", 1), "parse")).toEqual({ ok: false, reason: "mismatch" });
+    expect(await mockTurnstileVerifier.verify("mock-turnstile:", "parse")).toEqual({ ok: false, reason: "mismatch" });
+  });
+
+  it("keeps plain test tokens, the fail token and empty tokens working", async () => {
+    expect(await mockTurnstileVerifier.verify("ok", "submit")).toEqual({ ok: true });
+    expect(await mockTurnstileVerifier.verify("mock-turnstile-fail", "parse")).toEqual({ ok: false, reason: "rejected" });
+    expect(await mockTurnstileVerifier.verify("", "parse")).toEqual({ ok: false, reason: "missing" });
   });
 });
 
