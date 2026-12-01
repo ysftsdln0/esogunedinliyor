@@ -4,6 +4,9 @@ import { Suspense } from "react";
 import { EqualizerBars } from "@/components/story/StoryDecor";
 import { SITE } from "@/config/site";
 import { getUploadStatus } from "@/server/card";
+import { CARD_COOKIE, CARD_COOKIE_MAX_AGE_SECONDS } from "@/server/cookies";
+
+const CARD_COOKIE_DAYS = Math.round(CARD_COOKIE_MAX_AGE_SECONDS / 86_400);
 
 export const metadata: Metadata = {
   title: "KVKK Aydınlatma Metni",
@@ -91,6 +94,14 @@ async function KvkkBody() {
             <strong className="font-semibold text-ink">Kişisel kart anahtarı:</strong>{" "}
             Kendi kartına dönebilmen için üretilen rastgele bağlantının tek yönlü
             SHA-256 özeti.
+          </li>
+          <li>
+            <strong className="font-semibold text-ink">Kart çerezi:</strong>{" "}
+            Gönderimden sonra tarayıcına yalnızca sunucunun okuyabildiği
+            (httpOnly) <code className="font-mono text-xs">{CARD_COOKIE}</code>{" "}
+            çerezi yazılır. İçinde yalnızca kartının rastgele bağlantı anahtarı
+            bulunur; aynı cihazdan kartına dönmeni sağlamak ve aynı cihazdan
+            ikinci gönderimi önlemek için kullanılır.
           </li>
         </ul>
       </section>
@@ -200,6 +211,12 @@ async function KvkkBody() {
             parmak izi gönderimle birlikte tutulur ve oluşturulduktan 365 gün
             sonra saatlik temizlikte silinir. Kampüs istatistikleri kalan
             gönderimlerden yeniden hesaplanır.
+          </li>
+          <li>
+            <strong className="font-semibold text-ink">Kart çerezi:</strong>{" "}
+            Tarayıcında {CARD_COOKIE_DAYS} gün kalır, sonra tarayıcın tarafından
+            silinir. Tarayıcı ayarlarından istediğin zaman silebilirsin; kart
+            bağlantın çerez olmadan da çalışır.
           </li>
           <li>
             <strong className="font-semibold text-ink">İşlem kayıtları:</strong>{" "}
