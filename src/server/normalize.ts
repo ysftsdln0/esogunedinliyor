@@ -12,3 +12,18 @@ export function normalizeName(value: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
+
+/** Tür adını boşluklardan arındırıp Türkçe yazım kurallarına göre standartlaştırır. */
+export function normalizeGenre(value: string): string {
+  const collapsed = value.normalize("NFKC").replace(/\s+/g, " ").trim();
+  if (!collapsed) return "";
+  return collapsed.replace(/\p{L}+/gu, (word) => {
+    const [first, ...rest] = Array.from(word);
+    return `${first.toLocaleUpperCase("tr")}${rest.join("").toLocaleLowerCase("tr")}`;
+  });
+}
+
+/** Tür gruplaması için Türkçe büyük/küçük harf duyarsız kanonik anahtar üretir. */
+export function genreCanonicalKey(value: string): string {
+  return value.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase("tr");
+}

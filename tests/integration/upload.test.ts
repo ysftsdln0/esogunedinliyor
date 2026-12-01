@@ -99,6 +99,17 @@ describe("parse → submit happy path", () => {
     expect(replay.result).toMatchObject({ ok: false, error: { code: "draft_expired" } });
   });
 
+  it("canonicalizes topGenre whitespace and Turkish casing on write", async () => {
+    const parsed = await parseOk([125]);
+    const { result } = await submitWrappedCore(
+      submitContext(db),
+      submitInput(parsed.draftToken, { topGenre: "  türkçe   İNDİE  " }),
+    );
+    expect(result.ok).toBe(true);
+    const [row] = await db.select({ topGenre: submissions.topGenre }).from(submissions);
+    expect(row.topGenre).toBe("Türkçe İndie");
+  });
+
   it("continues without Spotify and records spotify_miss", async () => {
     const parsed = await parseOk([131]);
     const { result } = await submitWrappedCore(

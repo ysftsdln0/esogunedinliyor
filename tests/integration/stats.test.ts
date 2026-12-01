@@ -163,6 +163,40 @@ describe("populated campus", () => {
       minutes: 400_000, topArtist: { name: "Sanatçı C", campusRank: null },
     });
   });
+
+  it("groups genre variants case-insensitively in Turkish and picks the most frequent spelling", async () => {
+    const spellings = [
+      ...Array.from({ length: 22 }, () => "pop"),
+      ...Array.from({ length: 2 }, () => "  POP  "),
+      ...Array.from({ length: 5 }, () => "İndie"),
+      ...Array.from({ length: 3 }, () => "indie"),
+      ...Array.from({ length: 2 }, () => "İNDİE"),
+      ...Array.from({ length: 4 }, () => "Türkçe   Rap"),
+      ...Array.from({ length: 2 }, () => "türkçe rap"),
+    ];
+    const inserted = await db.insert(submissions).values(
+      spellings.map((topGenre, index) => ({
+        ...submission(100 + index, "fen"),
+        minutes: 1000,
+        topGenre,
+      })),
+    ).returning({ id: submissions.id });
+    try {
+      // populated campus has 29 unflagged submissions (20 "Pop", 9 "Rock") + 40 inserted = 69 total with genre:
+      // pop/Pop/POP: 20 + 22 + 2 = 44 ("pop" = 22 vs "Pop" = 20 vs "POP" = 2 -> "pop" wins)
+      // indie: 5 + 3 + 2 = 10 ("İndie" = 5 wins)
+      // rock: 9
+      // türkçe rap: 4 + 2 = 6 ("Türkçe Rap" = 4 wins)
+      expect((await computeCampusStats(db, reveal)).genres).toEqual([
+        { name: "pop", share: 44 / 69 },
+        { name: "İndie", share: 10 / 69 },
+        { name: "Rock", share: 9 / 69 },
+        { name: "Türkçe Rap", share: 6 / 69 },
+      ]);
+    } finally {
+      await db.delete(submissions).where(inArray(submissions.id, inserted.map(({ id }) => id)));
+    }
+  });
 });
 
 afterAll(async () => {

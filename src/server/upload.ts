@@ -13,7 +13,7 @@ import { hmac, randomToken, safeEqual, sha256 } from "./crypto";
 import type { Db } from "./db";
 import { recordEvent } from "./events";
 import { findDuplicateIndexes, normalizeImages, readUploads } from "./images";
-import { normalizeName } from "./normalize";
+import { normalizeGenre, normalizeName } from "./normalize";
 import { consumeRateLimit, pruneRateLimits } from "./rate-limit";
 import { drafts, faculties, imageHashes, submissionArtists, submissionTracks, submissions } from "./schema";
 import type { MusicCatalog } from "./spotify";
@@ -188,7 +188,7 @@ export const submitSchema = z.object({
     .min(0, "Dakika 0'dan küçük olamaz.")
     .max(MAX_MINUTES, `Dakika en fazla ${MAX_MINUTES.toLocaleString("tr-TR")} olabilir.`),
   topGenre: z.string()
-    .transform((value) => value.replace(/\s+/g, " ").trim())
+    .transform((value) => normalizeGenre(value))
     .pipe(z.string().max(MAX_GENRE_LENGTH, `En fazla ${MAX_GENRE_LENGTH} karakter olabilir.`))
     .nullable()
     .transform((value) => value || null),

@@ -2,6 +2,7 @@ import { and, asc, count, countDistinct, eq, lte, sql } from "drizzle-orm";
 import { REVEAL_AT, SITE } from "../config/site";
 import type { CampusStats, FacultyStats, GenreShare, PersonalStats } from "../lib/types";
 import type { Db } from "./db";
+import { genreCanonicalKey } from "./normalize";
 import { artists, faculties, submissions, submissionArtists, submissionTracks, tracks } from "./schema";
 import { GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, topPercent } from "./stats-math";
 
@@ -115,16 +116,41 @@ async function readFacultyStats(db: ReadDb, now: Date): Promise<FacultyStats[]> 
 const facultiesColumns = { id: faculties.id, name: faculties.name, shortName: faculties.shortName };
 
 async function readGenres(db: ReadDb, now: Date): Promise<GenreShare[]> {
-  const genre = sql<string>`regexp_replace(${submissions.topGenre}, '^[[:space:]]+|[[:space:]]+$', '', 'g')`;
+  const genre = sql<string>`btrim(regexp_replace(${submissions.topGenre}, '[[:space:]]+', ' ', 'g'))`;
   const rows = await db.select({ name: genre, participants: count() })
     .from(submissions)
-    .where(and(included(now), sql`${genre} <> ''`))
+    .where(and(included(now), sql`${submissions.topGenre} is not null and ${genre} <> ''`))
     .groupBy(genre);
-  const total = rows.reduce((sum, row) => sum + row.participants, 0);
+  const cleanedRows = rows
+    .map((row) => ({ name: row.name.normalize("NFKC").replace(/\s+/g, " ").trim(), participants: row.participants }))
+    .filter((row) => row.name.length > 0);
+  const total = cleanedRows.reduce((sum, row) => sum + row.participants, 0);
   if (!meetsGroupThreshold(total, GENRE_MINIMUM)) return [];
 
-  return rows
-    .map(({ name, participants }) => ({ name, share: participants / total }))
+  const groups = new Map<string, { participants: number; spellings: Map<string, number> }>();
+  for (const { name, participants } of cleanedRows) {
+    const key = genreCanonicalKey(name);
+    let group = groups.get(key);
+    if (!group) {
+      group = { participants: 0, spellings: new Map() };
+      groups.set(key, group);
+    }
+    group.participants += participants;
+    group.spellings.set(name, (group.spellings.get(name) ?? 0) + participants);
+  }
+
+  return Array.from(groups.values())
+    .map(({ participants, spellings }) => {
+      let bestName = "";
+      let bestCount = -1;
+      for (const [spelling, countForSpelling] of spellings) {
+        if (countForSpelling > bestCount || (countForSpelling === bestCount && spelling < bestName)) {
+          bestName = spelling;
+          bestCount = countForSpelling;
+        }
+      }
+      return { name: bestName, share: participants / total };
+    })
     .sort((a, b) => b.share - a.share || a.name.localeCompare(b.name, "tr"));
 }
 
@@ -246,7 +272,7 @@ export async function computePersonalStats(
       source: "live",
       facultyId: person.facultyId,
       minutes: person.minutes,
-      topGenre: person.topGenre?.trim() ?? "",
+      topGenre: person.topGenre?.normalize("NFKC").replace(/\s+/g, " ").trim() ?? "",
       listenerTopPercent: comparisonAvailable
         ? topPercent(cohort.map(({ minutes }) => minutes), person.minutes, "higher")
         : 100,
