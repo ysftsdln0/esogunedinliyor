@@ -1,0 +1,223 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSessionValue, verifySessionValue } from "../../src/server/admin-auth";
+import { trigramSimilarity } from "../../src/server/canonical";
+import { UNKNOWN_CLIENT_IP, getClientIp } from "../../src/server/client-ip";
+import { ConfigError, getAppSecret, isMockExternalEnabled } from "../../src/server/config";
+import { hashPassword, isValidPasswordHash, verifyPassword } from "../../src/server/password";
+import { rateLimitKey } from "../../src/server/rate-limit";
+import { isSameOriginRequest } from "../../src/server/request-guard";
+import { createSpotifyCatalog, getMusicCatalog, mockCatalog } from "../../src/server/spotify";
+import { createTurnstileVerifier, getTurnstileVerifier, mockTurnstileVerifier } from "../../src/server/turnstile";
+import { outlierReasons, verifyDraftToken } from "../../src/server/upload";
+import { getVisionClient, mockVisionClient, sanitizeVisionOutput } from "../../src/server/vision";
+
+const SECRET = "test-secret-0123456789-abcdefghijklmnop";
+const now = new Date("2026-12-05T12:00:00Z");
+
+beforeEach(() => {
+  vi.stubEnv("APP_SECRET", SECRET);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("configuration", () => {
+  it("requires a long APP_SECRET", () => {
+    vi.stubEnv("APP_SECRET", "short");
+    expect(() => getAppSecret()).toThrow(ConfigError);
+  });
+
+  it("refuses MOCK_EXTERNAL in production and fails closed for every client", () => {
+    vi.stubEnv("MOCK_EXTERNAL", "1");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => isMockExternalEnabled()).toThrow(ConfigError);
+    expect(() => getVisionClient()).toThrow(ConfigError);
+    expect(() => getTurnstileVerifier()).toThrow(ConfigError);
+    expect(() => getMusicCatalog()).toThrow(ConfigError);
+  });
+
+  it("uses mock clients outside production when MOCK_EXTERNAL=1", () => {
+    vi.stubEnv("MOCK_EXTERNAL", "1");
+    vi.stubEnv("NODE_ENV", "test");
+    expect(getVisionClient()).toBe(mockVisionClient);
+    expect(getTurnstileVerifier()).toBe(mockTurnstileVerifier);
+    expect(getMusicCatalog()).toBe(mockCatalog);
+  });
+
+  it("does not fall back to mocks when real keys are missing", () => {
+    vi.stubEnv("MOCK_EXTERNAL", "");
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    expect(() => getVisionClient()).toThrow(ConfigError);
+    expect(() => getTurnstileVerifier()).toThrow(ConfigError);
+  });
+});
+
+describe("client IP", () => {
+  const headers = (values: Record<string, string>) => new Headers(values);
+
+  it("ignores forwarding headers unless TRUST_PROXY=1", () => {
+    vi.stubEnv("TRUST_PROXY", "");
+    expect(getClientIp(headers({ "x-real-ip": "203.0.113.9", "x-forwarded-for": "1.2.3.4" }))).toBe(UNKNOWN_CLIENT_IP);
+  });
+
+  it("reads only X-Real-IP from the trusted proxy and validates it", () => {
+    vi.stubEnv("TRUST_PROXY", "1");
+    expect(getClientIp(headers({ "x-real-ip": "203.0.113.9", "x-forwarded-for": "1.2.3.4" }))).toBe("203.0.113.9");
+    expect(getClientIp(headers({ "x-forwarded-for": "1.2.3.4" }))).toBe(UNKNOWN_CLIENT_IP);
+    expect(getClientIp(headers({ "x-real-ip": "not-an-ip" }))).toBe(UNKNOWN_CLIENT_IP);
+    expect(getClientIp(headers({ "x-real-ip": "2001:DB8::1" }))).toBe("2001:db8::1");
+  });
+
+  it("never stores the raw IP in rate limit keys", () => {
+    const key = rateLimitKey("parse", "203.0.113.9");
+    expect(key.startsWith("parse:")).toBe(true);
+    expect(key).not.toContain("203.0.113.9");
+    expect(rateLimitKey("parse", "203.0.113.9")).toBe(key);
+    expect(rateLimitKey("login", "203.0.113.9")).not.toBe(key);
+  });
+});
+
+describe("origin check", () => {
+  it("requires an Origin header matching the host", () => {
+    expect(isSameOriginRequest(new Headers({ host: "wrapped.test" }))).toBe(false);
+    expect(isSameOriginRequest(new Headers({ host: "wrapped.test", origin: "https://wrapped.test" }))).toBe(true);
+    expect(isSameOriginRequest(new Headers({ host: "wrapped.test", origin: "https://evil.test" }))).toBe(false);
+    expect(isSameOriginRequest(new Headers({ host: "wrapped.test", origin: "null" }))).toBe(false);
+  });
+
+  it("prefers APP_ORIGIN and only trusts X-Forwarded-Host behind the proxy", () => {
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example");
+    expect(isSameOriginRequest(new Headers({ host: "127.0.0.1:3000", origin: "https://wrapped.example" }))).toBe(true);
+    expect(isSameOriginRequest(new Headers({ host: "127.0.0.1:3000", origin: "http://wrapped.example" }))).toBe(false);
+    vi.stubEnv("APP_ORIGIN", "");
+    const forwarded = new Headers({ host: "127.0.0.1:3000", "x-forwarded-host": "wrapped.example", origin: "https://wrapped.example" });
+    expect(isSameOriginRequest(forwarded)).toBe(false);
+    vi.stubEnv("TRUST_PROXY", "1");
+    expect(isSameOriginRequest(forwarded)).toBe(true);
+  });
+});
+
+describe("admin password and session", () => {
+  it("hashes with scrypt and verifies in constant time", async () => {
+    const hash = await hashPassword("doğru-parola-123", 1024);
+    expect(hash).toMatch(/^scrypt:1024:8:1:[A-Za-z0-9_-]+:[A-Za-z0-9_-]{43}$/);
+    expect(hash).not.toContain("$");
+    expect(isValidPasswordHash(hash)).toBe(true);
+    expect(await verifyPassword("doğru-parola-123", hash)).toBe(true);
+    expect(await verifyPassword("yanlis-parola-123", hash)).toBe(false);
+    expect(await verifyPassword("doğru-parola-123", "scrypt:1024:8:1:abc")).toBe(false);
+    expect(isValidPasswordHash("scrypt:3:8:1:abc:def")).toBe(false);
+  });
+
+  it("issues 8 hour HMAC sessions bound to the password hash", () => {
+    const passwordHash = "scrypt:1024:8:1:salt:hash";
+    const value = createSessionValue(now, passwordHash);
+    expect(verifySessionValue(value, now, passwordHash)).toBe(true);
+    expect(verifySessionValue(value, new Date(now.getTime() + 8 * 3_600_000 - 1), passwordHash)).toBe(true);
+    expect(verifySessionValue(value, new Date(now.getTime() + 8 * 3_600_000), passwordHash)).toBe(false);
+    expect(verifySessionValue(value, now, "scrypt:1024:8:1:other:hash")).toBe(false);
+    expect(verifySessionValue(undefined, now, passwordHash)).toBe(false);
+    expect(verifySessionValue(value, now, null)).toBe(false);
+
+    const [version, expires, nonce, mac] = value.split(".");
+    const extended = `${version}.${Number(expires) + 3_600_000}.${nonce}.${mac}`;
+    expect(verifySessionValue(extended, now, passwordHash)).toBe(false);
+    vi.stubEnv("APP_SECRET", `${SECRET}-rotated`);
+    expect(verifySessionValue(value, now, passwordHash)).toBe(false);
+  });
+});
+
+describe("draft token", () => {
+  it("rejects tampered or malformed tokens", () => {
+    const id = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
+    expect(verifyDraftToken(id)).toBeNull();
+    expect(verifyDraftToken(`${id}.AAAA`)).toBeNull();
+    expect(verifyDraftToken("not-a-uuid.sig")).toBeNull();
+    expect(verifyDraftToken(`${id}.a.b`)).toBeNull();
+  });
+});
+
+describe("turnstile", () => {
+  it("accepts success, rejects failure and fails closed on network errors", async () => {
+    const respond = (body: unknown, status = 200) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
+    const ok = respond({ success: true });
+    expect(await createTurnstileVerifier("secret", ok).verify("token")).toEqual({ ok: true });
+    const sent = ok.mock.calls[0][1]?.body;
+    expect(sent instanceof URLSearchParams && sent.get("remoteip")).toBe(null);
+
+    expect(await createTurnstileVerifier("secret", respond({ success: false })).verify("token"))
+      .toEqual({ ok: false, reason: "rejected" });
+    expect(await createTurnstileVerifier("secret", respond({}, 500)).verify("token"))
+      .toEqual({ ok: false, reason: "unavailable" });
+    const offline = vi.fn<typeof fetch>(async () => { throw new TypeError("fetch failed"); });
+    expect(await createTurnstileVerifier("secret", offline).verify("token")).toEqual({ ok: false, reason: "unavailable" });
+    expect(await createTurnstileVerifier("secret", ok).verify("")).toEqual({ ok: false, reason: "missing" });
+  });
+});
+
+describe("spotify catalog", () => {
+  it("caches the client-credentials token and maps search results", async () => {
+    let tokenRequests = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://accounts.spotify.com")) {
+        tokenRequests += 1;
+        return Response.json({ access_token: "tok", expires_in: 3600 });
+      }
+      if (url.includes("type=artist")) {
+        return Response.json({ artists: { items: [{ id: "a1", name: "Sezen Aksu", images: [{ url: "https://i.scdn.co/image/a1" }] }] } });
+      }
+      return Response.json({ tracks: { items: [] } });
+    });
+    const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, now: () => now.getTime() });
+    expect(await catalog.searchArtist("Sezen Aksu")).toEqual({
+      status: "found", item: { spotifyId: "a1", name: "Sezen Aksu", imageUrl: "https://i.scdn.co/image/a1" },
+    });
+    expect(await catalog.searchTrack("Yok Böyle Şarkı", "Sezen Aksu")).toEqual({ status: "not_found" });
+    expect(tokenRequests).toBe(1);
+  });
+
+  it("reports unavailable instead of throwing on network failure", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => { throw new DOMException("timeout", "TimeoutError"); });
+    const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl });
+    expect(await catalog.searchArtist("Tarkan")).toEqual({ status: "unavailable" });
+  });
+});
+
+describe("vision output", () => {
+  it("drops unreadable values and enforces limits instead of guessing", () => {
+    expect(sanitizeVisionOutput({
+      cards: ["top_artists"],
+      topArtists: [" Sezen  Aksu ", "", "A", "B", "C", "D", "E"],
+      topTracks: [{ title: "  ", artist: "X" }, { title: "Gülümse", artist: " " }],
+      minutes: 12.5,
+      topGenre: "  ",
+      year: 1999,
+      confidence: "medium",
+    })).toEqual({
+      cards: ["top_artists"],
+      topArtists: ["Sezen Aksu", "A", "B", "C", "D"],
+      topTracks: [{ title: "Gülümse", artist: null }],
+      minutes: null,
+      topGenre: null,
+      year: null,
+      confidence: "medium",
+    });
+  });
+});
+
+describe("outliers and matching", () => {
+  it("flags implausible minutes and identical lists", () => {
+    expect(outlierReasons({ minutes: 300_001, artistIds: ["a", "b"], trackIds: [] })).toEqual(["minutes"]);
+    expect(outlierReasons({ minutes: 300_000, artistIds: ["a", "a", "a"], trackIds: ["t", "t"] }))
+      .toEqual(["same_artists", "same_tracks"]);
+    expect(outlierReasons({ minutes: 10, artistIds: ["a"], trackIds: ["t"] })).toEqual([]);
+  });
+
+  it("computes pg_trgm-compatible similarity", () => {
+    expect(trigramSimilarity("sezen aksu", "sezen aksu")).toBe(1);
+    expect(trigramSimilarity("sezen aksu", "sezen aksuu")).toBeGreaterThan(0.6);
+    expect(trigramSimilarity("sezen aksu", "tarkan")).toBeLessThan(0.2);
+  });
+});
