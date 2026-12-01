@@ -870,22 +870,49 @@ function parseGenreSection(
 
 /**
  * İki sütunlu özet kartında tek satırda birleşmiş iki numaralı öğeyi ayırır:
- * ör. "1 Kuzey Rüzgarı   1 Gece Feneri" → ["1 Kuzey Rüzgarı", "1 Gece Feneri"]
+ * ör. "1 Kuzey Rüzgarı   1 Gece Feneri" veya "1. North Harbor 1. Midnight Platform"
+ * Yalnızca iki taraf aynı sıra numarasına sahipse ve bölme noktası tekil/güvenilirse böler.
  */
 function splitMergedTwoColumnRankedLine(line: OcrLine): [OcrLine, OcrLine] | null {
   const text = line.text.trim();
-  const match =
-    /^(#?0?[1-5lI|!S§Z]\s*[.):\-–—•·]?\s*.+?)\s{1,}(#?0?[1-5](?:\s*[.):\-–—•·]\s*|\s+).+)$/.exec(
-      text,
-    );
-  if (!match) return null;
+  const initialLeft = parseRankPrefix(text, { allowBareNoisyRank1: true });
+  if (!initialLeft) return null;
 
-  const leftText = match[1].trim();
-  const rightText = match[2].trim();
-  // Sağ parça gerçekten bir sıra numarasıyla başlamalı ve mantıklı uzunlukta olmalı
-  if (leftText.length < 3 || rightText.length < 3) return null;
-  if (!parseRankPrefix(leftText, { allowBareNoisyRank1: true })) return null;
-  if (!parseRankPrefix(rightText, { allowBareNoisyRank1: false })) return null;
+  // Güvenilir iki sütun ayırıcısı:
+  // 1) Çoklu boşluk (\s{2,}) + sıra öneki
+  // 2) Tek boşluk + açık noktalama/işaretli sıra öneki ("1.", "4.Copper", "#1 ")
+  const rightMarkerRe =
+    /(?:(\s{2,})(#?0?[1-5](?:\s*[.):\-–—•·]\s*|\s+))|(\s)(#0?[1-5]\s+|#?0?[1-5]\s*[.):\-–—•·]\s*))/g;
+
+  const splitPoints: { index: number; rightStart: number }[] = [];
+  for (const m of text.matchAll(rightMarkerRe)) {
+    if (m.index === undefined || m.index === 0) continue;
+    const wsLen = (m[1] ?? m[3] ?? "").length;
+    const rightStart = m.index + wsLen;
+    const leftCandidate = text.slice(0, m.index).trim();
+    const rightCandidate = text.slice(rightStart).trim();
+    if (leftCandidate.length < 3 || rightCandidate.length < 3) continue;
+
+    const leftCheck = parseRankPrefix(leftCandidate, { allowBareNoisyRank1: true });
+    const rightCheck = parseRankPrefix(rightCandidate, { allowBareNoisyRank1: false });
+    if (!leftCheck || !rightCheck) continue;
+    if (leftCheck.rank !== rightCheck.rank) continue;
+
+    // Tek boşlukta sol metin bağlaçla bitiyorsa cümle ortasından bölme
+    if (wsLen === 1 && /\b(?:and|or|with|feat\.?|ft\.?|vs\.?|ve|ile)$/i.test(leftCheck.rest)) {
+      continue;
+    }
+
+    splitPoints.push({ index: m.index, rightStart });
+  }
+
+  if (splitPoints.length !== 1) {
+    return null;
+  }
+
+  const { index, rightStart } = splitPoints[0];
+  const leftText = text.slice(0, index).trim();
+  const rightText = text.slice(rightStart).trim();
 
   const midX = Math.round((line.bbox.x0 + line.bbox.x1) / 2);
   return [
@@ -902,6 +929,17 @@ function splitMergedTwoColumnRankedLine(line: OcrLine): [OcrLine, OcrLine] | nul
   ];
 }
 
+function isPlausibleSplitGenre(text: string): boolean {
+  if (!isPlausibleGenre(text)) return false;
+  const folded = foldForMatch(text);
+  if (/\b(?:minutes?|mins?|dakika\w*|dk)\b/i.test(folded)) return false;
+  if (NON_MINUTES_UNIT_PATTERN.test(folded)) return false;
+  if (YEAR_CONTEXT_PATTERN.test(folded)) return false;
+  if (/^(?:and|or|of|in|for|with|to|across|ve|ile)\b/i.test(folded)) return false;
+  const words = folded.split(/\s+/).filter(Boolean);
+  return words.length <= 4;
+}
+
 /**
  * İki sütunlu özet kartının alt satırında birleşmiş dakika + tür çiftini ayırır:
  * ör. "34,820   Indie Pop" → { left, right }
@@ -916,19 +954,25 @@ function splitMergedMinutesGenreLine(
 
   if (leftKind === "minutes" && rightKind === "top_genre") {
     const m = /^([0-9OolI|]{1,3}[., \u00A0][0-9OolI|]{3}|[0-9OolI|]{2,6})\s+(.+)$/.exec(text);
-    if (m && parseMinutesToken(m[1]) && isPlausibleGenre(m[2])) {
-      return [
-        { text: m[1].trim(), confidence: line.confidence, bbox: { ...line.bbox, x1: midX } },
-        { text: m[2].trim(), confidence: line.confidence, bbox: { ...line.bbox, x0: midX } },
-      ];
+    if (m) {
+      const parsed = parseMinutesToken(m[1]);
+      if (parsed && !isBareYearLikeToken(m[1], parsed.value) && isPlausibleSplitGenre(m[2])) {
+        return [
+          { text: m[1].trim(), confidence: line.confidence, bbox: { ...line.bbox, x1: midX } },
+          { text: m[2].trim(), confidence: line.confidence, bbox: { ...line.bbox, x0: midX } },
+        ];
+      }
     }
   } else if (leftKind === "top_genre" && rightKind === "minutes") {
     const m = /^(.+?)\s+([0-9OolI|]{1,3}[., \u00A0][0-9OolI|]{3}|[0-9OolI|]{2,6})$/.exec(text);
-    if (m && isPlausibleGenre(m[1]) && parseMinutesToken(m[2])) {
-      return [
-        { text: m[1].trim(), confidence: line.confidence, bbox: { ...line.bbox, x1: midX } },
-        { text: m[2].trim(), confidence: line.confidence, bbox: { ...line.bbox, x0: midX } },
-      ];
+    if (m) {
+      const parsed = parseMinutesToken(m[2]);
+      if (parsed && !isBareYearLikeToken(m[2], parsed.value) && isPlausibleSplitGenre(m[1])) {
+        return [
+          { text: m[1].trim(), confidence: line.confidence, bbox: { ...line.bbox, x1: midX } },
+          { text: m[2].trim(), confidence: line.confidence, bbox: { ...line.bbox, x0: midX } },
+        ];
+      }
     }
   }
 
@@ -1083,11 +1127,14 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
         const rightAnchor = band.anchors[1];
         const leftTarget = sectionLines.get(leftAnchor.kind);
         const rightTarget = sectionLines.get(rightAnchor.kind);
+        const columnBoundaryX = rightAnchor.x0;
 
         for (const line of bandLines) {
-          // Tek satırda iki sütun birleşmişse ayırmayı dene
+          const crossMargin = Math.max(10, Math.round(bboxHeight(line.bbox) * 0.35));
+          // Sütun sınırını anlamlı biçimde aşan satır: güvenilir biçimde böl veya düşür
           const spansAcross =
-            line.bbox.x0 < rightAnchor.x0 - 10 && line.bbox.x1 > rightAnchor.x0 + 10;
+            line.bbox.x0 < columnBoundaryX - crossMargin &&
+            line.bbox.x1 > columnBoundaryX + crossMargin;
 
           if (spansAcross) {
             const isListPair =
@@ -1113,15 +1160,24 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
                 continue;
               }
             }
+
+            // Sütun sınırını aşan ve güvenilir bölünemeyen satırı tek sütuna atamadan düşür
+            continue;
           }
 
-          // x0 başlangıç koordinatına en yakın sütun başlığına ata
-          const distLeft = Math.abs(line.bbox.x0 - leftAnchor.x0);
-          const distRight = Math.abs(line.bbox.x0 - rightAnchor.x0);
-          if (distLeft <= distRight) {
+          // Sütun sınırını aşmayan satırı ait olduğu sütuna ata
+          if (line.bbox.x0 >= columnBoundaryX - crossMargin && line.bbox.x1 > columnBoundaryX) {
+            rightTarget?.push(line);
+          } else if (line.bbox.x1 <= columnBoundaryX + crossMargin && line.bbox.x0 < columnBoundaryX) {
             leftTarget?.push(line);
           } else {
-            rightTarget?.push(line);
+            const distLeft = Math.abs(line.bbox.x0 - leftAnchor.x0);
+            const distRight = Math.abs(line.bbox.x0 - rightAnchor.x0);
+            if (distLeft <= distRight) {
+              leftTarget?.push(line);
+            } else {
+              rightTarget?.push(line);
+            }
           }
         }
       }

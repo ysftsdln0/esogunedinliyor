@@ -285,6 +285,43 @@ describe("parseWrappedOcr", () => {
     expect(parseWrappedOcr([onlyYearAndOutOfSection]).minutes).toBeNull();
   });
 
+  it("drops unsplit spanning lines in two-column summaries across artists, tracks, minutes, and genre", () => {
+    const page: OcrPage = {
+      width: 1080,
+      height: 1920,
+      lines: [
+        line("Top Artists", 100, { x0: 70, x1: 280 }),
+        line("Top Songs", 100, { x0: 550, x1: 760 }),
+        line("1 North Harbor and 1 Midnight Platform", 200, { x0: 70, x1: 950 }),
+        line("2. Paper Lanterns — Amber Coastline", 260, { x0: 70, x1: 950 }),
+        line("Minutes Listened", 420, { x0: 70, x1: 340 }),
+        line("Top Genre", 420, { x0: 550, x1: 760 }),
+        line("34,820 minutes across Indie Pop", 500, { x0: 70, x1: 950 }),
+        line("Shared listening banner across columns", 560, { x0: 70, x1: 950 }),
+      ],
+    };
+
+    const draft = parseWrappedOcr([page]);
+    expect(draft.topArtists).toEqual([]);
+    expect(draft.topTracks).toEqual([]);
+    expect(draft.minutes).toBeNull();
+    expect(draft.topGenre).toBeNull();
+
+    const genreLeftPage: OcrPage = {
+      width: 1080,
+      height: 1920,
+      lines: [
+        line("Top Genre", 100, { x0: 70, x1: 280 }),
+        line("Minutes Listened", 100, { x0: 550, x1: 820 }),
+        line("Shared listening banner across columns", 200, { x0: 70, x1: 950 }),
+      ],
+    };
+
+    const genreLeftDraft = parseWrappedOcr([genreLeftPage]);
+    expect(genreLeftDraft.topGenre).toBeNull();
+    expect(genreLeftDraft.minutes).toBeNull();
+  });
+
   it("merges mixed-order pages, prefers dedicated track artists over summary, and flags unreadable images", () => {
     const shoppingList: OcrPage = {
       lines: [
