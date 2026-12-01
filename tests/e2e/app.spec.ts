@@ -52,6 +52,64 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByText(/KVKK Madde 11/)).toBeVisible();
   });
 
+  test("/yukle 360px mobilde adım etiketlerini kesmez, compact Turnstile kullanır ve odak taşır", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto("/yukle");
+
+    const stepLabels = page.getByTestId("step-label");
+    await expect(stepLabels).toHaveCount(3);
+    const labelMetrics = await stepLabels.evaluateAll((elements) =>
+      elements.map((el) => ({
+        text: el.textContent?.trim() ?? "",
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      })),
+    );
+    for (const metric of labelMetrics) {
+      expect(metric.clientWidth).toBeGreaterThan(0);
+      expect(metric.scrollWidth).toBeLessThanOrEqual(metric.clientWidth);
+    }
+
+    await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    const step2Heading = page.getByRole("heading", { name: "Ekran görüntüleri" });
+    await expect(step2Heading).toBeFocused();
+    await expect(step2Heading).toHaveAttribute("tabindex", "-1");
+    await expect(page.locator('[aria-live="polite"]').first()).toHaveText(
+      "Adım 2 / 3: Ekran görüntüleri",
+    );
+
+    const turnstileStep2 = page.getByTestId("turnstile-mock");
+    await expect(turnstileStep2).toBeVisible();
+    await expect(turnstileStep2).toHaveAttribute("data-size", "compact");
+    const turnstileBox = await turnstileStep2.boundingBox();
+    expect(turnstileBox).not.toBeNull();
+    expect(turnstileBox!.width).toBeLessThan(300);
+    const pageOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(pageOverflow).toBe(false);
+
+    const screenshot = await makeScreenshot(7099);
+    await uploadImageFile(page, "wrapped-mobile.png", screenshot);
+    await page.locator("#kvkk-consent").check();
+    await page.getByRole("button", { name: "Görselleri oku" }).click();
+
+    const step3Heading = page.getByRole("heading", { name: "Kontrol et" });
+    await expect(step3Heading).toBeFocused();
+    await expect(step3Heading).toHaveAttribute("tabindex", "-1");
+    await expect(page.locator('[aria-live="polite"]').first()).toHaveText(
+      "Adım 3 / 3: Kontrol et",
+    );
+    await expect(page.getByTestId("turnstile-mock")).toHaveAttribute(
+      "data-size",
+      "compact",
+    );
+  });
+
   test("/yukle adım 2'de KVKK onayı olmadan okuma düğmesi kapalı kalır", async ({ page }) => {
     await page.goto("/yukle");
 
@@ -243,6 +301,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await page.keyboard.press("ArrowRight");
     await expect(page.getByText("Kampüsün bir numarası")).toHaveCount(0);
     await expect(page.getByText("Sen ve ESOGÜ · 2026")).toBeVisible();
+    await expect(page.getByText("Kampüsün ilk 5 sanatçısı")).toHaveCount(0);
+    await expect(page.getByText("Kampüs listesi 12 Aralık 20:00'de açılıyor")).toHaveCount(1);
   });
 
   test("/panel oturumsuz yönlendirir, giriş + veriler + flag değiştirme çalışır", async ({

@@ -11,6 +11,7 @@ interface TurnstileApi {
       /** Siteverify yanıtında geri döner; sunucu `TURNSTILE_ACTIONS` ile karşılaştırır. */
       action?: string;
       theme?: "light" | "dark" | "auto";
+      size?: "normal" | "compact" | "flexible";
       language?: string;
       callback?: (token: string) => void;
       "expired-callback"?: () => void;
@@ -63,6 +64,13 @@ function loadTurnstileScript(): Promise<void> {
   return scriptPromise;
 }
 
+const COMPACT_BREAKPOINT_PX = 300;
+type WidgetSize = "normal" | "compact";
+
+function resolveWidgetSize(width: number): WidgetSize {
+  return width > 0 && width < COMPACT_BREAKPOINT_PX ? "compact" : "normal";
+}
+
 type TurnstileWidgetProps = {
   siteKey: string | null;
   mockExternal: boolean;
@@ -80,13 +88,43 @@ export function TurnstileWidget({
   onToken,
 }: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const widgetMountRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [widgetSize, setWidgetSize] = useState<WidgetSize | null>(null);
 
   useEffect(() => {
     onTokenRef.current = onToken;
   }, [onToken]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateSize = (width: number) => {
+      const nextSize = resolveWidgetSize(width);
+      setWidgetSize((prev) => (prev === nextSize ? prev : nextSize));
+    };
+
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        updateSize(entry.contentRect.width);
+      });
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    const onResize = () => updateSize(el.getBoundingClientRect().width);
+    const frameId = requestAnimationFrame(onResize);
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(frameId);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [mockExternal, siteKey]);
 
   useEffect(() => {
     if (!mockExternal) return;
@@ -94,21 +132,22 @@ export function TurnstileWidget({
   }, [mockExternal, action, resetKey]);
 
   useEffect(() => {
-    if (mockExternal || !siteKey) return;
+    if (mockExternal || !siteKey || widgetSize === null) return;
     let cancelled = false;
 
     void loadTurnstileScript()
       .then(() => {
-        if (cancelled || !containerRef.current || !window.turnstile) return;
+        if (cancelled || !widgetMountRef.current || !window.turnstile) return;
         setLoadFailed(false);
         if (widgetIdRef.current) {
           window.turnstile.remove(widgetIdRef.current);
           widgetIdRef.current = null;
         }
-        widgetIdRef.current = window.turnstile.render(containerRef.current, {
+        widgetIdRef.current = window.turnstile.render(widgetMountRef.current, {
           sitekey: siteKey,
           action,
           theme: "light",
+          size: widgetSize,
           language: "tr",
           callback: (token) => onTokenRef.current(token),
           "expired-callback": () => onTokenRef.current(""),
@@ -127,9 +166,10 @@ export function TurnstileWidget({
       if (widgetIdRef.current && window.turnstile) {
         window.turnstile.remove(widgetIdRef.current);
         widgetIdRef.current = null;
+        onTokenRef.current("");
       }
     };
-  }, [mockExternal, siteKey, action]);
+  }, [mockExternal, siteKey, action, widgetSize]);
 
   useEffect(() => {
     if (mockExternal || resetKey === 0) return;
@@ -140,16 +180,25 @@ export function TurnstileWidget({
   }, [mockExternal, resetKey]);
 
   if (mockExternal) {
+    const effectiveSize = widgetSize ?? "normal";
+    const isCompact = effectiveSize === "compact";
     return (
-      <div
-        data-testid="turnstile-mock"
-        className="inline-flex items-center gap-2 rounded-xl border-2 border-ink/25 bg-lime/25 px-3.5 py-2 text-xs font-semibold text-ink"
-      >
-        <span
-          aria-hidden="true"
-          className="inline-block size-2 rounded-full bg-ink"
-        />
-        Bot doğrulaması hazır (test modu)
+      <div ref={containerRef} className="w-full">
+        <div
+          data-testid="turnstile-mock"
+          data-size={effectiveSize}
+          className={`flex max-w-full rounded-xl border-2 border-ink/25 bg-lime/25 text-xs font-semibold text-ink ${
+            isCompact
+              ? "min-h-[140px] w-[150px] flex-col items-center justify-center gap-2 px-3 py-3 text-center"
+              : "min-h-[65px] w-[300px] items-center gap-2.5 px-3.5 py-2.5"
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className="inline-block size-2 shrink-0 rounded-full bg-ink"
+          />
+          <span>Bot doğrulaması hazır (test modu)</span>
+        </div>
       </div>
     );
   }
@@ -166,8 +215,13 @@ export function TurnstileWidget({
   }
 
   return (
-    <div className="space-y-2">
-      <div ref={containerRef} className="min-h-[65px]" />
+    <div ref={containerRef} className="w-full space-y-2">
+      <div
+        ref={widgetMountRef}
+        className={`max-w-full overflow-hidden ${
+          widgetSize === "compact" ? "min-h-[140px]" : "min-h-[65px]"
+        }`}
+      />
       {loadFailed && (
         <p role="alert" className="text-xs font-medium text-orange">
           Doğrulama kutusu yüklenemedi. Reklam engelleyici açıksa kapatıp sayfayı

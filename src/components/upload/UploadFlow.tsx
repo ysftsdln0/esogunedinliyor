@@ -70,6 +70,13 @@ const STEP_LABELS = [
   { step: 3 as const, label: "Kontrol et" },
 ] as const;
 
+const STEP_ANNOUNCEMENTS: Record<Step, string> = {
+  1: "Adım 1 / 3: Seni tanıyalım",
+  2: "Adım 2 / 3: Ekran görüntüleri",
+  3: "Adım 3 / 3: Kontrol et",
+  4: "Tamamlandı: Wrapped’ın eklendi",
+};
+
 const WARNING_COPY: Record<ParseWarning, string> = {
   old_year: `Görsellerde ${EXPECTED_WRAPPED_YEAR} dışında bir yıl görünüyor. ${EXPECTED_WRAPPED_YEAR} Wrapped kartlarını yüklediğinden emin ol.`,
   low_confidence:
@@ -138,6 +145,7 @@ export function UploadFlow({
 }: UploadFlowProps) {
   const router = useRouter();
   const [step, setStep] = useState<Step>(1);
+  const [stepAnnouncement, setStepAnnouncement] = useState("");
 
   // Step 1
   const [facultyId, setFacultyId] = useState("");
@@ -174,12 +182,25 @@ export function UploadFlow({
   const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const prevStepRef = useRef<Step>(1);
   const idCounterRef = useRef(0);
   const imagesRef = useRef<SelectedImage[]>([]);
 
   useEffect(() => {
     imagesRef.current = images;
   }, [images]);
+
+  useEffect(() => {
+    if (prevStepRef.current === step) return;
+    prevStepRef.current = step;
+    stepHeadingRef.current?.focus({ preventScroll: true });
+  }, [step]);
+
+  function goToStep(nextStep: Step) {
+    setStep(nextStep);
+    setStepAnnouncement(STEP_ANNOUNCEMENTS[nextStep]);
+  }
 
   useEffect(
     () => () => {
@@ -275,7 +296,7 @@ export function UploadFlow({
       return;
     }
     setStep1Error(null);
-    setStep(2);
+    goToStep(2);
   }
 
   async function runParse() {
@@ -324,7 +345,7 @@ export function UploadFlow({
       setSubmitError(null);
       setSubmitToken("");
       setSubmitTurnstileReset((k) => k + 1);
-      setStep(3);
+      goToStep(3);
     } catch {
       setParseError({
         code: "vision_failed",
@@ -378,7 +399,7 @@ export function UploadFlow({
         return;
       }
       setSubmitted({ cardPath, personal });
-      setStep(4);
+      goToStep(4);
     } catch {
       setSubmitError({
         code: "submit_failed",
@@ -394,56 +415,52 @@ export function UploadFlow({
   const canParse =
     kvkkConsent && images.length > 0 && Boolean(parseToken) && !parsing;
 
-  if (redirectingTo) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="space-y-3 rounded-2xl border-2 border-ink bg-paper p-5 text-ink shadow-[4px_4px_0_#0b0b0b]"
+  const body = redirectingTo ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="space-y-3 rounded-2xl border-2 border-ink bg-paper p-5 text-ink shadow-[4px_4px_0_#0b0b0b]"
+    >
+      <p className="text-xs font-bold uppercase tracking-wider text-blue">
+        Tamamlandı
+      </p>
+      <p className="text-sm font-semibold">
+        Wrapped’ın kaydedildi. Kişisel kartına yönlendiriliyorsun…
+      </p>
+      <Link
+        href={redirectingTo}
+        className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
       >
+        Kartını gör →
+      </Link>
+    </div>
+  ) : step === 4 && submitted ? (
+    <div className="space-y-6">
+      <div className="rounded-2xl border-2 border-ink bg-paper p-5 text-ink shadow-[4px_4px_0_#0b0b0b]">
         <p className="text-xs font-bold uppercase tracking-wider text-blue">
           Tamamlandı
         </p>
-        <p className="text-sm font-semibold">
-          Wrapped’ın kaydedildi. Kişisel kartına yönlendiriliyorsun…
-        </p>
-        <Link
-          href={redirectingTo}
-          className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
+        <h1
+          ref={stepHeadingRef}
+          tabIndex={-1}
+          className="headline mt-1 text-[clamp(2rem,7vw,3.5rem)] uppercase focus:outline-none"
         >
-          Kartını gör →
-        </Link>
+          Wrapped’ın eklendi
+        </h1>
+        <p className="mt-2 text-sm text-ink/80">
+          Ekran görüntülerin silindi; yalnızca onayladığın özet veriler
+          kaydedildi. Kişisel kartın hazır.
+        </p>
       </div>
-    );
-  }
 
-  if (step === 4 && submitted) {
-    return (
-      <div className="space-y-6">
-        <div className="rounded-2xl border-2 border-ink bg-paper p-5 text-ink shadow-[4px_4px_0_#0b0b0b]">
-          <p className="text-xs font-bold uppercase tracking-wider text-blue">
-            Tamamlandı
-          </p>
-          <h1 className="headline mt-1 text-[clamp(2rem,7vw,3.5rem)] uppercase">
-            Wrapped’ın eklendi
-          </h1>
-          <p className="mt-2 text-sm text-ink/80">
-            Ekran görüntülerin silindi; yalnızca onayladığın özet veriler
-            kaydedildi. Kişisel kartın hazır.
-          </p>
-        </div>
-
-        <PersonalCardView
-          personal={submitted.personal}
-          campus={buildMinimalCampus(faculties)}
-          cardPath={submitted.cardPath}
-          showOpenCardPageLink
-        />
-      </div>
-    );
-  }
-
-  return (
+      <PersonalCardView
+        personal={submitted.personal}
+        campus={buildMinimalCampus(faculties)}
+        cardPath={submitted.cardPath}
+        showOpenCardPageLink
+      />
+    </div>
+  ) : (
     <div className="space-y-6">
       {ownCardPath && (
         <div
@@ -477,7 +494,7 @@ export function UploadFlow({
               <li
                 key={item.step}
                 aria-current={active ? "step" : undefined}
-                className={`flex items-center gap-2 rounded-xl border-2 border-ink px-3 py-2.5 text-xs font-bold transition-colors sm:text-sm ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-ink px-2 py-2 text-center text-[11px] font-bold leading-tight transition-colors sm:flex-row sm:justify-start sm:gap-2 sm:px-3 sm:py-2.5 sm:text-left sm:text-sm sm:leading-snug ${
                   active
                     ? "bg-lime text-ink shadow-[3px_3px_0_#0b0b0b]"
                     : done
@@ -486,6 +503,7 @@ export function UploadFlow({
                 }`}
               >
                 <span
+                  aria-hidden="true"
                   className={`grid size-6 shrink-0 place-items-center rounded-full border-2 text-xs tabular-nums ${
                     active
                       ? "border-ink bg-ink text-lime"
@@ -496,7 +514,9 @@ export function UploadFlow({
                 >
                   {done ? "✓" : item.step}
                 </span>
-                <span className="truncate">{item.label}</span>
+                <span data-testid="step-label" className="min-w-0 max-w-full">
+                  {item.label}
+                </span>
               </li>
             );
           })}
@@ -514,7 +534,11 @@ export function UploadFlow({
             <p className="text-xs font-bold uppercase tracking-wider text-blue">
               Adım 1 / 3
             </p>
-            <h1 className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase">
+            <h1
+              ref={stepHeadingRef}
+              tabIndex={-1}
+              className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
+            >
               Seni tanıyalım
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-ink/80">
@@ -623,7 +647,11 @@ export function UploadFlow({
             <p className="text-xs font-bold uppercase tracking-wider text-blue">
               Adım 2 / 3
             </p>
-            <h1 className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase">
+            <h1
+              ref={stepHeadingRef}
+              tabIndex={-1}
+              className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
+            >
               Ekran görüntüleri
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-ink/80">
@@ -846,7 +874,7 @@ export function UploadFlow({
             <button
               type="button"
               disabled={parsing}
-              onClick={() => setStep(1)}
+              onClick={() => goToStep(1)}
               className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50"
             >
               ← Geri
@@ -875,7 +903,11 @@ export function UploadFlow({
               <p className="text-xs font-bold uppercase tracking-wider text-blue">
                 Adım 3 / 3
               </p>
-              <h1 className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase">
+              <h1
+                ref={stepHeadingRef}
+                tabIndex={-1}
+                className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
+              >
                 Kontrol et
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-ink/80">
@@ -1336,7 +1368,7 @@ export function UploadFlow({
                     setSubmitError(null);
                     setParseToken("");
                     setParseTurnstileReset((k) => k + 1);
-                    setStep(2);
+                    goToStep(2);
                   }}
                   className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
                 >
@@ -1353,7 +1385,7 @@ export function UploadFlow({
               onClick={() => {
                 setParseToken("");
                 setParseTurnstileReset((k) => k + 1);
-                setStep(2);
+                goToStep(2);
               }}
               className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50"
             >
@@ -1370,5 +1402,14 @@ export function UploadFlow({
         </form>
       )}
     </div>
+  );
+
+  return (
+    <>
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {stepAnnouncement}
+      </p>
+      {body}
+    </>
   );
 }
