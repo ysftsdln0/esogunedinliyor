@@ -60,16 +60,22 @@ async function KvkkBody() {
             Seçtiğin fakülte (zorunlu) ve sınıf düzeyi (isteğe bağlı).
           </li>
           <li>
-            <strong className="font-semibold text-ink">Okunan müzik verisi:</strong>{" "}
-            Ekran görüntülerinden okunan ve onay ekranında düzenlediğin en çok
-            dinlenen 5 sanatçı, 5 şarkı, yıllık dinleme dakikası ve varsa en çok
-            dinlenen müzik türü.
+            <strong className="font-semibold text-ink">Onayladığın müzik verisi:</strong>{" "}
+            Kontrol ekranında onayladığın en çok dinlenen en fazla 5 sanatçı,
+            en fazla 5 şarkı (ad ve sanatçı), yıllık dinleme dakikası ve varsa
+            en çok dinlenen müzik türü.
           </li>
           <li>
-            <strong className="font-semibold text-ink">Görsel parmak izi:</strong>{" "}
-            Aynı ekran görüntüsünün tekrar yüklenmesini önlemek için görselden
-            üretilen 64 bit algısal özet (dHash). Bu özetten orijinal görsele
-            geri dönülemez.
+            <strong className="font-semibold text-ink">Giriş yöntemi:</strong>{" "}
+            Verinin ekran görüntüsünden tarayıcında okunarak mı yoksa tamamen
+            elle mi girildiği ve okunan alanlardan kaçını düzelttiğin (yalnızca
+            sayı olarak; neyi düzelttiğin kaydedilmez).
+          </li>
+          <li>
+            <strong className="font-semibold text-ink">İçerik parmak izi:</strong>{" "}
+            Aynı Wrapped içeriğinin tekrar gönderilmesini önlemek için sıralı
+            sanatçı ve şarkı adları ile dakikadan sunucu sırrıyla üretilen tek
+            yönlü özet (HMAC-SHA256). Bu özetten adlara geri dönülemez.
           </li>
           <li>
             <strong className="font-semibold text-ink">HMAC’lenmiş IP adresi:</strong>{" "}
@@ -86,13 +92,14 @@ async function KvkkBody() {
 
       <section className="rounded-2xl border-2 border-ink bg-lime/35 p-6">
         <h2 className="headline-wide text-lg uppercase text-ink">
-          3. Ekran Görüntüleri Saklanmaz
+          3. Ekran Görüntülerin Cihazından Çıkmaz
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-ink/90">
-          Yüklediğin ekran görüntüleri yalnızca sunucu belleğinde işlenir; EXIF
-          üstverileri temizlenir, algısal parmak izi çıkarılır ve okuma işlemi
-          biter bitmez bellekten silinir. Hiçbir ekran görüntüsü diske, nesne
-          deposuna veya veritabanına kaydedilmez.
+          Ekran görüntülerin cihazından çıkmaz; tarayıcında okunur ve sunucuya
+          gönderilmez. Sunucuya yalnızca formda onayladığın sanatçı/şarkı
+          adları, dakika, tür, fakülte ve sınıf gelir; bunlarla birlikte
+          yalnızca giriş yöntemi ve düzeltilen alan sayısı kaydedilir. İstersen
+          hiç görsel seçmeden tüm alanları elle de girebilirsin.
         </p>
       </section>
 
@@ -123,28 +130,28 @@ async function KvkkBody() {
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink/85">
           <li>
             <strong className="font-semibold text-ink">
-              Anthropic (Yurt dışı aktarım):
+              Ekran görüntüleri:
             </strong>{" "}
-            Ekran görüntülerindeki metin ve sayıların okunabilmesi için görseller
-            açık rızan doğrultusunda yurt dışında konumlanan yapay zekâ hizmetine
-            (Anthropic API) gönderilir. Görseller yalnızca okuma amacıyla iletilir
-            ve tarafımızca saklanmaz.
+            Hiçbir yere aktarılmaz. Okuma tarayıcında, sitenin kendi
+            sunucusundan yüklenen dosyalarla yapılır; görseller herhangi bir
+            yapay zekâ veya okuma hizmetine gönderilmez.
           </li>
           <li>
             <strong className="font-semibold text-ink">
-              Spotify katalog araması:
+              Spotify katalog araması (ABD):
             </strong>{" "}
-            Onayladığın sanatçı ve şarkı adları, yalnızca yazım birliği sağlamak
-            ve kapak görseli eşleştirmek için Spotify Web API katalog aramasında
-            kullanılır. Fakülte, sınıf, IP veya kullanıcıya özgü hiçbir bilgi
-            Spotify’a aktarılmaz.
+            Onayladığın sanatçı ve şarkı adları, kişiyle ilişkilendirilmeden
+            yalnızca yazım birliği sağlamak ve kapak görseli bulmak için Spotify
+            Web API’de aranır. Fakülte, sınıf, dakika, IP veya kullanıcıya özgü
+            hiçbir bilgi Spotify’a aktarılmaz. Kapak görselleri tarayıcına
+            doğrudan Spotify’ın görsel sunucularından yüklenir.
           </li>
           <li>
             <strong className="font-semibold text-ink">
-              Cloudflare Turnstile:
+              Cloudflare Turnstile (ABD):
             </strong>{" "}
-            Otomatik bot isteklerini engellemek için doğrulama aşamasında
-            kullanılır.
+            Otomatik bot isteklerini engellemek için gönderim adımında
+            kullanılır; doğrulama kutusu tarayıcına Cloudflare’den yüklenir.
           </li>
         </ul>
       </section>
@@ -156,12 +163,7 @@ async function KvkkBody() {
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink/85">
           <li>
             <strong className="font-semibold text-ink">Ekran görüntüleri:</strong>{" "}
-            Saklanmaz; okuma tamamlandığında anında bellekten silinir.
-          </li>
-          <li>
-            <strong className="font-semibold text-ink">Okuma taslakları:</strong>{" "}
-            30 dakika sonra geçersiz olur. Süresi dolan taslaklar saatlik
-            temizlikte silinir.
+            Sunucuya hiç gelmediği için tarafımızca saklanmaz; cihazında kalır.
           </li>
           <li>
             <strong className="font-semibold text-ink">
@@ -172,12 +174,12 @@ async function KvkkBody() {
           </li>
           <li>
             <strong className="font-semibold text-ink">
-              Onaylanan gönderimler ve görsel parmak izleri:
+              Onaylanan gönderimler ve içerik parmak izleri:
             </strong>{" "}
-            Kişisel kart verileri, bağlantı özeti ve görsel parmak izleri
-            oluşturulduklarından 365 gün sonra saatlik temizlikte silinir.
-            Bir gönderim silindiğinde ona bağlı parmak izleri de silinir.
-            Kampüs istatistikleri kalan gönderimlerden yeniden hesaplanır.
+            Kişisel kart verileri, giriş yöntemi, bağlantı özeti ve içerik
+            parmak izi gönderimle birlikte tutulur ve oluşturulduktan 365 gün
+            sonra saatlik temizlikte silinir. Kampüs istatistikleri kalan
+            gönderimlerden yeniden hesaplanır.
           </li>
           <li>
             <strong className="font-semibold text-ink">İşlem kayıtları:</strong>{" "}
@@ -300,8 +302,8 @@ export default function KvkkPage() {
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-ink/80">
           {SITE.name} {SITE.year} gönüllü bir öğrenci projesidir. Hangi verilerin
-          hangi amaçla işlendiğini ve ekran görüntülerinin neden saklanmadığını
-          aşağıda açıkça bulabilirsin.
+          hangi amaçla işlendiğini ve ekran görüntülerinin neden cihazından
+          çıkmadığını aşağıda açıkça bulabilirsin.
         </p>
 
         <div className="mt-10">

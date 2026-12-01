@@ -9,7 +9,7 @@ import { guardedRead } from "@/server/safe-read";
 
 export const metadata: Metadata = {
   title: "Wrapped’ını Yükle",
-  description: `${SITE.name} ${SITE.year} için Spotify Wrapped ekran görüntülerini yükle, kişisel kartını hemen al.`,
+  description: `${SITE.name} ${SITE.year} için Spotify Wrapped bilgilerini ekle, kişisel kartını hemen al. Ekran görüntülerin cihazından çıkmaz.`,
 };
 
 async function UploadContent() {
@@ -59,8 +59,8 @@ async function UploadContent() {
           Yükleme henüz açılmadı
         </h1>
         <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink/80">
-          Spotify Wrapped haftasında yükleme açıldığında ekran görüntülerini
-          buradan paylaşabileceksin.
+          Spotify Wrapped haftasında yükleme açıldığında Wrapped bilgilerini
+          buradan ekleyebileceksin.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link

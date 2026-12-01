@@ -14,8 +14,7 @@ export default function CardNotFound() {
       </h1>
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink/80">
         Bağlantı eksik kopyalanmış olabilir veya bu anahtara ait bir gönderim
-        yok. Henüz katılmadıysan Wrapped ekran görüntülerini hemen
-        yükleyebilirsin.
+        yok. Henüz katılmadıysan Wrapped’ını hemen ekleyebilirsin.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Link

@@ -85,8 +85,12 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     ).toBeVisible();
     await expect(page.getByText("ESOGÜ Müzik Kulübü").first()).toBeVisible();
     await expect(page.getByText("kvkk@example.com").first()).toBeVisible();
-    await expect(page.getByText(/Anthropic/)).toBeVisible();
+    await expect(page.getByText(/Anthropic/)).toHaveCount(0);
+    await expect(
+      page.getByText(/Ekran görüntülerin cihazından çıkmaz; tarayıcında okunur ve sunucuya\s+gönderilmez\./),
+    ).toBeVisible();
     await expect(page.getByText(/Spotify katalog araması/)).toBeVisible();
+    await expect(page.getByText(/Okuma taslakları|algısal/)).toHaveCount(0);
     await expect(page.getByText(/KVKK Madde 11/)).toBeVisible();
   });
 
