@@ -139,18 +139,33 @@ async function readGenres(db: ReadDb, now: Date): Promise<GenreShare[]> {
     group.spellings.set(name, (group.spellings.get(name) ?? 0) + participants);
   }
 
-  return Array.from(groups.values())
-    .map(({ participants, spellings }) => {
-      let bestName = "";
-      let bestCount = -1;
-      for (const [spelling, countForSpelling] of spellings) {
-        if (countForSpelling > bestCount || (countForSpelling === bestCount && spelling < bestName)) {
-          bestName = spelling;
-          bestCount = countForSpelling;
-        }
+  const published: { name: string; participants: number }[] = [];
+  const otherName = "Diğer";
+  const otherKey = genreCanonicalKey(otherName);
+  let otherParticipants = 0;
+  for (const [key, { participants, spellings }] of groups) {
+    if (key === otherKey || !meetsGroupThreshold(participants)) {
+      otherParticipants += participants;
+      continue;
+    }
+
+    let bestName = "";
+    let bestCount = -1;
+    for (const [spelling, countForSpelling] of spellings) {
+      if (countForSpelling > bestCount || (countForSpelling === bestCount && spelling < bestName)) {
+        bestName = spelling;
+        bestCount = countForSpelling;
       }
-      return { name: bestName, share: participants / total };
-    })
+    }
+    published.push({ name: bestName, participants });
+  }
+
+  if (meetsGroupThreshold(otherParticipants)) {
+    published.push({ name: otherName, participants: otherParticipants });
+  }
+  const publishedTotal = published.reduce((sum, row) => sum + row.participants, 0);
+  return published
+    .map(({ name, participants }) => ({ name, share: participants / publishedTotal }))
     .sort((a, b) => b.share - a.share || a.name.localeCompare(b.name, "tr"));
 }
 
@@ -193,6 +208,7 @@ export async function computeCampusStats(db: Db, now: Date): Promise<CampusStats
       ),
       genres: genreShares,
       faculties: facultyStats,
+      // Niş köşe, katılımcı bilgisi paylaşmadan 1–2 dinleyicili sanatçıları gösteren istisnadır.
       nicheArtists: selectNicheArtists(artistRows, String(SITE.year)),
     };
   }, snapshot);

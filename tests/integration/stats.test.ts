@@ -196,12 +196,28 @@ describe("populated campus", () => {
       // türkçe rap: 4 + 2 = 6 ("Türkçe Rap" = 4 wins)
       expect((await computeCampusStats(db, reveal)).genres).toEqual([
         { name: "pop", share: 44 / 69 },
+        { name: "Diğer", share: 15 / 69 },
         { name: "İndie", share: 10 / 69 },
-        { name: "Rock", share: 9 / 69 },
-        { name: "Türkçe Rap", share: 6 / 69 },
       ]);
     } finally {
       await db.delete(submissions).where(inArray(submissions.id, inserted.map(({ id }) => id)));
+    }
+  });
+
+  it("drops a combined group under 10 and divides by the published total", async () => {
+    const [extra] = await db.insert(submissions).values({
+      ...submission(190, "fen"), minutes: 1000, topGenre: "Pop",
+    }).returning({ id: submissions.id });
+    try {
+      // 30 genre submissions, 21 Pop and 9 Rock.
+      expect((await computeCampusStats(db, reveal)).genres).toEqual([{ name: "Pop", share: 1 }]);
+      await db.update(submissions).set({ topGenre: "DİĞER" }).where(eq(submissions.id, extra.id));
+      expect((await computeCampusStats(db, reveal)).genres).toEqual([
+        { name: "Pop", share: 20 / 30 },
+        { name: "Diğer", share: 10 / 30 },
+      ]);
+    } finally {
+      await db.delete(submissions).where(eq(submissions.id, extra.id));
     }
   });
 
