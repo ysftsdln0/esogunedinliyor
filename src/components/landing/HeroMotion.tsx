@@ -13,10 +13,11 @@ import { formatNumber, formatYears } from "@/lib/format";
 type HeroStageProps = {
   demoBadge: ReactNode;
   coverWall: ReactNode;
+  uploadCta: ReactNode;
 };
 
 /** Açılış animasyonu ve hareketli kenar grafikleriyle ana sayfa hero sahnesi (JS beklemeden ilk boyamada görünür). */
-export function HeroStage({ demoBadge, coverWall }: HeroStageProps) {
+export function HeroStage({ demoBadge, coverWall, uploadCta }: HeroStageProps) {
   return (
     <section className="relative isolate flex min-h-dvh flex-col justify-between gap-8 overflow-hidden bg-lime px-6 py-6 sm:px-10 sm:py-8">
       {/* Kenarlardaki canlı Spotify Wrapped hareketli grafikler */}
@@ -172,16 +173,7 @@ export function HeroStage({ demoBadge, coverWall }: HeroStageProps) {
               </svg>
             </a>
 
-            <span
-              aria-disabled="true"
-              className="inline-flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink/30 bg-paper/55 px-4 text-sm font-medium text-ink/80 backdrop-blur-[2px]"
-            >
-              <span
-                aria-hidden="true"
-                className="size-2 animate-pulse rounded-full bg-orange"
-              />
-              Yükleme yakında açılıyor
-            </span>
+            {uploadCta}
           </div>
         </div>
 

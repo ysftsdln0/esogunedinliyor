@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
 import { Countdown } from "@/components/landing/Countdown";
@@ -13,6 +14,7 @@ import { Sparkle, Starburst } from "@/components/story/StoryDecor";
 import { REVEAL_AT, SITE } from "@/config/site";
 import { minutesToYears } from "@/lib/format";
 import { getCampusStats } from "@/lib/stats";
+import { getOwnCardPath, getUploadStatus } from "@/server/card";
 
 const revealLabel = new Intl.DateTimeFormat("tr-TR", {
   day: "numeric",
@@ -38,6 +40,81 @@ async function HeroDemoBadge() {
 async function HeroCoverWall() {
   const stats = await getCampusStats();
   return <CoverWall artists={stats.topArtists} />;
+}
+
+async function HeroUploadCta() {
+  const [status, cardPath] = await Promise.all([
+    getUploadStatus(),
+    getOwnCardPath(),
+  ]);
+
+  if (cardPath) {
+    return (
+      <Link
+        href={cardPath}
+        className="group inline-flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink bg-paper px-5 text-base font-semibold text-ink shadow-[4px_4px_0_#0b0b0b] transition-[transform,box-shadow] duration-150 ease-out hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:translate-y-px"
+      >
+        Kartını gör
+        <svg
+          viewBox="0 0 16 16"
+          className="size-4 transition-transform duration-150 group-hover:translate-x-1"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 8h10M9 4l4 4-4 4" />
+        </svg>
+      </Link>
+    );
+  }
+
+  if (status.open) {
+    return (
+      <Link
+        href="/yukle"
+        className="group inline-flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink bg-paper px-5 text-base font-semibold text-ink shadow-[4px_4px_0_#0b0b0b] transition-[transform,box-shadow] duration-150 ease-out hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:translate-y-px"
+      >
+        Wrapped’ını yükle
+        <svg
+          viewBox="0 0 16 16"
+          className="size-4 transition-transform duration-150 group-hover:translate-x-1"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 8h10M9 4l4 4-4 4" />
+        </svg>
+      </Link>
+    );
+  }
+
+  return (
+    <span
+      aria-disabled="true"
+      className="inline-flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink/30 bg-paper/55 px-4 text-sm font-medium text-ink/80 backdrop-blur-[2px]"
+    >
+      <span
+        aria-hidden="true"
+        className="size-2 animate-pulse rounded-full bg-orange"
+      />
+      Yükleme yakında açılıyor
+    </span>
+  );
+}
+
+function UploadCtaFallback() {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex h-13 w-44 rounded-xl border-2 border-ink/20 bg-paper/40"
+    />
+  );
 }
 
 async function Participation() {
@@ -76,6 +153,11 @@ export default function Home() {
             <HeroCoverWall />
           </Suspense>
         }
+        uploadCta={
+          <Suspense fallback={<UploadCtaFallback />}>
+            <HeroUploadCta />
+          </Suspense>
+        }
       />
 
       <StoryPhonePreview />
@@ -111,7 +193,12 @@ export default function Home() {
           <span className="headline-wide text-lime">{SITE.handle}</span> ·
           ESOGÜ öğrencileri için gönüllü bir proje
         </span>
-        <span>{SITE.disclaimer}</span>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link href="/kvkk" className="underline underline-offset-4 hover:text-paper">
+            KVKK
+          </Link>
+          <span>{SITE.disclaimer}</span>
+        </div>
       </footer>
     </main>
   );
