@@ -1,0 +1,1 @@
+CREATE INDEX "drafts_expires_at_idx" ON "drafts" USING btree ("expires_at");

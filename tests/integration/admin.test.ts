@@ -5,7 +5,7 @@ import { getDashboard } from "../../src/server/admin";
 import { attemptLogin, verifySessionValue } from "../../src/server/admin-auth";
 import { ADMIN_COOKIE } from "../../src/server/cookies";
 import { hashPassword } from "../../src/server/password";
-import { events, submissions } from "../../src/server/schema";
+import { drafts, events, submissions } from "../../src/server/schema";
 import { submitWrappedCore, parseScreenshotsCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import {
@@ -219,6 +219,15 @@ describe("getDashboard", () => {
     expect(dashboard.recent).toHaveLength(13);
     expect(dashboard.recent[0]).toMatchObject({ minutes: 10_000, flagged: true, facultyShortName: "Tıp", topArtist: "Tarkan", classYear: "1" });
     expect(JSON.stringify(dashboard)).not.toMatch(/198\.51\.100/);
+  });
+
+  it("deletes expired drafts when the panel reads its data", async () => {
+    await parseScreenshotsCore(uploadContext(db), { images: await screenshots(951), turnstileToken: "ok" });
+    expect(await db.select().from(drafts)).toHaveLength(1);
+    await getDashboard(db, BASE_NOW);
+    expect(await db.select().from(drafts)).toHaveLength(1);
+    await getDashboard(db, new Date(BASE_NOW.getTime() + 31 * 60_000));
+    expect(await db.select().from(drafts)).toHaveLength(0);
   });
 
   it("handles an empty database", async () => {

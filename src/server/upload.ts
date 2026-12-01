@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   CLASS_YEARS, DRAFT_TTL_MINUTES, EXPECTED_WRAPPED_YEAR, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES,
@@ -12,6 +12,7 @@ import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { getKvkkController } from "./config";
 import { hmac, randomToken, safeEqual, sha256 } from "./crypto";
 import type { Db } from "./db";
+import { deleteExpiredDrafts } from "./drafts";
 import { recordEvent } from "./events";
 import { logError } from "./log";
 import { findDuplicateIndexes, normalizeImages, readUploads } from "./images";
@@ -97,6 +98,7 @@ export async function parseScreenshotsCore(
   input: ParseInput,
 ): Promise<ParseResult> {
   const { db, now } = context;
+  await deleteExpiredDrafts(db, now);
   if (!getKvkkController()) return actionError("upload_closed");
 
   const turnstile = await context.turnstile.verify(input.turnstileToken);
@@ -146,7 +148,6 @@ export async function parseScreenshotsCore(
   const [draft] = await db.insert(drafts)
     .values({ payload: toJson(parsed), hashes: accepted.map(({ hash }) => hash), expiresAt })
     .returning({ id: drafts.id });
-  await db.delete(drafts).where(lt(drafts.expiresAt, now));
   await pruneRateLimits(db, now);
   await recordEvent(db, "parse_ok", { images: accepted.length, confidence: parsed.confidence }, now);
 
@@ -232,6 +233,7 @@ export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null }
 export async function submitWrappedCore(context: SubmitContext, rawInput: unknown): Promise<SubmitOutcome> {
   const { db, now } = context;
   const fail = (result: SubmitResult): SubmitOutcome => ({ result, issuedToken: null });
+  await deleteExpiredDrafts(db, now);
   if (!getKvkkController()) return fail(actionError("upload_closed"));
 
   if (context.existingCardToken && await findSubmissionIdByToken(db, context.existingCardToken)) {

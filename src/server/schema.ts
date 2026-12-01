@@ -91,7 +91,9 @@ export const drafts = pgTable("drafts", {
   payload: jsonb("payload").$type<JsonValue>().notNull(),
   hashes: bigint("hashes", { mode: "bigint" }).array().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-});
+}, (table) => [
+  index("drafts_expires_at_idx").on(table.expiresAt),
+]);
 
 export const rateLimits = pgTable("rate_limits", {
   key: text("key").notNull(),

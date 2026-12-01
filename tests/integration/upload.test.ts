@@ -235,15 +235,37 @@ describe("refusals", () => {
 
   it("expires drafts after 30 minutes and rejects forged draft tokens", async () => {
     const parsed = await parseOk([431]);
-    const late = new Date(BASE_NOW.getTime() + 30 * 60_000 + 1);
-    expect((await submitWrappedCore(submitContext(db, { now: late }), submitInput(parsed.draftToken))).result)
-      .toMatchObject({ ok: false, error: { code: "draft_expired" } });
-
     const [id] = parsed.draftToken.split(".");
     const forged = `${id}.${Buffer.alloc(32).toString("base64url")}`;
     expect((await submitWrappedCore(submitContext(db), submitInput(forged))).result)
       .toMatchObject({ ok: false, error: { code: "draft_expired" } });
-    expect((await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken))).result.ok).toBe(true);
+    expect(await db.select().from(drafts)).toHaveLength(1);
+
+    const late = new Date(BASE_NOW.getTime() + 30 * 60_000 + 1);
+    expect((await submitWrappedCore(submitContext(db, { now: late }), submitInput(parsed.draftToken))).result)
+      .toMatchObject({ ok: false, error: { code: "draft_expired" } });
+    expect(await db.select().from(drafts)).toHaveLength(0);
+
+    const valid = await parseOk([432]);
+    expect((await submitWrappedCore(submitContext(db), submitInput(valid.draftToken))).result.ok).toBe(true);
+  });
+
+  it("deletes expired drafts at the start of a later parse, even a failed one", async () => {
+    await parseOk([435]);
+    const fresh = new Date(BASE_NOW.getTime() + 20 * 60_000);
+    await parseOk([436], { now: fresh });
+    expect(await db.select().from(drafts)).toHaveLength(2);
+
+    const late = new Date(BASE_NOW.getTime() + 31 * 60_000);
+    const failed = await parseScreenshotsCore(uploadContext(db, { now: late }), { images: [], turnstileToken: "ok" });
+    expect(failed).toMatchObject({ ok: false, error: { code: "no_images" } });
+    const remaining = await db.select({ expiresAt: drafts.expiresAt }).from(drafts);
+    expect(remaining.map(({ expiresAt }) => expiresAt.getTime())).toEqual([fresh.getTime() + 30 * 60_000]);
+
+    const muchLater = new Date(BASE_NOW.getTime() + 2 * 3_600_000);
+    const rejected = await submitWrappedCore(submitContext(db, { now: muchLater }), { draftToken: "x" });
+    expect(rejected.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(await db.select().from(drafts)).toHaveLength(0);
   });
 
   it("returns the existing card when this device already submitted", async () => {
