@@ -92,7 +92,7 @@ describe("stats source selection", () => {
     expect(mockComputePersonalStats).not.toHaveBeenCalled();
 
     expect(await getPersonalStats("sub-1")).toBe(livePersonal);
-    expect(mockComputePersonalStats).toHaveBeenCalledWith(mockDb, "sub-1");
+    expect(mockComputePersonalStats).toHaveBeenCalledWith(mockDb, "sub-1", expect.any(Date));
   });
 
   it("uses cached live campus stats after reveal when DATABASE_URL is configured", async () => {
