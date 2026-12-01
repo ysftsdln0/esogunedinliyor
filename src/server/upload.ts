@@ -16,7 +16,7 @@ import type { Db } from "./db";
 import { recordEvent } from "./events";
 import { logError } from "./log";
 import { normalizeGenre, normalizeName } from "./normalize";
-import { consumeRateLimit } from "./rate-limit";
+import { consumeRateLimit, peekRateLimit, type RateLimitBucket, type RateLimitCaps } from "./rate-limit";
 import { faculties, submissionArtists, submissionTracks, submissions } from "./schema";
 import type { MusicCatalog } from "./spotify";
 import { computePersonalStats } from "./stats";
@@ -167,18 +167,38 @@ export interface SubmitContext {
   existingCardToken: string | null;
   /** Kişisel kart hesabı; testlerde hata enjekte etmek için değiştirilebilir. */
   personalStats?: typeof computePersonalStats;
+  /** Hız sınırı üst sınırları; testlerde küçük sınır vermek için. Varsayılan `RATE_LIMITS`. */
+  rateLimitCaps?: RateLimitCaps;
+}
+
+/** Başarı kotası kayıt transaction'ında dolduysa fırlatılır; transaction geri alınır. */
+class SubmitCapReached extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super("submit_cap_reached");
+  }
 }
 
 export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null };
 
 /**
- * Sıra: yükleme açık mı → KVKK onayı → Turnstile (`submit`) → hız sınırı →
- * zod + fakülte → çerezdeki kart (`already_submitted`) → içerik parmak izi →
- * tek transaction'da kayıt + kanonikleştirme → aykırı işaretleme → kart tokenı.
+ * Sıra: yükleme açık mı → KVKK onayı → Turnstile (`submit`) → hız sınırı
+ * kontrolü (hak tüketmeden) → zod + fakülte → çerezdeki kart
+ * (`already_submitted`) → içerik parmak izi → tek transaction'da kayıt +
+ * kanonikleştirme + başarı kotası → aykırı işaretleme → kart tokenı.
  * Origin/IP kontrolü action katmanında (`guardRequest`) bundan önce yapılır.
+ *
+ * Hız sınırı (bkz. `RATE_LIMITS`): kampüs Wi-Fi'ı ve CGNAT'ta çok öğrenci aynı
+ * IP'yi paylaştığı için yalnızca başarılı kayıtlar `submit` kotasından düşer.
+ * Kota kayıt transaction'ında, gönderim satırıyla birlikte ve
+ * `pg_advisory_xact_lock` altında artar; dolarsa transaction geri alınır, yani
+ * sınır aşılmaz. Baştaki kontrol yalnızca dolu kotada Spotify aramasını önler.
+ * `invalid_input`, `already_submitted` ve `duplicate_submission` yalnızca
+ * `rejected` kovasından düşer. O kovanın ön kontrolü ile artışı atomik değildir;
+ * eşzamanlı denemeler sınırı birkaç istek aşabilir, bu kabul edilir.
  */
 export async function submitWrappedCore(context: SubmitContext, rawInput: unknown): Promise<SubmitOutcome> {
   const { db, now } = context;
+  const caps = context.rateLimitCaps ?? {};
   const fail = (result: SubmitResult): SubmitOutcome => ({ result, issuedToken: null });
   if (!getKvkkController()) return fail(actionError("upload_closed"));
   if (!consentGate.safeParse(rawInput).success) return fail(actionError("consent_required"));
@@ -188,7 +208,7 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   if (!turnstile.ok) {
     await recordEvent(db, "turnstile_fail", { stage: "submit", reason: turnstile.reason }, now);
     // Başarısız doğrulamalar ayrı kovadan düşer; bot denemeleri sınırsız kalmaz.
-    const failures = await consumeRateLimit(db, "turnstile", context.ip, now);
+    const failures = await consumeRateLimit(db, "turnstile", context.ip, now, caps);
     if (!failures.allowed) {
       await recordEvent(db, "rate_limited", { bucket: "turnstile" }, now);
       return fail(actionError("rate_limited", { retryAfterSeconds: failures.retryAfterSeconds }));
@@ -196,26 +216,34 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
     return fail(actionError("turnstile_failed"));
   }
 
-  const limit = await consumeRateLimit(db, "submit", context.ip, now);
-  if (!limit.allowed) {
-    await recordEvent(db, "rate_limited", { bucket: "submit" }, now);
-    return fail(actionError("rate_limited", { retryAfterSeconds: limit.retryAfterSeconds }));
+  const rateLimited = async (bucket: RateLimitBucket, retryAfterSeconds: number) => {
+    await recordEvent(db, "rate_limited", { bucket }, now);
+    return fail(actionError("rate_limited", { retryAfterSeconds }));
+  };
+  for (const bucket of ["submit", "rejected"] as const) {
+    const limit = await peekRateLimit(db, bucket, context.ip, now, caps);
+    if (!limit.allowed) return rateLimited(bucket, limit.retryAfterSeconds);
   }
+  // Reddedilen denemeler başarı kotasına değil `rejected` kovasına yazılır.
+  const reject = async (result: SubmitResult) => {
+    await consumeRateLimit(db, "rejected", context.ip, now, caps);
+    return fail(result);
+  };
 
   const parsed = submitSchema.safeParse(rawInput);
-  if (!parsed.success) return fail(actionError("invalid_input", { fieldErrors: fieldErrors(parsed.error) }));
+  if (!parsed.success) return reject(actionError("invalid_input", { fieldErrors: fieldErrors(parsed.error) }));
   const input = parsed.data;
   const [faculty] = await db.select({ id: faculties.id }).from(faculties).where(eq(faculties.id, input.facultyId));
-  if (!faculty) return fail(actionError("invalid_input", { fieldErrors: { facultyId: "Geçerli bir fakülte seç." } }));
+  if (!faculty) return reject(actionError("invalid_input", { fieldErrors: { facultyId: "Geçerli bir fakülte seç." } }));
 
   if (context.existingCardToken && await findSubmissionIdByToken(db, context.existingCardToken)) {
-    return fail(actionError("already_submitted", { cardPath: cardPathFor(context.existingCardToken) }));
+    return reject(actionError("already_submitted", { cardPath: cardPathFor(context.existingCardToken) }));
   }
 
   const contentHash = contentFingerprint(input);
   const rejectDuplicate = async (stage: "check" | "insert") => {
     await recordEvent(db, "duplicate_rejected", { stage }, now);
-    return fail(actionError("duplicate_submission"));
+    return reject(actionError("duplicate_submission"));
   };
   const [existing] = await db.select({ id: submissions.id }).from(submissions)
     .where(eq(submissions.contentHash, contentHash)).limit(1);
@@ -260,10 +288,15 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
           trackIds.map((trackId, index) => ({ submissionId: submission.id, rank: index + 1, trackId })),
         );
       }
+
+      // Kilit altında sayılır; kota dolduysa gönderim ve sayaç artışı birlikte geri alınır.
+      const quota = await consumeRateLimit(tx, "submit", context.ip, now, caps);
+      if (!quota.allowed) throw new SubmitCapReached(quota.retryAfterSeconds);
       return { submissionId: submission.id, flaggedReasons };
     });
   } catch (error) {
     if (isContentHashConflict(error)) return rejectDuplicate("insert");
+    if (error instanceof SubmitCapReached) return rateLimited("submit", error.retryAfterSeconds);
     throw error;
   }
 

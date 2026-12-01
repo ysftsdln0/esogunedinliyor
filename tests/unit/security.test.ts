@@ -86,6 +86,7 @@ describe("client IP", () => {
     expect(rateLimitKey("submit", "203.0.113.9")).toBe(key);
     expect(rateLimitKey("turnstile", "203.0.113.9")).not.toBe(key);
     expect(rateLimitKey("login", "203.0.113.9")).not.toBe(key);
+    expect(rateLimitKey("rejected", "203.0.113.9")).not.toBe(key);
   });
 });
 

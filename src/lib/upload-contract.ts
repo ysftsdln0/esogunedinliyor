@@ -52,7 +52,8 @@ export type EntryMethod = (typeof ENTRY_METHODS)[number];
  * gönderim widget'ı `submit` kullanmalıdır. Üretimde yanıttaki `hostname` de
  * `APP_ORIGIN` hostu ile eşleşmelidir.
  *
- * Başarısız doğrulamalar ayrı bir kovadan düşer (`rate_limited`, 10/saat/IP).
+ * Başarısız doğrulamalar ayrı bir kovadan düşer (`rate_limited`, 10/saat/IP);
+ * başarılı gönderim kotasına (1000/gün/IP) dokunmaz.
  */
 export const TURNSTILE_ACTIONS = { submit: "submit" } as const;
 export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[keyof typeof TURNSTILE_ACTIONS];

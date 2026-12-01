@@ -256,23 +256,120 @@ describe("duplicate content", () => {
 });
 
 describe("rate limits", () => {
-  it("allows 3 submissions per IP per day, counting attempts before validation", async () => {
-    await submitOk({}, 1);
-    await submitOk({}, 2);
-    const invalid = await submitWrappedCore(submitContext(db), submitInput({ topArtists: [] }, 3));
-    expect(invalid.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  async function bucketCounts() {
+    const rows = await db.select({ key: rateLimits.key, count: rateLimits.count }).from(rateLimits);
+    const counts: Record<string, number> = {};
+    for (const { key, count } of rows) {
+      const bucket = key.slice(0, key.indexOf(":"));
+      counts[bucket] = (counts[bucket] ?? 0) + count;
+    }
+    return counts;
+  }
 
-    const blocked = await submitWrappedCore(submitContext(db), submitInput({}, 4));
-    expect(blocked.result).toMatchObject({ ok: false, error: { code: "rate_limited", retryAfterSeconds: 43_200 } });
-    expect(blocked.issuedToken).toBeNull();
-    expect(await eventCounts()).toMatchObject({ rate_limited: 1, submit_ok: 2 });
+  async function rateLimitedBuckets() {
+    const rows = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "rate_limited"));
+    return rows.map(({ meta }) => meta.bucket);
+  }
 
-    expect((await submitWrappedCore(submitContext(db, { ip: "198.51.100.99" }), submitInput({}, 5))).result.ok).toBe(true);
-    const nextDay = new Date(BASE_NOW.getTime() + 24 * 3_600_000);
-    expect((await submitWrappedCore(submitContext(db, { now: nextDay }), submitInput({}, 6))).result.ok).toBe(true);
+  it("lets 20 students behind one campus IP all submit", async () => {
+    for (let student = 1; student <= 20; student += 1) await submitOk({}, student);
+    expect(await db.select().from(submissions)).toHaveLength(20);
+    expect(await bucketCounts()).toEqual({ submit: 20 });
+    expect(await eventCounts()).toEqual({ submit_ok: 20 });
 
     const keys = await db.select({ key: rateLimits.key }).from(rateLimits);
     expect(keys.every(({ key }) => !key.includes("198.51.100"))).toBe(true);
+  });
+
+  it("does not spend the success quota on invalid, already-submitted or duplicate attempts", async () => {
+    const rateLimitCaps = { submit: 2 };
+    const { token } = await submitOk({}, 1, { rateLimitCaps });
+
+    const invalid = await submitWrappedCore(submitContext(db, { rateLimitCaps }), submitInput({ topArtists: [] }, 2));
+    expect(invalid.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    const badFaculty = await submitWrappedCore(submitContext(db, { rateLimitCaps }), submitInput({ facultyId: "yok" }, 2));
+    expect(badFaculty.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    const duplicate = await submitWrappedCore(submitContext(db, { rateLimitCaps }), submitInput({}, 1));
+    expect(duplicate.result).toMatchObject({ ok: false, error: { code: "duplicate_submission" } });
+    const already = await submitWrappedCore(
+      submitContext(db, { rateLimitCaps, existingCardToken: token }),
+      submitInput({}, 2),
+    );
+    expect(already.result).toMatchObject({ ok: false, error: { code: "already_submitted" } });
+    expect(await bucketCounts()).toEqual({ submit: 1, rejected: 4 });
+
+    await submitOk({}, 2, { rateLimitCaps });
+    expect(await bucketCounts()).toEqual({ submit: 2, rejected: 4 });
+
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const capped = await submitWrappedCore(submitContext(db, { rateLimitCaps, catalog }), submitInput({}, 3));
+    expect(capped).toEqual({
+      result: {
+        ok: false,
+        error: { code: "rate_limited", message: "Çok fazla deneme yapıldı. Biraz sonra tekrar dene.", retryAfterSeconds: 43_200 },
+      },
+      issuedToken: null,
+    });
+    expect(catalog.searchArtist).not.toHaveBeenCalled();
+    expect(await rateLimitedBuckets()).toEqual(["submit"]);
+    expect(await db.select().from(submissions)).toHaveLength(2);
+
+    expect((await submitWrappedCore(submitContext(db, { rateLimitCaps, ip: "198.51.100.99" }), submitInput({}, 4))).result.ok).toBe(true);
+    const nextDay = new Date(BASE_NOW.getTime() + 24 * 3_600_000);
+    expect((await submitWrappedCore(submitContext(db, { rateLimitCaps, now: nextDay }), submitInput({}, 5))).result.ok).toBe(true);
+  });
+
+  it("enforces the success cap inside the write transaction when submissions race", async () => {
+    // İki gönderim de baştaki kontrolü boş kotayla geçer; kayıt sırasında yalnızca biri sığar.
+    let arrived = 0;
+    let release: () => void = () => {};
+    const bothChecked = new Promise<void>((resolve) => { release = resolve; });
+    const catalog: MusicCatalog = {
+      async searchArtist(name) {
+        arrived += 1;
+        if (arrived === 2) release();
+        await bothChecked;
+        return mockCatalog.searchArtist(name);
+      },
+      searchTrack: mockCatalog.searchTrack,
+    };
+    const rateLimitCaps = { submit: 1 };
+    const outcomes = await Promise.all([
+      submitWrappedCore(submitContext(db, { catalog, rateLimitCaps }), submitInput({ topArtists: ["Yarış Bir"], topTracks: [] })),
+      submitWrappedCore(submitContext(db, { catalog, rateLimitCaps }), submitInput({ topArtists: ["Yarış İki"], topTracks: [] })),
+    ]);
+
+    expect(arrived).toBe(2);
+    expect(outcomes.filter(({ result }) => result.ok)).toHaveLength(1);
+    expect(outcomes.filter(({ result }) => !result.ok)).toEqual([{
+      result: {
+        ok: false,
+        error: { code: "rate_limited", message: "Çok fazla deneme yapıldı. Biraz sonra tekrar dene.", retryAfterSeconds: 43_200 },
+      },
+      issuedToken: null,
+    }]);
+    expect(await db.select().from(submissions)).toHaveLength(1);
+    expect(await db.select().from(submissionArtists)).toHaveLength(1);
+    expect(await bucketCounts()).toEqual({ submit: 1 });
+    expect(await rateLimitedBuckets()).toEqual(["submit"]);
+    expect(await eventCounts()).toEqual({ submit_ok: 1, rate_limited: 1 });
+  });
+
+  it("stops bursts of rejected attempts at 60 per hour per IP", async () => {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const invalid = await submitWrappedCore(submitContext(db), submitInput({ topArtists: [] }));
+      expect(invalid.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    }
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const blocked = await submitWrappedCore(submitContext(db, { catalog }), submitInput());
+    expect(blocked.result).toMatchObject({ ok: false, error: { code: "rate_limited", retryAfterSeconds: 3600 } });
+    expect(catalog.searchArtist).not.toHaveBeenCalled();
+    expect(await rateLimitedBuckets()).toEqual(["rejected"]);
+    expect(await bucketCounts()).toEqual({ rejected: 60 });
+
+    expect((await submitWrappedCore(submitContext(db, { ip: "198.51.100.99" }), submitInput({}, 1))).result.ok).toBe(true);
+    const nextHour = new Date(BASE_NOW.getTime() + 3_600_000);
+    expect((await submitWrappedCore(submitContext(db, { now: nextHour }), submitInput({}, 2))).result.ok).toBe(true);
   });
 
   it("limits failed Turnstile checks to 10 per hour without spending the submit quota", async () => {

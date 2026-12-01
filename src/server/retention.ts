@@ -8,8 +8,9 @@ import { events, submissions } from "./schema";
 const DAY_MS = 86_400_000;
 
 /**
- * Saatlik saklama işi (`npm run cleanup`): süresi dolan hız sınırı sayaçları,
- * 30 günü dolan olaylar ve 365 günü dolan gönderimler (ilişki satırları ve
+ * Saatlik saklama işi (`npm run cleanup`): penceresi dolan hız sınırı sayaçları
+ * (`RATE_LIMITS`: `submit` 24 saat, `rejected` ve `turnstile` 1 saat, `login`
+ * 15 dakika), 30 günü dolan olaylar ve 365 günü dolan gönderimler (ilişki satırları ve
  * içerik parmak izi satırla birlikte) silinir.
  */
 export async function cleanupExpiredData(db: Db, now: Date): Promise<void> {
