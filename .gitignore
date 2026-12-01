@@ -46,3 +46,7 @@ next-env.d.ts
 
 # local tooling
 .superpowers/
+
+# generated OCR runtime assets (copied from node_modules by scripts/copy-ocr-assets.mjs)
+/public/ocr/worker.min.js
+/public/ocr/core/
