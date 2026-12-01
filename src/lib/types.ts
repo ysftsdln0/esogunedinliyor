@@ -108,13 +108,17 @@ export interface PersonalTrackItem {
 /** Katılımcının kendi Wrapped'ı ile kampüs arasındaki karşılaştırma. */
 export interface PersonalStats {
   source: DataSource;
+  /** Açılıştan önce karşılaştırmalar mevcut katılımla hesaplanır. */
+  campusPending?: boolean;
+  /** Kampüs karşılaştırması için en az 10 uygun gönderim var. */
+  comparisonAvailable?: boolean;
   /** Fakülte kimliği; `CampusStats.faculties[].id` ile eşleşir. */
   facultyId: string;
   /** Kişinin yıllık dinleme dakikası. */
   minutes: number;
   /**
    * Dinleme süresine göre üst yüzdelik dilim (1–100).
-   * 12 → "Top %12 dinleyici".
+   * 12 → "Top %12 dinleyici". Karşılaştırma yoksa 100.
    */
   listenerTopPercent: number;
   /** Kişinin kendi 1 numaralı sanatçısı. */
@@ -132,7 +136,7 @@ export interface PersonalStats {
   topGenre: string;
   /**
    * Zevkin kampüs ortalamasından ne kadar farklı olduğu, üst yüzdelik dilim
-   * olarak (1–100). 5 → "üst %5 farklı zevk".
+   * olarak (1–100). 5 → "üst %5 farklı zevk". Sanatçı örneklemi yetersizse 100.
    */
   tasteDistinctTopPercent: number;
 }

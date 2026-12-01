@@ -5,7 +5,7 @@ import {
   loadStoryData,
   parsePreviewScenario,
   type StoryData,
-} from "@/lib/stats";
+} from "@/lib/story-data";
 
 export type StoryDataState =
   | { status: "loading" }
