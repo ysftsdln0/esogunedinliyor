@@ -21,10 +21,12 @@ import {
   type ReactNode,
 } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
-import { EASE } from "@/components/story/motion";
+import { EqualizerBars } from "@/components/story/StoryDecor";
+import { EASE, SPRING_SNAPPY } from "@/components/story/motion";
 import { STORY_CARD_DURATION_MS } from "@/config/site";
 
 export type StoryTone = "dark" | "light";
+export type StoryAccent = "blue" | "ink" | "pink" | "paper" | "orange" | "lime";
 
 export interface StoryApi {
   restart: () => void;
@@ -36,6 +38,8 @@ export interface StoryCardDef {
   label: string;
   /** "dark": koyu zemin, açık yazı. "light": açık zemin, koyu yazı. */
   tone: StoryTone;
+  /** Masaüstü sahne çevresi için kartın ana paleti. */
+  accent?: StoryAccent;
   /** Son kart gibi kendiliğinden geçmemesi gereken kartlar için `false`. */
   autoAdvance?: boolean;
   /** Alt kısımda etkileşimli düğmeler içeren kartlar (gömülü dokunma katmanını kısaltır). */
@@ -48,6 +52,7 @@ type StoryPlayerProps = {
   isDemo: boolean;
   active?: boolean;
   onClose?: () => void;
+  onCardChange?: (card: StoryCardDef, index: number) => void;
 };
 
 const HOLD_DELAY_MS = 220;
@@ -67,18 +72,25 @@ function isInteractive(target: EventTarget | null): boolean {
 const cardVariants: Variants = {
   enter: (direction: number) => ({
     clipPath: direction > 0 ? "inset(0% 0% 0% 100%)" : "inset(0% 100% 0% 0%)",
-    scale: 1.02,
+    scale: 1.05,
+    rotate: direction > 0 ? 1.2 : -1.2,
   }),
   center: {
     clipPath: "inset(0% 0% 0% 0%)",
     scale: 1,
-    transition: { duration: 0.44, ease: EASE },
+    rotate: 0,
+    transition: {
+      clipPath: { duration: 0.42, ease: EASE },
+      scale: SPRING_SNAPPY,
+      rotate: SPRING_SNAPPY,
+    },
   },
-  exit: {
-    scale: 0.96,
-    opacity: 0.65,
-    transition: { duration: 0.44, ease: EASE },
-  },
+  exit: (direction: number) => ({
+    scale: 0.93,
+    rotate: direction > 0 ? -1.4 : 1.4,
+    opacity: 0.55,
+    transition: { duration: 0.38, ease: EASE },
+  }),
 };
 
 const reducedCardVariants: Variants = {
@@ -87,7 +99,13 @@ const reducedCardVariants: Variants = {
   exit: { opacity: 0, transition: { duration: 0.2, ease: EASE } },
 };
 
-export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlayerProps) {
+export function StoryPlayer({
+  cards,
+  isDemo,
+  active = true,
+  onClose,
+  onCardChange,
+}: StoryPlayerProps) {
   const [position, setPosition] = useState({ index: 0, direction: 1, nonce: 0 });
   const [held, setHeld] = useState(false);
   const [manualPause, setManualPause] = useState(false);
@@ -104,6 +122,10 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
   const card = cards[index];
   const embedded = Boolean(onClose);
   const paused = !active || held || manualPause || hidden;
+
+  useEffect(() => {
+    if (card) onCardChange?.(card, index);
+  }, [card, index, onCardChange]);
 
   const goTo = useCallback(
     (next: number) => {
@@ -349,8 +371,14 @@ export function StoryPlayer({ cards, isDemo, active = true, onClose }: StoryPlay
           >
             <ProgressBars count={cards.length} index={index} progress={progress} />
             <div className="mt-[2cqw] flex items-center justify-between gap-[2cqw]">
-              <div className="flex min-w-0 items-center gap-[2cqw]">
-                <span className="shrink-0 whitespace-nowrap text-[clamp(10px,3.2cqw,13px)] font-medium leading-none">
+              <div className="flex min-w-0 items-center gap-[1.8cqw]">
+                <EqualizerBars
+                  count={3}
+                  paused={paused}
+                  className="h-[3cqw] min-h-[10px] max-h-3.5 shrink-0"
+                  barClassName="w-[0.75cqw] min-w-[2px] max-w-[3px] rounded-full"
+                />
+                <span className="shrink-0 whitespace-nowrap text-[clamp(10px,3.2cqw,13px)] font-semibold leading-none">
                   ESOGÜ Wrapped
                 </span>
                 {isDemo && <DemoBadge size="stage" compact={embedded} />}

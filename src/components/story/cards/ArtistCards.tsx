@@ -3,7 +3,21 @@
 import { motion } from "motion/react";
 import { CoverArt } from "@/components/CoverArt";
 import { CountUp } from "@/components/story/CountUp";
-import { rise, scaleIn, slideIn, stagger } from "@/components/story/motion";
+import {
+  EqualizerBars,
+  SoundRings,
+  Sparkle,
+  Starburst,
+} from "@/components/story/StoryDecor";
+import {
+  EASE,
+  popBounce,
+  rise,
+  slamIn,
+  slideIn,
+  stagger,
+  stampIn,
+} from "@/components/story/motion";
 import { CardLead, CardShell, MaskLine } from "@/components/story/primitives";
 import { fitSize } from "@/lib/fit";
 import {
@@ -14,6 +28,8 @@ import {
   minutesToYears,
 } from "@/lib/format";
 import type { CampusStats } from "@/lib/types";
+
+const MOSAIC_TILTS = [-2.4, 2, -1.6, 2.2, 1.8, -2.2, 2.4, -1.8, -2, 1.5, -2.2, 2] as const;
 
 /** 1 · Katılım */
 export function ParticipationCard({ campus }: { campus: CampusStats }) {
@@ -33,20 +49,42 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
 
   return (
     <CardShell className="bg-blue text-paper">
+      {/* Canlı arka plan grafikleri */}
+      <Starburst
+        points={14}
+        innerRatio={0.6}
+        color="#ff4fb6"
+        className="absolute -right-[18cqw] -top-[8cqw] -z-10 size-[52cqw] opacity-40"
+      />
+      <SoundRings
+        color="#c6f432"
+        className="absolute -left-[22cqw] top-[10cqw] -z-10 size-[70cqw] opacity-25"
+      />
+      <Sparkle
+        color="#c6f432"
+        delay="120ms"
+        className="absolute right-[8cqw] top-[24cqw] -z-10 size-[6.5cqw]"
+      />
+      <Sparkle
+        color="#ff7a1a"
+        delay="540ms"
+        className="absolute bottom-[20cqw] right-[5cqw] -z-10 size-[5.5cqw]"
+      />
+
       <motion.div
-        variants={stagger(0.06, 0.05)}
+        variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
-        className="flex h-full flex-col justify-between gap-[4cqw]"
+        className="flex h-full flex-col justify-between gap-[3.5cqw]"
       >
         <div>
           <MaskLine className="headline text-[11.5cqw] uppercase">Bu yıl</MaskLine>
-          <motion.div variants={rise} className="mt-[0.8cqw] shrink-0">
+          <motion.div variants={slamIn} className="mt-[0.8cqw] shrink-0">
             <CountUp
               value={campus.participants}
               duration={1}
-              delay={0.1}
-              className="headline block text-[31cqw] leading-[0.88]! text-lime"
+              delay={0.08}
+              className="headline block text-[31cqw] leading-[0.88]! text-lime drop-shadow-[0_4px_0_rgba(11,11,11,0.35)]"
             />
           </motion.div>
           <MaskLine className="headline mt-[0.8cqw] text-[11.5cqw] uppercase">
@@ -56,17 +94,23 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
 
         {mosaic.length > 0 && (
           <motion.div
-            variants={stagger(0.14, 0.03)}
+            variants={stagger(0.14, 0.035)}
             aria-hidden="true"
             className="grid grid-cols-4 gap-[2.4cqw]"
           >
-            {mosaic.map((tile) => (
-              <motion.div key={tile.key} variants={scaleIn}>
-                <CoverArt
-                  name={tile.name}
-                  imageUrl={tile.imageUrl}
-                  className="rounded-[1.6cqw]"
-                />
+            {mosaic.map((tile, i) => (
+              <motion.div key={tile.key} variants={popBounce}>
+                <div
+                  style={{
+                    transform: `rotate(${MOSAIC_TILTS[i % MOSAIC_TILTS.length]}deg)`,
+                  }}
+                >
+                  <CoverArt
+                    name={tile.name}
+                    imageUrl={tile.imageUrl}
+                    className="rounded-[1.8cqw] ring-[1.5px] ring-ink/60 shadow-[2px_3px_0_rgba(11,11,11,0.45)]"
+                  />
+                </div>
               </motion.div>
             ))}
           </motion.div>
@@ -74,10 +118,10 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
 
         <motion.div
           variants={rise}
-          className="grid grid-cols-[1.5fr_0.85fr] gap-[4cqw] border-t border-paper/20 pt-[4cqw]"
+          className="grid grid-cols-[1.5fr_0.85fr] gap-[4cqw] border-t border-paper/25 pt-[3.6cqw]"
         >
           <div className="min-w-0">
-            <p className="text-[3.4cqw] font-normal text-paper/75">
+            <p className="text-[3.4cqw] font-normal text-paper/80">
               Toplam dinleme
             </p>
             <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-lime tabular-nums">
@@ -85,7 +129,7 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
             </p>
           </div>
           <div className="min-w-0">
-            <p className="text-[3.4cqw] font-normal text-paper/75">
+            <p className="text-[3.4cqw] font-normal text-paper/80">
               Arka arkaya
             </p>
             <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-paper tabular-nums">
@@ -105,25 +149,52 @@ export function TopArtistCard({ campus }: { campus: CampusStats }) {
 
   return (
     <CardShell className="bg-ink text-paper">
+      <Starburst
+        points={12}
+        innerRatio={0.55}
+        color="#ff4fb6"
+        className="absolute -right-[14cqw] top-[8cqw] -z-10 size-[38cqw] opacity-35"
+      />
+      <Sparkle
+        color="#c6f432"
+        delay="160ms"
+        className="absolute bottom-[18cqw] right-[6cqw] z-10 size-[6cqw]"
+      />
+      <Sparkle
+        color="#ff7a1a"
+        delay="620ms"
+        className="absolute left-[5cqw] top-[23cqw] z-10 size-[5cqw]"
+      />
+
       <motion.div
-        variants={stagger(0.06, 0.06)}
+        variants={stagger(0.05, 0.06)}
         initial="hidden"
         animate="show"
         className="flex h-full flex-col"
       >
-        <div className="flex items-baseline justify-between gap-[3cqw]">
-          <CardLead className="text-paper/75">Kampüsün bir numarası</CardLead>
+        <div className="flex items-center justify-between gap-[3cqw]">
+          <div className="flex items-center gap-[2cqw]">
+            <EqualizerBars
+              count={3}
+              colors={["#c6f432", "#ff4fb6", "#ff7a1a"]}
+              className="h-[4cqw]"
+              barClassName="w-[1cqw] rounded-full"
+            />
+            <CardLead className="text-paper/85">Kampüsün bir numarası</CardLead>
+          </div>
           <motion.span
-            variants={rise}
-            className="headline text-[10cqw] text-lime tabular-nums"
+            variants={stampIn}
+            className="headline inline-flex items-center justify-center rounded-[2cqw] bg-lime px-[2.8cqw] py-[0.8cqw] text-[8.5cqw] text-ink tabular-nums shadow-[3px_3px_0_#ff4fb6]"
           >
             #1
           </motion.span>
         </div>
 
         <motion.div
-          variants={scaleIn}
-          className="relative -mx-[6cqw] mt-[3cqw] min-h-0 flex-1 overflow-hidden border-y border-paper/15"
+          initial={{ opacity: 0, scale: 1.12 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.62, delay: 0.08, ease: EASE }}
+          className="relative -mx-[6cqw] mt-[3cqw] min-h-0 flex-1 overflow-hidden border-y-2 border-lime/70"
         >
           <CoverArt
             name={top.name}
@@ -142,13 +213,13 @@ export function TopArtistCard({ campus }: { campus: CampusStats }) {
           </MaskLine>
           <motion.p
             variants={rise}
-            className="mt-[2.4cqw] text-[4.8cqw] font-medium leading-snug text-lime"
+            className="mt-[2.2cqw] text-[4.8cqw] font-medium leading-snug text-lime"
           >
             {describeShare(top.topListShare)} onu top 5’ine koydu
           </motion.p>
           <motion.p
             variants={rise}
-            className="mt-[1.2cqw] text-[3.5cqw] font-normal text-paper/70 tabular-nums"
+            className="mt-[1.2cqw] text-[3.5cqw] font-normal text-paper/75 tabular-nums"
           >
             {formatNumber(top.firstPlaceCount)} kişinin bir numarası ·{" "}
             {formatShare(top.topListShare)} top listede
@@ -166,8 +237,27 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
 
   return (
     <CardShell className="bg-pink text-ink">
+      <Starburst
+        points={14}
+        innerRatio={0.58}
+        color="#c6f432"
+        className="absolute -right-[16cqw] -top-[8cqw] -z-10 size-[46cqw] opacity-65"
+      />
+      <Starburst
+        points={10}
+        innerRatio={0.52}
+        color="#ff7a1a"
+        reverse
+        className="absolute -bottom-[14cqw] -left-[16cqw] -z-10 size-[40cqw] opacity-40"
+      />
+      <Sparkle
+        color="#3d2bff"
+        delay="240ms"
+        className="absolute right-[7cqw] top-[18cqw] -z-10 size-[5.5cqw]"
+      />
+
       <motion.div
-        variants={stagger(0.06, 0.05)}
+        variants={stagger(0.05, 0.045)}
         initial="hidden"
         animate="show"
         className="flex h-full flex-col"
@@ -177,8 +267,8 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
         </MaskLine>
 
         <motion.div
-          variants={slideIn}
-          className="mt-[3.5cqw] flex shrink-0 items-center gap-[3cqw] rounded-[2.4cqw] bg-ink px-[3cqw] py-[2.4cqw] text-lime"
+          variants={slamIn}
+          className="mt-[3.2cqw] flex shrink-0 items-center gap-[3cqw] rounded-[2.6cqw] border-2 border-ink bg-ink px-[3cqw] py-[2.4cqw] text-lime shadow-[4px_4px_0_#c6f432]"
         >
           <span className="headline w-[6.5cqw] text-[8cqw] tabular-nums">
             {first.rank}
@@ -186,38 +276,46 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
           <CoverArt
             name={first.name}
             imageUrl={first.imageUrl}
-            className="size-[12cqw] shrink-0 rounded-[1.2cqw]"
+            className="size-[12cqw] shrink-0 rounded-[1.4cqw]"
           />
           <span className="headline min-w-0 flex-1 truncate pb-[0.04em] pt-[0.14em] text-[8cqw] leading-[0.92]! uppercase">
             {first.name}
           </span>
-          <span className="shrink-0 text-[3.8cqw] font-medium tabular-nums">
-            {formatShare(first.topListShare)}
-          </span>
+          <div className="flex shrink-0 items-center gap-[1.8cqw]">
+            <EqualizerBars
+              count={3}
+              colors={["#c6f432", "#ff4fb6", "#ff7a1a"]}
+              className="h-[3.6cqw]"
+              barClassName="w-[0.9cqw] rounded-full"
+            />
+            <span className="text-[3.8cqw] font-medium tabular-nums">
+              {formatShare(first.topListShare)}
+            </span>
+          </div>
         </motion.div>
 
         <motion.ol
-          variants={stagger(0.16, 0.04)}
+          variants={stagger(0.15, 0.038)}
           className="mt-[2.4cqw] flex min-h-0 flex-1 flex-col justify-between"
         >
           {rest.map((artist) => (
             <motion.li
               key={artist.rank}
               variants={slideIn}
-              className="flex flex-1 items-center gap-[2.8cqw] border-b border-ink/15 py-[0.8cqw] last:border-b-0"
+              className="flex flex-1 items-center gap-[2.8cqw] border-b border-ink/18 py-[0.8cqw] last:border-b-0"
             >
-              <span className="headline w-[6.5cqw] text-[5.8cqw] text-ink/70 tabular-nums">
+              <span className="headline w-[6.5cqw] text-[5.8cqw] text-ink/75 tabular-nums">
                 {artist.rank}
               </span>
               <CoverArt
                 name={artist.name}
                 imageUrl={artist.imageUrl}
-                className="size-[7.6cqw] shrink-0 rounded-[1cqw]"
+                className="size-[7.6cqw] shrink-0 rounded-[1.1cqw] ring-1 ring-ink/30"
               />
               <span className="headline min-w-0 flex-1 truncate pb-[0.04em] pt-[0.14em] text-[6cqw] leading-[0.92]! uppercase">
                 {artist.name}
               </span>
-              <span className="shrink-0 text-[3.5cqw] font-medium text-ink/80 tabular-nums">
+              <span className="shrink-0 text-[3.5cqw] font-semibold text-ink/85 tabular-nums">
                 {formatShare(artist.topListShare)}
               </span>
             </motion.li>

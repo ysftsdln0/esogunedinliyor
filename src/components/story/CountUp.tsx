@@ -1,9 +1,9 @@
 "use client";
 
-import { animate, useReducedMotion } from "motion/react";
+import { animate, useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, type CSSProperties } from "react";
-import { formatNumber } from "@/lib/format";
 import { EASE } from "@/components/story/motion";
+import { formatNumber } from "@/lib/format";
 
 type CountUpProps = {
   value: number;
@@ -16,7 +16,7 @@ type CountUpProps = {
   style?: CSSProperties;
 };
 
-/** Sıfırdan hedef sayıya sayan rakam. Azaltılmış hareket tercihinde direkt sonucu gösterir. */
+/** Sıfırdan hedef sayıya sayan rakam. Görünür olunca başlar; azaltılmış harekette direkt sonucu gösterir. */
 export function CountUp({
   value,
   duration = 1.6,
@@ -26,6 +26,7 @@ export function CountUp({
   style,
 }: CountUpProps) {
   const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.1 });
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -35,6 +36,7 @@ export function CountUp({
       node.textContent = format(value);
       return;
     }
+    if (!inView) return;
     const controls = animate(0, value, {
       duration,
       delay,
@@ -44,7 +46,7 @@ export function CountUp({
       },
     });
     return () => controls.stop();
-  }, [value, duration, delay, format, reduceMotion]);
+  }, [value, duration, delay, format, reduceMotion, inView]);
 
   return (
     <span

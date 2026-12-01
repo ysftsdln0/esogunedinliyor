@@ -1,6 +1,8 @@
 "use client";
 
+import { motion } from "motion/react";
 import { useSyncExternalStore } from "react";
+import { SPRING_BOUNCE } from "@/components/story/motion";
 
 function subscribe(onTick: () => void) {
   const id = window.setInterval(onTick, 1000);
@@ -27,6 +29,8 @@ function splitDuration(totalSeconds: number): Unit[] {
 
 const pad = (n: number) => n.toString().padStart(2, "0");
 
+const BOX_SHADOWS = ["#c6f432", "#ff4fb6", "#ff7a1a", "#f4f1ea"] as const;
+
 export function Countdown({ target }: { target: string }) {
   const now = useSyncExternalStore<number | null>(
     subscribe,
@@ -38,7 +42,7 @@ export function Countdown({ target }: { target: string }) {
 
   if (remaining === 0) {
     return (
-      <p className="headline text-[clamp(3rem,12vw,6.5rem)] uppercase">
+      <p className="headline text-[clamp(3rem,12vw,6.5rem)] uppercase text-lime">
         Hikâye yayında
       </p>
     );
@@ -58,19 +62,36 @@ export function Countdown({ target }: { target: string }) {
           : "Geri sayım yükleniyor"
       }
     >
-      {labels.map((label, i) => (
-        <div
-          key={label}
-          className="flex flex-col items-start rounded-xl bg-ink px-3 py-3 text-lime sm:px-4 sm:py-4"
-        >
-          <span className="headline text-[clamp(2.5rem,10vw,5rem)] tabular-nums">
-            {units ? pad(units[i].value) : "––"}
-          </span>
-          <span className="mt-2 text-xs font-normal text-paper/70">
-            {label}
-          </span>
-        </div>
-      ))}
+      {labels.map((label, i) => {
+        const display = units ? pad(units[i].value) : "––";
+        const isSeconds = i === 3;
+        return (
+          <div
+            key={label}
+            style={{ boxShadow: `4px 4px 0 ${BOX_SHADOWS[i]}` }}
+            className={`flex flex-col items-start overflow-hidden rounded-xl border-2 border-ink px-3 py-3 sm:px-4 sm:py-4 ${
+              isSeconds ? "bg-pink text-ink" : "bg-ink text-lime"
+            }`}
+          >
+            <motion.span
+              key={isSeconds ? display : label}
+              initial={isSeconds ? { y: -8, scale: 1.08, opacity: 0.7 } : false}
+              animate={{ y: 0, scale: 1, opacity: 1 }}
+              transition={SPRING_BOUNCE}
+              className="headline text-[clamp(2.5rem,10vw,5rem)] tabular-nums"
+            >
+              {display}
+            </motion.span>
+            <span
+              className={`mt-2 text-xs font-semibold ${
+                isSeconds ? "text-ink/80" : "text-paper/75"
+              }`}
+            >
+              {label}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }

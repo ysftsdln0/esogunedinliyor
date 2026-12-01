@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
+import { Sparkle, Starburst } from "@/components/story/StoryDecor";
 import { CardShell } from "@/components/story/primitives";
 import { SITE } from "@/config/site";
 
@@ -56,17 +57,41 @@ function StateTopBar({ badge, onClose }: CloseProps & { badge?: ReactNode }) {
 }
 
 const EQ_BARS = [
-  { delay: "0ms" },
-  { delay: "140ms" },
-  { delay: "280ms" },
-  { delay: "100ms" },
-  { delay: "220ms" },
+  { delay: "0ms", color: "#c6f432" },
+  { delay: "140ms", color: "#ff4fb6" },
+  { delay: "280ms", color: "#3d2bff" },
+  { delay: "100ms", color: "#ff7a1a" },
+  { delay: "220ms", color: "#c6f432" },
 ] as const;
 
-/** Hikâye verisi yüklenirken gösterilen açılış ekranı. */
+/** Hikâye verisi yüklenirken gösterilen canlı açılış ekranı. */
 export function StoryLoading({ onClose }: CloseProps) {
   return (
     <CardShell className="bg-ink text-paper">
+      <Starburst
+        points={14}
+        innerRatio={0.58}
+        color="#3d2bff"
+        className="absolute -right-[16cqw] -top-[10cqw] -z-10 size-[52cqw] opacity-40"
+      />
+      <Starburst
+        points={10}
+        innerRatio={0.5}
+        color="#ff4fb6"
+        reverse
+        className="absolute -bottom-[14cqw] -left-[16cqw] -z-10 size-[46cqw] opacity-35"
+      />
+      <Sparkle
+        color="#c6f432"
+        delay="180ms"
+        className="absolute left-[14cqw] top-[26cqw] -z-10 size-[6cqw]"
+      />
+      <Sparkle
+        color="#ff7a1a"
+        delay="540ms"
+        className="absolute bottom-[24cqw] right-[14cqw] -z-10 size-[6cqw]"
+      />
+
       <StateTopBar onClose={onClose} />
 
       <div
@@ -76,18 +101,18 @@ export function StoryLoading({ onClose }: CloseProps) {
       >
         <div
           aria-hidden="true"
-          className="flex h-[18cqw] items-end gap-[2.2cqw]"
+          className="flex h-[18cqw] items-end gap-[2.4cqw]"
         >
           {EQ_BARS.map((bar, i) => (
             <span
               key={i}
-              style={{ animationDelay: bar.delay }}
-              className="h-full w-[3.6cqw] origin-bottom animate-eq rounded-[0.8cqw] bg-lime"
+              style={{ animationDelay: bar.delay, backgroundColor: bar.color }}
+              className="h-full w-[3.8cqw] origin-bottom animate-eq rounded-[1cqw]"
             />
           ))}
         </div>
 
-        <p className="mt-[8cqw] text-[3.8cqw] font-medium text-paper/70">
+        <p className="mt-[8cqw] text-[3.8cqw] font-medium text-paper/75">
           {SITE.handle} · {SITE.year}
         </p>
         <p className="headline mt-[2cqw] text-[13cqw] uppercase">

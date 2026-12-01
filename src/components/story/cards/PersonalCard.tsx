@@ -4,7 +4,17 @@ import { motion } from "motion/react";
 import { CoverArt } from "@/components/CoverArt";
 import { ShareButton } from "@/components/share/ShareButton";
 import { CountUp } from "@/components/story/CountUp";
-import { rise, scaleIn, stagger } from "@/components/story/motion";
+import {
+  ConfettiBurst,
+  Sparkle,
+  Starburst,
+} from "@/components/story/StoryDecor";
+import {
+  popBounce,
+  rise,
+  slamIn,
+  stagger,
+} from "@/components/story/motion";
 import { CardShell, MaskLine } from "@/components/story/primitives";
 import { fitSize } from "@/lib/fit";
 import { formatRank } from "@/lib/format";
@@ -16,12 +26,33 @@ type PersonalCardProps = {
   onRestart: () => void;
 };
 
-/** 8 · Sen ve ESOGÜ (Wrapped özet kartı düzeni) */
+/** 8 · Sen ve ESOGÜ (Kutlamalı Wrapped özet kartı düzeni) */
 export function PersonalCard({ campus, personal, onRestart }: PersonalCardProps) {
   return (
     <CardShell className="bg-lime text-ink">
+      <ConfettiBurst
+        palette={["#ff4fb6", "#3d2bff", "#ff7a1a", "#0b0b0b", "#f4f1ea"]}
+        count={24}
+      />
+      <Starburst
+        points={14}
+        innerRatio={0.6}
+        color="#ff4fb6"
+        className="absolute -right-[16cqw] -top-[8cqw] -z-10 size-[44cqw] opacity-55"
+      />
+      <Sparkle
+        color="#3d2bff"
+        delay="180ms"
+        className="absolute left-[4cqw] top-[15cqw] -z-10 size-[5.5cqw]"
+      />
+      <Sparkle
+        color="#ff7a1a"
+        delay="560ms"
+        className="absolute bottom-[16cqw] right-[4cqw] -z-10 size-[5.5cqw]"
+      />
+
       <motion.div
-        variants={stagger(0.06, 0.05)}
+        variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
         className="flex h-full flex-col"
@@ -41,14 +72,14 @@ export function PersonalCard({ campus, personal, onRestart }: PersonalCardProps)
             type="button"
             data-story-interactive
             onClick={onRestart}
-            className="inline-flex items-center justify-center gap-[1.8cqw] rounded-[2.6cqw] border border-ink/40 px-[4cqw] py-[3.2cqw] text-[4cqw] font-medium transition-[background-color,transform] duration-150 hover:bg-ink/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98]"
+            className="inline-flex items-center justify-center gap-[1.8cqw] rounded-[2.6cqw] border-2 border-ink/50 bg-paper/45 px-[4cqw] py-[3.2cqw] text-[4cqw] font-semibold transition-[background-color,transform] duration-150 hover:bg-paper/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98]"
           >
             <svg
               viewBox="0 0 24 24"
               className="size-[4.2cqw]"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.75"
+              strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
@@ -76,18 +107,18 @@ function PersonalSummary({
   return (
     <>
       <div className="flex shrink-0 items-center gap-[4cqw]">
-        <motion.div variants={scaleIn} className="shrink-0">
+        <motion.div variants={popBounce} className="shrink-0">
           <CoverArt
             name={personal.topArtist.name}
             imageUrl={personal.topArtist.imageUrl}
-            className="size-[25cqw] rounded-[2.2cqw]"
+            className="size-[25cqw] rounded-[2.4cqw] border-2 border-ink shadow-[4px_4px_0_#0b0b0b]"
             alt={`${personal.topArtist.name} kapak görseli`}
           />
         </motion.div>
         <div className="min-w-0 flex-1">
           <motion.p
             variants={rise}
-            className="text-[3.3cqw] font-medium text-ink/70"
+            className="text-[3.3cqw] font-semibold text-ink/75"
           >
             Sen ve ESOGÜ · {campus.year}
           </motion.p>
@@ -96,14 +127,14 @@ function PersonalSummary({
           </MaskLine>
           <motion.p
             variants={rise}
-            className="mt-[1.4cqw] text-[3.5cqw] font-medium leading-snug text-ink/85"
+            className="mt-[1.4cqw] text-[3.5cqw] font-semibold leading-snug text-ink/90"
           >
             {rank === null ? (
               <>Senin #1’in kampüs listesinde yok</>
             ) : (
               <>
                 Senin #1’in → kampüsün{" "}
-                <span className="font-medium underline decoration-ink/40 underline-offset-2 tabular-nums">
+                <span className="rounded bg-ink px-[1.4cqw] py-[0.3cqw] font-semibold text-lime tabular-nums">
                   {formatRank(rank)}
                 </span>
               </>
@@ -113,12 +144,12 @@ function PersonalSummary({
       </div>
 
       <motion.div
-        variants={rise}
-        className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col rounded-[3.2cqw] bg-ink p-[4.2cqw] text-paper"
+        variants={slamIn}
+        className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col rounded-[3.2cqw] border-2 border-ink bg-ink p-[4.2cqw] text-paper shadow-[5px_5px_0_#3d2bff]"
       >
         <div className="grid min-h-0 flex-1 grid-cols-2 gap-[4cqw]">
           <div className="flex min-w-0 flex-col">
-            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-medium text-lime">
+            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-semibold text-lime">
               Top sanatçılar
             </p>
             <ol className="flex min-h-0 flex-1 flex-col justify-between">
@@ -144,7 +175,7 @@ function PersonalSummary({
           </div>
 
           <div className="flex min-w-0 flex-col">
-            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-medium text-lime">
+            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-semibold text-pink">
               Top şarkılar
             </p>
             <ol className="flex min-h-0 flex-1 flex-col justify-between">
@@ -194,9 +225,9 @@ function PersonalSummary({
             </div>
           </div>
 
-          <div className="mt-[2.6cqw] flex items-center justify-between gap-[2cqw] border-t border-paper/10 pt-[2.2cqw] text-[3.1cqw] font-normal text-paper/70 tabular-nums">
+          <div className="mt-[2.6cqw] flex items-center justify-between gap-[2cqw] border-t border-paper/10 pt-[2.2cqw] text-[3.1cqw] font-normal text-paper/75 tabular-nums">
             <span className="truncate">{faculty?.shortName ?? "ESOGÜ"}</span>
-            <span className="shrink-0">
+            <span className="shrink-0 text-lime">
               Üst %{personal.tasteDistinctTopPercent} farklı zevk
             </span>
           </div>
@@ -213,16 +244,16 @@ function AnonymousSummary({ year }: { year: number }) {
     <>
       <div className="flex shrink-0 items-center gap-[4cqw]">
         <motion.div
-          variants={scaleIn}
+          variants={popBounce}
           aria-hidden="true"
-          className="grid size-[24cqw] shrink-0 place-items-center rounded-[2.2cqw] border border-dashed border-ink/45 bg-ink/6"
+          className="grid size-[24cqw] shrink-0 place-items-center rounded-[2.2cqw] border-2 border-dashed border-ink/50 bg-paper/40"
         >
-          <span className="headline text-[11cqw] text-ink/45">?</span>
+          <span className="headline text-[11cqw] text-ink/55">?</span>
         </motion.div>
         <div className="min-w-0 flex-1">
           <motion.p
             variants={rise}
-            className="text-[3.3cqw] font-medium text-ink/70"
+            className="text-[3.3cqw] font-semibold text-ink/75"
           >
             Sen ve ESOGÜ · {year}
           </motion.p>
@@ -231,7 +262,7 @@ function AnonymousSummary({ year }: { year: number }) {
           </MaskLine>
           <motion.p
             variants={rise}
-            className="mt-[1.2cqw] text-[3.4cqw] font-normal leading-snug text-ink/80"
+            className="mt-[1.2cqw] text-[3.4cqw] font-medium leading-snug text-ink/80"
           >
             Wrapped’ını yükleyince burada sen olacaksın
           </motion.p>
@@ -239,12 +270,12 @@ function AnonymousSummary({ year }: { year: number }) {
       </div>
 
       <motion.div
-        variants={rise}
-        className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col rounded-[3.2cqw] bg-ink p-[4.2cqw] text-paper"
+        variants={slamIn}
+        className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col rounded-[3.2cqw] border-2 border-ink bg-ink p-[4.2cqw] text-paper shadow-[5px_5px_0_#3d2bff]"
       >
         <div className="grid min-h-0 flex-1 grid-cols-2 gap-[4cqw]">
           <div className="flex min-w-0 flex-col">
-            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-medium text-lime">
+            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-semibold text-lime">
               Top sanatçılar
             </p>
             <ol
@@ -270,7 +301,7 @@ function AnonymousSummary({ year }: { year: number }) {
           </div>
 
           <div className="flex min-w-0 flex-col">
-            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-medium text-lime">
+            <p className="mb-[2cqw] shrink-0 text-[3.3cqw] font-semibold text-pink">
               Top şarkılar
             </p>
             <ol
