@@ -1,8 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
 import { useSyncExternalStore } from "react";
-import { SPRING_BOUNCE } from "@/components/story/motion";
 
 function subscribe(onTick: () => void) {
   const id = window.setInterval(onTick, 1000);
@@ -73,15 +71,14 @@ export function Countdown({ target }: { target: string }) {
               isSeconds ? "bg-pink text-ink" : "bg-ink text-lime"
             }`}
           >
-            <motion.span
+            <span
               key={isSeconds ? display : label}
-              initial={isSeconds ? { y: -8, scale: 1.08, opacity: 0.7 } : false}
-              animate={{ y: 0, scale: 1, opacity: 1 }}
-              transition={SPRING_BOUNCE}
-              className="headline text-[clamp(2.5rem,10vw,5rem)] tabular-nums"
+              className={`headline text-[clamp(2.5rem,10vw,5rem)] tabular-nums ${
+                isSeconds && units !== null ? "animate-tick-pop" : ""
+              }`}
             >
               {display}
-            </motion.span>
+            </span>
             <span
               className={`mt-2 text-xs font-semibold ${
                 isSeconds ? "text-ink/80" : "text-paper/75"

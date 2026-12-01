@@ -1,7 +1,4 @@
-"use client";
-
-import { motion, useReducedMotion } from "motion/react";
-import { SPRING_BOUNCE } from "@/components/story/motion";
+import type { CSSProperties } from "react";
 
 /** Çok uçlu keskin vektör yıldız patlaması (Spotify Wrapped poster motifi). */
 export function Starburst({
@@ -223,6 +220,15 @@ type ConfettiPiece = {
   size: number;
 };
 
+type ConfettiStyle = CSSProperties & {
+  "--cx": string;
+  "--cx-mid": string;
+  "--cy": string;
+  "--cy-mid": string;
+  "--cr": string;
+  "--cr-mid": string;
+};
+
 const CONFETTI_PALETTE = [
   "#ff4fb6",
   "#3d2bff",
@@ -267,40 +273,30 @@ export function ConfettiBurst({
   count?: number;
   className?: string;
 }) {
-  const reduceMotion = useReducedMotion();
-  if (reduceMotion) return null;
-
   const pieces = CONFETTI_PIECES.slice(0, count);
 
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-[55%] overflow-hidden select-none ${className}`}
+      className={`confetti-burst pointer-events-none absolute inset-x-0 top-0 z-10 h-[55%] overflow-hidden select-none ${className}`}
     >
       {pieces.map((p, idx) => {
         const fill = palette ? palette[idx % palette.length] : p.color;
+        const style: ConfettiStyle = {
+          left: p.left,
+          top: "-14px",
+          position: "absolute",
+          animationDelay: `${(0.1 + p.delay).toFixed(2)}s`,
+          animationDuration: `${p.duration.toFixed(2)}s`,
+          "--cx": `${p.driftX}px`,
+          "--cx-mid": `${Math.round(p.driftX * 0.6)}px`,
+          "--cy": `${p.endY}px`,
+          "--cy-mid": `${Math.round(p.endY * 0.45)}px`,
+          "--cr": `${p.rotate}deg`,
+          "--cr-mid": `${Math.round(p.rotate * 0.5)}deg`,
+        };
         return (
-          <motion.span
-            key={p.id}
-            style={{
-              left: p.left,
-              top: "-14px",
-              position: "absolute",
-            }}
-            initial={{ y: 0, x: 0, rotate: 0, scale: 0.4, opacity: 0 }}
-            animate={{
-              y: [0, p.endY * 0.45, p.endY],
-              x: [0, p.driftX * 0.6, p.driftX],
-              rotate: [0, p.rotate * 0.5, p.rotate],
-              scale: [0.4, 1.15, 0.9],
-              opacity: [0, 1, 1, 0],
-            }}
-            transition={{
-              delay: 0.1 + p.delay,
-              duration: p.duration,
-              ease: [0.22, 1, 0.36, 1],
-            }}
-          >
+          <span key={p.id} style={style} className="confetti-piece">
             {p.shape === "star" ? (
               <svg width={p.size + 4} height={p.size + 4} viewBox="0 0 16 16">
                 <path
@@ -320,29 +316,9 @@ export function ConfettiBurst({
                 }}
               />
             )}
-          </motion.span>
+          </span>
         );
       })}
     </div>
-  );
-}
-
-/** Kart veya bölüm kenarlarında neşeli zıplayan rozet. */
-export function FloatingBadge({
-  children,
-  className = "",
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.7, rotate: -8 }}
-      animate={{ opacity: 1, scale: 1, rotate: -3 }}
-      transition={{ ...SPRING_BOUNCE, delay: 0.25 }}
-      className={className}
-    >
-      {children}
-    </motion.div>
   );
 }

@@ -25,6 +25,10 @@
   --animate-twinkle: twinkle 2.4s ease-in-out infinite alternate;
   --animate-wave-slide: wave-slide 9s linear infinite;
   --animate-bounce-gentle: bounce-gentle 2.4s ease-in-out infinite;
+  --animate-cta-pulse: cta-pulse 2.2s ease-in-out infinite;
+  --animate-tick-pop: tick-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-cover-in: cover-in 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-vinyl-in: vinyl-in 850ms cubic-bezier(0.22, 1, 0.36, 1) 280ms backwards;
 
   @keyframes marquee {
     from {
@@ -132,6 +136,67 @@
       transform: translate3d(0, -4px, 0);
     }
   }
+
+  @keyframes cta-pulse {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.04);
+    }
+  }
+
+  @keyframes tick-pop {
+    from {
+      transform: translate3d(0, -6px, 0) scale(1.08);
+      opacity: 0.72;
+    }
+    to {
+      transform: translate3d(0, 0, 0) scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes cover-in {
+    from {
+      transform: translate3d(0, 14px, 0) scale(0.94);
+    }
+    to {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes vinyl-in {
+    from {
+      transform: translate3d(-24px, 0, 0) rotate(-65deg);
+      opacity: 0;
+    }
+    to {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+      opacity: 1;
+    }
+  }
+
+  @keyframes confetti-fall {
+    0% {
+      transform: translate3d(0, 0, 0) rotate(0deg) scale(0.4);
+      opacity: 0;
+    }
+    20% {
+      opacity: 1;
+    }
+    50% {
+      transform: translate3d(var(--cx-mid, 0px), var(--cy-mid, 80px), 0)
+        rotate(var(--cr-mid, 90deg)) scale(1.15);
+      opacity: 1;
+    }
+    100% {
+      transform: translate3d(var(--cx, 0px), var(--cy, 180px), 0)
+        rotate(var(--cr, 180deg)) scale(0.9);
+      opacity: 0;
+    }
+  }
 }
 
 /* Archivo: dar genişlik (wdth 68 örneği), en kalın ağırlık, sıkı satır aralığı. */
@@ -170,7 +235,17 @@ body {
   color: var(--color-ink);
 }
 
+.confetti-piece {
+  animation-name: confetti-fall;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .confetti-burst {
+    display: none;
+  }
+
   *,
   *::before,
   *::after {
