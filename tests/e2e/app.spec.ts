@@ -174,17 +174,13 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       page.getByRole("status").getByText("Kampüs hikâyesi 12 Aralık 20:00'de açılıyor"),
     ).toBeVisible();
 
-    // 3. Geçersiz token 404 durumu
-    await page.goto("/sen/gecersiz-token-ornek");
-    await expect(page.getByRole("heading", { name: "Bu kart bulunamadı" })).toBeVisible();
-
-    // 4. Ana sayfada artık "Kartını gör" görünmeli
+    // 3. Ana sayfada artık "Kartını gör" görünmeli
     await page.goto("/");
     const ownCardLink = page.getByRole("link", { name: "Kartını gör" });
     await expect(ownCardLink).toBeVisible();
     await expect(ownCardLink).toHaveAttribute("href", cardPath);
 
-    // 5. Aynı cihazdan tekrar gönderim → already_submitted + kart bağlantısı
+    // 4. Aynı cihazdan tekrar gönderim → already_submitted + kart bağlantısı
     await page.goto("/yukle");
     await expect(page.getByText("Bu cihazdan zaten gönderim yaptın.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Kartını gör" })).toHaveAttribute(
@@ -211,7 +207,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     await context.close();
 
-    // 6. Yeni cihazda (çerezsiz) aynı görseli yükleme → duplicate_image reddi
+    // 5. Yeni cihazda (çerezsiz) aynı görseli yükleme → duplicate_image reddi
     const freshContext = await browser.newContext();
     const freshPage = await freshContext.newPage();
     await freshPage.goto("/yukle");
@@ -227,6 +223,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     await freshContext.close();
   });
+
+  for (const token of ["gecersiz-token-ornek", "z".repeat(43)]) {
+    test(`/sen returns HTTP 404 for ${token.length === 43 ? "unknown" : "malformed"} tokens`, async ({ page }) => {
+      const response = await page.goto(`/sen/${token}`);
+      expect(response?.status()).toBe(404);
+      await expect(page.getByRole("heading", { name: "Bu kart bulunamadı" })).toBeVisible();
+    });
+  }
 
   test("/hikaye açılış öncesinde sıralama sızdırmaz ve 0 dk göstermez", async ({ page }) => {
     await page.goto("/hikaye");
