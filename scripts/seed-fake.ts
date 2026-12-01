@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { loadEnvConfig } from "@next/env";
 import { createDb } from "../src/server/db";
-import { seedFakeData } from "./seed-fake-data";
+import { assertSafeSeedTarget, seedFakeData } from "./seed-fake-data";
 
 function integer(value: string, name: string, min: number, max: number): number {
   const number = Number(value);
@@ -17,19 +17,25 @@ async function main() {
       count: { type: "string", default: "1500" },
       seed: { type: "string", default: "42" },
       reset: { type: "boolean", default: false },
+      "allow-production": { type: "boolean", default: false },
+      "allow-remote": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
   });
   if (values.help) {
-    console.log("npm run seed:fake -- [--count 1500] [--seed 42] [--reset]");
+    console.log("npm run seed:fake -- [--count 1500] [--seed 42] [--reset] [--allow-production] [--allow-remote]");
     console.log("--reset mevcut sentetik gönderimleri ve olayları siler, ortak kataloğu korur.");
     return;
   }
   const count = integer(values.count, "count", 1, Number.MAX_SAFE_INTEGER);
   const seed = integer(values.seed, "seed", 0, 2 ** 32 - 1);
   loadEnvConfig(process.cwd(), true);
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL tanımlı değil.");
+  const url = assertSafeSeedTarget({
+    nodeEnv: process.env.NODE_ENV,
+    databaseUrl: process.env.DATABASE_URL,
+    allowProduction: values["allow-production"],
+    allowRemote: values["allow-remote"],
+  });
 
   const { db, close } = createDb(url);
   try {
