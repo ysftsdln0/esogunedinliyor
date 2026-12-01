@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ShareCard } from "@/components/share/ShareCard";
 import { SITE } from "@/config/site";
@@ -33,6 +33,10 @@ type ShareButtonProps = {
   className?: string;
 };
 
+const emptySubscribe = () => () => {};
+const getIsClient = () => true;
+const getIsServer = () => false;
+
 export function ShareButton({
   campus,
   personal,
@@ -41,6 +45,7 @@ export function ShareButton({
 }: ShareButtonProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const isClient = useSyncExternalStore(emptySubscribe, getIsClient, getIsServer);
   const shareText = `ESOGÜ ne dinliyor? ${SITE.name} ${campus.year}`;
 
   async function deliver(file: File) {
@@ -119,7 +124,7 @@ export function ShareButton({
         )}
         {label}
       </button>
-      {typeof document !== "undefined" &&
+      {isClient &&
         createPortal(
           <div
             aria-hidden="true"

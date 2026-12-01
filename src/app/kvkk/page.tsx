@@ -281,7 +281,7 @@ export default function KvkkPage() {
         <p className="text-xs font-bold uppercase tracking-wider text-blue">
           6698 Sayılı KVKK · Aydınlatma Metni
         </p>
-        <h1 className="headline mt-2 text-[clamp(2.5rem,8vw,4.5rem)] uppercase">
+        <h1 className="headline mt-2 text-[clamp(2.5rem,8vw,4.5rem)] leading-[0.96]! uppercase">
           Verilerini nasıl işliyoruz?
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-ink/80">
