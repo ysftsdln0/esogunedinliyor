@@ -1,6 +1,6 @@
 import "server-only";
 
-import { lt, sql } from "drizzle-orm";
+import { and, like, lte, or, sql } from "drizzle-orm";
 import type { Db } from "./db";
 import { hmac } from "./crypto";
 import { rateLimits } from "./schema";
@@ -50,8 +50,12 @@ export async function consumeRateLimit(
   return { allowed: count <= limit, remaining: Math.max(0, limit - count), retryAfterSeconds };
 }
 
-/** En uzun pencereden eski sayaçları siler. */
+/** Her kovanın süresi dolmuş sayaçlarını siler. */
 export async function pruneRateLimits(db: Pick<Db, "delete">, now: Date): Promise<void> {
-  const longest = Math.max(...Object.values(RATE_LIMITS).map(({ windowMs }) => windowMs));
-  await db.delete(rateLimits).where(lt(rateLimits.windowStart, new Date(now.getTime() - longest)));
+  await db.delete(rateLimits).where(or(
+    ...Object.entries(RATE_LIMITS).map(([bucket, { windowMs }]) => and(
+      like(rateLimits.key, `${bucket}:%`),
+      lte(rateLimits.windowStart, new Date(now.getTime() - windowMs)),
+    )),
+  ));
 }

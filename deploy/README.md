@@ -57,7 +57,7 @@ docker compose logs migrate
 curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-`migrate`, `db` sağlıklı olduktan sonra `drizzle/` altındaki bekleyen SQL migration’larını uygular. İlk migration `pg_trgm` uzantısını kurar. Uygulama ve yedekleme, migration başarılı çıkmadan başlamaz. `migrate` için `Exited (0)` beklenir. Sağlık kontrolü `SELECT 1` çalıştırır ve `200 {"ok":true}` döndürür. Veritabanına erişilemediğinde yanıt `503 {"ok":false}` olur.
+`migrate`, `db` sağlıklı olduktan sonra `drizzle/` altındaki bekleyen SQL migration’larını uygular. İlk migration `pg_trgm` uzantısını kurar. Uygulama, temizlik ve yedekleme migration tamamlandığında başlar. `migrate` için `Exited (0)` beklenir. Sağlık kontrolü `SELECT 1` çalıştırır ve `200 {"ok":true}` döndürür. Veritabanına erişilemediğinde yanıt `503 {"ok":false}` olur.
 
 1. Let’s Encrypt sertifikası yoksa `/var/www/wrapped-acme/.well-known/acme-challenge` dizinini oluştur. Geçici bir HTTP sanal sunucusunda örnekteki `server_name` ile ACME `location` bloğunu kullan. Siteyi Nginx’in `http` bağlamında etkinleştir ve `sudo nginx -t && sudo systemctl reload nginx` çalıştır.
 2. DNS yönlendirmesi tamamlandığında `sudo certbot certonly --webroot -w /var/www/wrapped-acme -d wrapped.example.com` ile sertifikayı al. Komutta gerçek alan adını kullan.
@@ -79,12 +79,22 @@ docker compose stop app
 docker compose up -d --build
 docker compose ps -a
 docker compose logs --tail=100 migrate
-docker compose logs -f --tail=100 app db backup
+docker compose logs -f --tail=100 app db cleanup backup
 ```
+
+## Veri saklama ve temizlik
+
+`cleanup` ilk başlatmada ve ardından saatte bir `npm run cleanup` çalıştırır.
+Süresi dolmuş 30 dakikalık taslaklar ve her hız sınırı kovasının kendi penceresi
+dolmuş sayaçları silinir. İşlem kayıtları 30, gönderimler ve görsel parmak
+izleri 365 gün sonra temizlenir. Gönderim silindiğinde sanatçı ve şarkı
+sıraları ile bağlı parmak izleri aynı işlemde silinir. Temizlik site trafiğine
+bağlı değildir. Son çalışmayı `docker compose logs --tail=20 cleanup` ile
+kontrol edebilirsin.
 
 ## Yedekleme ve geri yükleme
 
-`backup` servisi başlatıldığında ve her başarılı yedekten yaklaşık 24 saat sonra `pg_dump --format=custom` çalıştırır. Dosyalar doğrulandıktan sonra `./backups` altında `.dump` adıyla yayımlanır. Yedi günden eski dump’lar bir sonraki başarılı yedekten sonra silinir. Dosyalar kısıtlı izinlerle yazılır. Host üzerinde okumak için `sudo` gerekebilir.
+`backup` servisi başlatıldığında ve her başarılı yedekten yaklaşık 24 saat sonra `pg_dump --format=custom` çalıştırır. Dosyalar doğrulandıktan sonra `./backups` altında `.dump` adıyla yayımlanır. Saatlik kontrol, yedek alma başarısız olsa da arşivleri en geç 7 gün içinde siler. Arşiv yaşı yedekleme işleminin başlangıcından hesaplanır. Dosyalar kısıtlı izinlerle yazılır. Host üzerinde okumak için `sudo` gerekebilir.
 
 Bir yedeği geri yüklemek için önce mevcut veritabanını ayrıca yedekle. Aşağıdaki örnekte `wrapped-YYYYMMDDTHHMMSSZ-ARCHIVE.dump` yerine seçtiğin arşivin adını yaz. Komutlar, seçilen veritabanını silip yeniden oluşturur. Hedef adı ve arşivi doğruladıktan sonra bakım penceresinde çalıştır.
 
@@ -92,7 +102,7 @@ Bir yedeği geri yüklemek için önce mevcut veritabanını ayrıca yedekle. A�
 docker compose exec backup pg_restore --list /backups/wrapped-YYYYMMDDTHHMMSSZ-ARCHIVE.dump
 docker compose stop app
 docker compose exec backup sh /usr/local/bin/wrapped-backup
-docker compose stop backup
+docker compose stop backup cleanup
 docker compose exec db sh -ec '
   dropdb --maintenance-db=template1 --force -U "$POSTGRES_USER" "$POSTGRES_DB"
   createdb --maintenance-db=template1 -U "$POSTGRES_USER" "$POSTGRES_DB"
@@ -102,12 +112,14 @@ sudo cat ./backups/wrapped-YYYYMMDDTHHMMSSZ-ARCHIVE.dump | \
     pg_restore --exit-on-error --single-transaction --no-owner \
       -U "$POSTGRES_USER" -d "$POSTGRES_DB"
   '
+docker compose run --rm migrate
+docker compose run --rm cleanup npm run cleanup
 docker compose up -d
 docker compose ps -a
 curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-`pg_restore` hata verirse uygulamayı kapalı tut ve geri yükleme hatasını gider. `docker compose up -d` bekleyen migration’ları çalıştırır. Panel üzerinden geri yüklenen kayıtları kontrol et.
+`pg_restore` hata verirse uygulamayı kapalı tut ve geri yükleme hatasını gider. Bekleyen migration’ları uygula ve uygulama ile yedeklemeyi açmadan önce süresi dolmuş kayıtları temizle. Arşiv alındıktan sonra yerine getirilen silme taleplerini geri yüklenen veritabanında da uygula. Panel üzerinden geri yüklenen kayıtları kontrol et.
 
 ## Staging’de sahte veriler
 

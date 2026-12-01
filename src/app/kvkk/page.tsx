@@ -158,22 +158,34 @@ async function KvkkBody() {
           </li>
           <li>
             <strong className="font-semibold text-ink">Okuma taslakları:</strong>{" "}
-            Onay bekleyen geçici taslaklar en fazla 30 dakika tutulur ve
-            otomatik silinir.
+            30 dakika sonra geçersiz olur. Süresi dolan taslaklar saatlik
+            temizlikte silinir.
           </li>
           <li>
             <strong className="font-semibold text-ink">
               Hız sınırı (HMAC-IP) kayıtları:
             </strong>{" "}
-            İlgili zaman penceresi dolduğunda (en fazla 24 saat içinde)
-            temizlenir.
+            İlgili zaman penceresi (15 dakika, 1 saat veya 24 saat) dolduktan
+            sonra saatlik temizlikte silinir.
           </li>
           <li>
             <strong className="font-semibold text-ink">
-              Anonim müzik istatistikleri ve görsel parmak izleri:
+              Onaylanan gönderimler ve görsel parmak izleri:
             </strong>{" "}
-            {SITE.name} {SITE.year} yayını süresince (en fazla 1 yıl) saklanır,
-            ardından silinir veya tamamen anonimleştirilir.
+            Kişisel kart verileri, bağlantı özeti ve görsel parmak izleri
+            oluşturulduklarından 365 gün sonra saatlik temizlikte silinir.
+            Bir gönderim silindiğinde ona bağlı parmak izleri de silinir.
+            Kampüs istatistikleri kalan gönderimlerden yeniden hesaplanır.
+          </li>
+          <li>
+            <strong className="font-semibold text-ink">İşlem kayıtları:</strong>{" "}
+            İşlem sonucu ve hata kategorisi gibi sistem kayıtları 30 gün sonra
+            saatlik temizlikte silinir.
+          </li>
+          <li>
+            <strong className="font-semibold text-ink">Yedekler:</strong>{" "}
+            Veritabanı yedekleri en fazla 7 gün tutulur. Veritabanından silinen
+            veriler en geç 7 gün içinde yedeklerden de kalkar.
           </li>
         </ul>
       </section>

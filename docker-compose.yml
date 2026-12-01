@@ -64,6 +64,20 @@ services:
         condition: service_healthy
     restart: "no"
 
+  cleanup:
+    build:
+      context: .
+      target: tooling
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+    command: ["sh", "-ec", "while :; do npm run cleanup; sleep 3600; done"]
+    networks: [database]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   backup:
     image: postgres:17
     entrypoint: ["sh", "/usr/local/bin/wrapped-backup", "schedule"]

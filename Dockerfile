@@ -8,7 +8,7 @@ COPY drizzle.config.ts ./
 COPY drizzle ./drizzle
 COPY src/server ./src/server
 COPY src/config/site.ts ./src/config/site.ts
-COPY scripts/hash-admin-password.ts scripts/seed-fake*.ts ./scripts/
+COPY scripts/cleanup.ts scripts/hash-admin-password.ts scripts/seed-fake*.ts ./scripts/
 USER node
 CMD ["npm", "run", "db:migrate"]
 

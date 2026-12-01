@@ -82,9 +82,11 @@ export const submissionTracks = pgTable("submission_tracks", {
 
 export const imageHashes = pgTable("image_hashes", {
   hash: bigint("hash", { mode: "bigint" }).primaryKey(),
-  submissionId: uuid("submission_id").references(() => submissions.id, { onDelete: "set null" }),
+  submissionId: uuid("submission_id").references(() => submissions.id, { onDelete: "cascade" }),
   createdAt: createdAt(),
-});
+}, (table) => [
+  index("image_hashes_submission_id_idx").on(table.submissionId),
+]);
 
 export const drafts = pgTable("drafts", {
   id: uuid("id").primaryKey().defaultRandom(),

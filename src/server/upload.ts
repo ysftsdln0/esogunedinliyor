@@ -17,7 +17,7 @@ import { recordEvent } from "./events";
 import { logError } from "./log";
 import { findDuplicateIndexes, normalizeImages, readUploads } from "./images";
 import { normalizeGenre, normalizeName } from "./normalize";
-import { consumeRateLimit, pruneRateLimits } from "./rate-limit";
+import { consumeRateLimit } from "./rate-limit";
 import { drafts, faculties, imageHashes, submissionArtists, submissionTracks, submissions } from "./schema";
 import type { MusicCatalog } from "./spotify";
 import { computePersonalStats } from "./stats";
@@ -151,7 +151,6 @@ export async function parseScreenshotsCore(
   const [draft] = await db.insert(drafts)
     .values({ payload: toJson(parsed), hashes: accepted.map(({ hash }) => hash), expiresAt })
     .returning({ id: drafts.id });
-  await pruneRateLimits(db, now);
   await recordEvent(db, "parse_ok", { images: accepted.length, confidence: parsed.confidence }, now);
 
   return {
