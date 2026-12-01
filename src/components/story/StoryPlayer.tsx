@@ -2,13 +2,14 @@
 
 import {
   AnimatePresence,
+  LazyMotion,
   MotionConfig,
-  motion,
   useMotionValue,
   useReducedMotion,
   type MotionValue,
   type Variants,
 } from "motion/react";
+import * as m from "motion/react-m";
 import Link from "next/link";
 import {
   useCallback,
@@ -57,6 +58,9 @@ type StoryPlayerProps = {
 
 const HOLD_DELAY_MS = 220;
 const PREV_ZONE = 0.3;
+
+const loadMotionFeatures = () =>
+  import("@/components/story/motion-features").then((mod) => mod.default);
 
 function subscribeVisibility(onChange: () => void) {
   document.addEventListener("visibilitychange", onChange);
@@ -303,7 +307,8 @@ export function StoryPlayer({
   const chromeColor = card.tone === "dark" ? "text-paper" : "text-ink";
 
   return (
-    <MotionConfig reducedMotion="user">
+    <LazyMotion features={loadMotionFeatures} strict>
+      <MotionConfig reducedMotion="user">
       <div
         ref={player}
         tabIndex={embedded ? -1 : undefined}
@@ -322,7 +327,7 @@ export function StoryPlayer({
           aria-label="ESOGÜ kampüs hikâyesi"
         >
           <AnimatePresence initial={false} custom={direction}>
-            <motion.div
+            <m.div
               key={card.id}
               custom={direction}
               variants={reduceMotion ? reducedCardVariants : cardVariants}
@@ -332,7 +337,7 @@ export function StoryPlayer({
               className="absolute inset-0 will-change-transform"
             >
               {card.render({ restart })}
-            </motion.div>
+            </m.div>
           </AnimatePresence>
 
           {embedded && (
@@ -452,7 +457,8 @@ export function StoryPlayer({
           </p>
         </div>
       </div>
-    </MotionConfig>
+      </MotionConfig>
+    </LazyMotion>
   );
 }
 
@@ -471,7 +477,7 @@ function ProgressBars({
         <div key={i} className="h-[0.8cqw] max-h-1 min-h-[3px] flex-1 overflow-hidden rounded-full bg-current/25">
           {i < index && <div className="h-full w-full bg-current" />}
           {i === index && (
-            <motion.div
+            <m.div
               className="h-full w-full origin-left bg-current"
               style={{ scaleX: progress }}
             />

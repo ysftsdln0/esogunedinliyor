@@ -1,14 +1,11 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { CoverArt } from "@/components/CoverArt";
 import { ShareButton } from "@/components/share/ShareButton";
 import { CountUp } from "@/components/story/CountUp";
-import {
-  ConfettiBurst,
-  Sparkle,
-  Starburst,
-} from "@/components/story/StoryDecor";
+import { ConfettiBurst } from "@/components/story/ConfettiBurst";
+import { Sparkle, Starburst } from "@/components/story/StoryDecor";
 import {
   popBounce,
   rise,
@@ -51,7 +48,7 @@ export function PersonalCard({ campus, personal, onRestart }: PersonalCardProps)
         className="absolute bottom-[16cqw] right-[4cqw] -z-10 size-[5.5cqw]"
       />
 
-      <motion.div
+      <m.div
         variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
@@ -63,7 +60,7 @@ export function PersonalCard({ campus, personal, onRestart }: PersonalCardProps)
           <AnonymousSummary year={campus.year} />
         )}
 
-        <motion.div
+        <m.div
           variants={rise}
           className="mt-[3.5cqw] flex shrink-0 gap-[2.4cqw]"
         >
@@ -88,8 +85,8 @@ export function PersonalCard({ campus, personal, onRestart }: PersonalCardProps)
             </svg>
             Baştan izle
           </button>
-        </motion.div>
-      </motion.div>
+        </m.div>
+      </m.div>
     </CardShell>
   );
 }
@@ -107,25 +104,25 @@ function PersonalSummary({
   return (
     <>
       <div className="flex shrink-0 items-center gap-[4cqw]">
-        <motion.div variants={popBounce} className="shrink-0">
+        <m.div variants={popBounce} className="shrink-0">
           <CoverArt
             name={personal.topArtist.name}
             imageUrl={personal.topArtist.imageUrl}
             className="size-[25cqw] rounded-[2.4cqw] border-2 border-ink shadow-[4px_4px_0_#0b0b0b]"
             alt={`${personal.topArtist.name} kapak görseli`}
           />
-        </motion.div>
+        </m.div>
         <div className="min-w-0 flex-1">
-          <motion.p
+          <m.p
             variants={rise}
             className="text-[3.3cqw] font-semibold text-ink/75"
           >
             Sen ve ESOGÜ · {campus.year}
-          </motion.p>
+          </m.p>
           <MaskLine className="headline mt-[1cqw] text-[9.5cqw] uppercase tabular-nums">
             Top %{personal.listenerTopPercent} dinleyici
           </MaskLine>
-          <motion.p
+          <m.p
             variants={rise}
             className="mt-[1.4cqw] text-[3.5cqw] font-semibold leading-snug text-ink/90"
           >
@@ -139,11 +136,11 @@ function PersonalSummary({
                 </span>
               </>
             )}
-          </motion.p>
+          </m.p>
         </div>
       </div>
 
-      <motion.div
+      <m.div
         variants={slamIn}
         className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col rounded-[3.2cqw] border-2 border-ink bg-ink p-[4.2cqw] text-paper shadow-[5px_5px_0_#3d2bff]"
       >
@@ -232,7 +229,7 @@ function PersonalSummary({
             </span>
           </div>
         </div>
-      </motion.div>
+      </m.div>
     </>
   );
 }
@@ -243,33 +240,33 @@ function AnonymousSummary({ year }: { year: number }) {
   return (
     <>
       <div className="flex shrink-0 items-center gap-[4cqw]">
-        <motion.div
+        <m.div
           variants={popBounce}
           aria-hidden="true"
           className="grid size-[24cqw] shrink-0 place-items-center rounded-[2.2cqw] border-2 border-dashed border-ink/50 bg-paper/40"
         >
           <span className="headline text-[11cqw] text-ink/55">?</span>
-        </motion.div>
+        </m.div>
         <div className="min-w-0 flex-1">
-          <motion.p
+          <m.p
             variants={rise}
             className="text-[3.3cqw] font-semibold text-ink/75"
           >
             Sen ve ESOGÜ · {year}
-          </motion.p>
+          </m.p>
           <MaskLine className="headline mt-[1cqw] text-[9cqw] uppercase">
             Burada sen olacaksın
           </MaskLine>
-          <motion.p
+          <m.p
             variants={rise}
             className="mt-[1.2cqw] text-[3.4cqw] font-medium leading-snug text-ink/80"
           >
             Wrapped’ını yükleyince burada sen olacaksın
-          </motion.p>
+          </m.p>
         </div>
       </div>
 
-      <motion.div
+      <m.div
         variants={slamIn}
         className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col rounded-[3.2cqw] border-2 border-ink bg-ink p-[4.2cqw] text-paper shadow-[5px_5px_0_#3d2bff]"
       >
@@ -350,7 +347,7 @@ function AnonymousSummary({ year }: { year: number }) {
             </p>
           </div>
         </div>
-      </motion.div>
+      </m.div>
     </>
   );
 }

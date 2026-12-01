@@ -1,12 +1,13 @@
-import { getFontEmbedCSS, toBlob } from "html-to-image";
-
 export const SHARE_IMAGE_SIZE = { width: 1080, height: 1920 } as const;
 
 export type ShareOutcome = "shared" | "downloaded" | "cancelled";
 
 /** Paylaşım kartını 1080×1920 PNG'ye çevirir. */
 export async function renderShareImage(node: HTMLElement): Promise<Blob> {
-  await document.fonts.ready;
+  const [{ getFontEmbedCSS, toBlob }] = await Promise.all([
+    import("html-to-image"),
+    document.fonts.ready,
+  ]);
 
   const options = {
     ...SHARE_IMAGE_SIZE,

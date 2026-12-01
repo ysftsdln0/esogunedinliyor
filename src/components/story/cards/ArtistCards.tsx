@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { CoverArt } from "@/components/CoverArt";
 import { CountUp } from "@/components/story/CountUp";
 import {
@@ -71,7 +71,7 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
         className="absolute bottom-[20cqw] right-[5cqw] -z-10 size-[5.5cqw]"
       />
 
-      <motion.div
+      <m.div
         variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
@@ -79,27 +79,27 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
       >
         <div>
           <MaskLine className="headline text-[11.5cqw] uppercase">Bu yıl</MaskLine>
-          <motion.div variants={slamIn} className="mt-[0.8cqw] shrink-0">
+          <m.div variants={slamIn} className="mt-[0.8cqw] shrink-0">
             <CountUp
               value={campus.participants}
               duration={1}
               delay={0.08}
               className="headline block text-[31cqw] leading-[0.88]! text-lime drop-shadow-[0_4px_0_rgba(11,11,11,0.35)]"
             />
-          </motion.div>
+          </m.div>
           <MaskLine className="headline mt-[0.8cqw] text-[11.5cqw] uppercase">
             ESOGÜ’lü katıldı
           </MaskLine>
         </div>
 
         {mosaic.length > 0 && (
-          <motion.div
+          <m.div
             variants={stagger(0.14, 0.035)}
             aria-hidden="true"
             className="grid grid-cols-4 gap-[2.4cqw]"
           >
             {mosaic.map((tile, i) => (
-              <motion.div key={tile.key} variants={popBounce}>
+              <m.div key={tile.key} variants={popBounce}>
                 <div
                   style={{
                     transform: `rotate(${MOSAIC_TILTS[i % MOSAIC_TILTS.length]}deg)`,
@@ -111,12 +111,12 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
                     className="rounded-[1.8cqw] ring-[1.5px] ring-ink/60 shadow-[2px_3px_0_rgba(11,11,11,0.45)]"
                   />
                 </div>
-              </motion.div>
+              </m.div>
             ))}
-          </motion.div>
+          </m.div>
         )}
 
-        <motion.div
+        <m.div
           variants={rise}
           className="grid grid-cols-[1.5fr_0.85fr] gap-[4cqw] border-t border-paper/25 pt-[3.6cqw]"
         >
@@ -136,8 +136,8 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
               {formatYears(years)} yıl
             </p>
           </div>
-        </motion.div>
-      </motion.div>
+        </m.div>
+      </m.div>
     </CardShell>
   );
 }
@@ -166,7 +166,7 @@ export function TopArtistCard({ campus }: { campus: CampusStats }) {
         className="absolute left-[5cqw] top-[23cqw] z-10 size-[5cqw]"
       />
 
-      <motion.div
+      <m.div
         variants={stagger(0.05, 0.06)}
         initial="hidden"
         animate="show"
@@ -182,15 +182,15 @@ export function TopArtistCard({ campus }: { campus: CampusStats }) {
             />
             <CardLead className="text-paper/85">Kampüsün bir numarası</CardLead>
           </div>
-          <motion.span
+          <m.span
             variants={stampIn}
             className="headline inline-flex items-center justify-center rounded-[2cqw] bg-lime px-[2.8cqw] py-[0.8cqw] text-[8.5cqw] text-ink tabular-nums shadow-[3px_3px_0_#ff4fb6]"
           >
             #1
-          </motion.span>
+          </m.span>
         </div>
 
-        <motion.div
+        <m.div
           initial={{ opacity: 0, scale: 1.12 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.62, delay: 0.08, ease: EASE }}
@@ -202,7 +202,7 @@ export function TopArtistCard({ campus }: { campus: CampusStats }) {
             fill
             alt={`${top.name} kapak görseli`}
           />
-        </motion.div>
+        </m.div>
 
         <div className="mt-[4cqw] shrink-0">
           <MaskLine
@@ -211,21 +211,21 @@ export function TopArtistCard({ campus }: { campus: CampusStats }) {
           >
             {top.name}
           </MaskLine>
-          <motion.p
+          <m.p
             variants={rise}
             className="mt-[2.2cqw] text-[4.8cqw] font-medium leading-snug text-lime"
           >
             {describeShare(top.topListShare)} onu top 5’ine koydu
-          </motion.p>
-          <motion.p
+          </m.p>
+          <m.p
             variants={rise}
             className="mt-[1.2cqw] text-[3.5cqw] font-normal text-paper/75 tabular-nums"
           >
             {formatNumber(top.firstPlaceCount)} kişinin bir numarası ·{" "}
             {formatShare(top.topListShare)} top listede
-          </motion.p>
+          </m.p>
         </div>
-      </motion.div>
+      </m.div>
     </CardShell>
   );
 }
@@ -256,7 +256,7 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
         className="absolute right-[7cqw] top-[18cqw] -z-10 size-[5.5cqw]"
       />
 
-      <motion.div
+      <m.div
         variants={stagger(0.05, 0.045)}
         initial="hidden"
         animate="show"
@@ -266,7 +266,7 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
           Top 10 sanatçı
         </MaskLine>
 
-        <motion.div
+        <m.div
           variants={slamIn}
           className="mt-[3.2cqw] flex shrink-0 items-center gap-[3cqw] rounded-[2.6cqw] border-2 border-ink bg-ink px-[3cqw] py-[2.4cqw] text-lime shadow-[4px_4px_0_#c6f432]"
         >
@@ -292,14 +292,14 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
               {formatShare(first.topListShare)}
             </span>
           </div>
-        </motion.div>
+        </m.div>
 
-        <motion.ol
+        <m.ol
           variants={stagger(0.15, 0.038)}
           className="mt-[2.4cqw] flex min-h-0 flex-1 flex-col justify-between"
         >
           {rest.map((artist) => (
-            <motion.li
+            <m.li
               key={artist.rank}
               variants={slideIn}
               className="flex flex-1 items-center gap-[2.8cqw] border-b border-ink/18 py-[0.8cqw] last:border-b-0"
@@ -318,10 +318,10 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
               <span className="shrink-0 text-[3.5cqw] font-semibold text-ink/85 tabular-nums">
                 {formatShare(artist.topListShare)}
               </span>
-            </motion.li>
+            </m.li>
           ))}
-        </motion.ol>
-      </motion.div>
+        </m.ol>
+      </m.div>
     </CardShell>
   );
 }
