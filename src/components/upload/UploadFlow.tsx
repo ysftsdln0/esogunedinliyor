@@ -5,42 +5,50 @@ import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
+  type ChangeEvent,
+  type DragEvent,
   type FormEvent,
 } from "react";
-import { CoverArt } from "@/components/CoverArt";
 import { PersonalCardView } from "@/components/card/PersonalCardView";
-import { TurnstileWidget } from "@/components/upload/TurnstileWidget";
-import { WrappedCardExamples } from "@/components/upload/WrappedCardExamples";
+import {
+  OcrStep,
+  type OcrProgressSummary,
+  type OcrStepError,
+  type SelectedImageItem,
+} from "@/components/upload/OcrStep";
+import {
+  ReviewStep,
+  type EditableArtist,
+  type EditableTrack,
+} from "@/components/upload/ReviewStep";
 import { SITE } from "@/config/site";
+import type { FieldConfidence, OcrDraft } from "@/lib/ocr/types";
 import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
   CLASS_YEARS,
-  MAX_GENRE_LENGTH,
+  MAX_IMAGES,
   MAX_LIST_ITEMS,
-  MAX_MINUTES,
-  MAX_NAME_LENGTH,
-  TURNSTILE_ACTIONS,
   type ActionError,
   type ClassYear,
+  type EntryMethod,
   type FacultyOption,
   type SubmitErrorCode,
   type UploadStatus,
 } from "@/lib/upload-contract";
+import {
+  moveItem,
+  remapServerFieldErrors,
+  validateUploadForm,
+} from "@/lib/upload-form";
 import { submitWrapped } from "@/server/actions/upload";
 
 type UploadFlowProps = {
   status: UploadStatus;
   faculties: FacultyOption[];
   ownCardPath: string | null;
-};
-
-type EditableTrack = {
-  id: string;
-  title: string;
-  artist: string;
-  missingArtist: boolean;
 };
 
 type Step = 1 | 2 | 3 | 4;
@@ -58,12 +66,10 @@ const STEP_ANNOUNCEMENTS: Record<Step, string> = {
   4: "Tamamlandı: Wrapped’ın eklendi",
 };
 
-function formatRetryWait(seconds: number): string {
-  if (seconds >= 120) {
-    return `Yaklaşık ${Math.ceil(seconds / 60)} dakika sonra tekrar dene.`;
-  }
-  return `${seconds} saniye sonra tekrar dene.`;
-}
+const HEIC_ONLY_ERROR =
+  "HEIC/HEIF biçimi tarayıcıda okunamıyor. Ekran görüntüsünü JPEG, PNG veya WebP olarak kaydet ya da bilgileri elle gir.";
+const NOTHING_READ_ERROR =
+  "Seçilen görsellerde Spotify Wrapped kartı okunamadı. Daha net bir ekran görüntüsü dene ya da bilgileri elle gir.";
 
 function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
   return {
@@ -88,6 +94,15 @@ function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
   };
 }
 
+async function readFileHeaderBytes(file: File): Promise<Uint8Array | undefined> {
+  try {
+    const buffer = await file.slice(0, 12).arrayBuffer();
+    return new Uint8Array(buffer);
+  } catch {
+    return undefined;
+  }
+}
+
 export function UploadFlow({
   status,
   faculties,
@@ -102,47 +117,112 @@ export function UploadFlow({
   const [classYear, setClassYear] = useState<ClassYear | "">("");
   const [step1Error, setStep1Error] = useState<string | null>(null);
 
-  // Step 3
+  // Step 2 (OCR)
+  const [images, setImages] = useState<SelectedImageItem[]>([]);
+  const [dragActive, setDragActive] = useState(false);
+  const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<OcrProgressSummary | null>(null);
+  const [ocrCancelled, setOcrCancelled] = useState(false);
+  const [ocrError, setOcrError] = useState<OcrStepError | null>(null);
+
+  // Step 3 (Review)
+  const [entryMethod, setEntryMethod] = useState<EntryMethod>("manual");
+  const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null);
+  const [unreadableNotices, setUnreadableNotices] = useState<string[]>([]);
   const [kvkkConsent, setKvkkConsent] = useState(false);
-  const [artists, setArtists] = useState<string[]>([""]);
+  const [artists, setArtists] = useState<EditableArtist[]>([
+    { id: "artist-init", value: "", confidence: null },
+  ]);
+  const [missingArtistsFromOcr, setMissingArtistsFromOcr] = useState(false);
   const [tracks, setTracks] = useState<EditableTrack[]>([]);
   const [minutesInput, setMinutesInput] = useState("");
-  const [missingMinutes, setMissingMinutes] = useState(false);
+  const [minutesConfidence, setMinutesConfidence] =
+    useState<FieldConfidence | null>(null);
+  const [missingMinutesFromOcr, setMissingMinutesFromOcr] = useState(false);
   const [topGenre, setTopGenre] = useState("");
+  const [topGenreConfidence, setTopGenreConfidence] =
+    useState<FieldConfidence | null>(null);
   const [submitToken, setSubmitToken] = useState("");
   const [submitTurnstileReset, setSubmitTurnstileReset] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<ActionError<SubmitErrorCode> | null>(null);
+  const [submitError, setSubmitError] =
+    useState<ActionError<SubmitErrorCode> | null>(null);
 
-  // Step 4 (success)
+  // Step 4 (Success)
   const [submitted, setSubmitted] = useState<{
     cardPath: string;
     personal: PersonalStats;
   } | null>(null);
   const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
 
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const replaceOnPickRef = useRef(false);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const prevStepRef = useRef<Step>(1);
   const idCounterRef = useRef(0);
+  const imagesRef = useRef<SelectedImageItem[]>([]);
+  const ocrAbortRef = useRef<AbortController | null>(null);
+  const ocrRunIdRef = useRef(0);
+
+  const validFacultyIds = useMemo(
+    () => new Set(faculties.map((f) => f.id)),
+    [faculties],
+  );
+
+  useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+
   useEffect(() => {
     if (prevStepRef.current === step) return;
     prevStepRef.current = step;
     stepHeadingRef.current?.focus({ preventScroll: true });
   }, [step]);
 
+  useEffect(
+    () => () => {
+      ocrAbortRef.current?.abort();
+      ocrAbortRef.current = null;
+      for (const item of imagesRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    },
+    [],
+  );
+
   function goToStep(nextStep: Step) {
     setStep(nextStep);
     setStepAnnouncement(STEP_ANNOUNCEMENTS[nextStep]);
   }
 
-  const nextId = () => {
+  const nextId = (prefix = "item") => {
     idCounterRef.current += 1;
-    return `item-${idCounterRef.current}`;
+    return `${prefix}-${idCounterRef.current}`;
   };
 
   const handleSubmitToken = useCallback((token: string) => {
     setSubmitToken(token);
   }, []);
+
+  function clearFieldError(keys: string[]) {
+    setSubmitError((prev) => {
+      if (!prev || prev.code !== "invalid_input" || !prev.fieldErrors) {
+        return prev;
+      }
+      const nextErrors = { ...prev.fieldErrors };
+      let changed = false;
+      for (const key of keys) {
+        if (key in nextErrors) {
+          delete nextErrors[key];
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      if (Object.keys(nextErrors).length === 0) return null;
+      return { ...prev, fieldErrors: nextErrors };
+    });
+  }
 
   function handleStep1Next(event: FormEvent) {
     event.preventDefault();
@@ -154,13 +234,344 @@ export function UploadFlow({
     goToStep(2);
   }
 
+  function abortOngoingOcr() {
+    if (ocrAbortRef.current) {
+      ocrAbortRef.current.abort();
+      ocrAbortRef.current = null;
+    }
+  }
+
+  async function executeBrowserOcr(targetImages: SelectedImageItem[]) {
+    if (targetImages.length === 0) return;
+
+    abortOngoingOcr();
+    const runId = ocrRunIdRef.current + 1;
+    ocrRunIdRef.current = runId;
+    const controller = new AbortController();
+    ocrAbortRef.current = controller;
+
+    setOcrRunning(true);
+    setOcrCancelled(false);
+    setOcrError(null);
+    setOcrProgress({
+      stage: "loading_engine",
+      currentIndex: 0,
+      totalReadable: targetImages.length,
+      overallPercent: 0,
+    });
+    setImages((prev) =>
+      prev.map((item) => ({ ...item, status: "pending", progress: 0 })),
+    );
+
+    try {
+      // OCR kütüphanesi yalnızca görsel seçildiğinde / okunurken dinamik yüklenir.
+      const ocr = await import("@/lib/ocr");
+      if (controller.signal.aborted || ocrRunIdRef.current !== runId) return;
+
+      const heicIds = new Set<string>();
+      const heicNotices: string[] = [];
+      const readableEntries: {
+        item: SelectedImageItem;
+        displayIndex: number;
+      }[] = [];
+
+      for (let i = 0; i < targetImages.length; i += 1) {
+        const item = targetImages[i];
+        const headerBytes = await readFileHeaderBytes(item.file);
+        if (controller.signal.aborted || ocrRunIdRef.current !== runId) return;
+        if (ocr.isUnsupportedHeicFile(item.file, headerBytes)) {
+          heicIds.add(item.id);
+          heicNotices.push(
+            `#${i + 1} (${item.file.name}) — HEIC biçimi desteklenmez`,
+          );
+        } else {
+          readableEntries.push({ item, displayIndex: i + 1 });
+        }
+      }
+
+      if (heicIds.size > 0) {
+        setImages((prev) =>
+          prev.map((item) =>
+            heicIds.has(item.id)
+              ? { ...item, status: "heic", progress: 1 }
+              : item,
+          ),
+        );
+      }
+
+      if (readableEntries.length === 0) {
+        setOcrError({
+          code: "heic_only",
+          message: HEIC_ONLY_ERROR,
+          retryable: false,
+        });
+        return;
+      }
+
+      setOcrProgress({
+        stage: "loading_engine",
+        currentIndex: 0,
+        totalReadable: readableEntries.length,
+        overallPercent: 0,
+      });
+
+      const readableFiles = readableEntries.map((entry) => entry.item.file);
+      const draft = await ocr.runOcr(readableFiles, {
+        signal: controller.signal,
+        onProgress: ({ imageIndex, ratio }) => {
+          if (controller.signal.aborted || ocrRunIdRef.current !== runId) {
+            return;
+          }
+          const activeEntry = readableEntries[imageIndex];
+          const overall = Math.round(
+            ((imageIndex + ratio) / readableEntries.length) * 100,
+          );
+          setOcrProgress({
+            stage: "reading",
+            currentIndex: imageIndex,
+            totalReadable: readableEntries.length,
+            overallPercent: Math.min(100, Math.max(0, overall)),
+          });
+
+          if (activeEntry) {
+            setImages((prev) =>
+              prev.map((item) => {
+                if (item.id === activeEntry.item.id) {
+                  return {
+                    ...item,
+                    status: ratio >= 1 ? "done" : "reading",
+                    progress: ratio,
+                  };
+                }
+                const entryIdx = readableEntries.findIndex(
+                  (entry) => entry.item.id === item.id,
+                );
+                if (entryIdx !== -1 && entryIdx < imageIndex) {
+                  return { ...item, status: "done", progress: 1 };
+                }
+                return item;
+              }),
+            );
+          }
+        },
+      });
+
+      if (controller.signal.aborted || ocrRunIdRef.current !== runId) return;
+
+      const unreadableIdSet = new Set<string>();
+      const unreadableList: string[] = [...heicNotices];
+      for (const idx of draft.unreadableImages) {
+        const entry = readableEntries[idx];
+        if (entry) {
+          unreadableIdSet.add(entry.item.id);
+          unreadableList.push(
+            `#${entry.displayIndex} (${entry.item.file.name}) — Wrapped kartı algılanamadı`,
+          );
+        }
+      }
+
+      setImages((prev) =>
+        prev.map((item) => {
+          if (heicIds.has(item.id)) {
+            return { ...item, status: "heic", progress: 1 };
+          }
+          if (unreadableIdSet.has(item.id)) {
+            return { ...item, status: "unreadable", progress: 1 };
+          }
+          return { ...item, status: "done", progress: 1 };
+        }),
+      );
+
+      if (draft.recognizedCards.length === 0) {
+        setOcrError({
+          code: "nothing_read",
+          message: NOTHING_READ_ERROR,
+          retryable: true,
+        });
+        return;
+      }
+
+      // Adım 3 alanlarını OcrDraft ile doldur
+      setEntryMethod("ocr");
+      setOcrDraft(draft);
+      setUnreadableNotices(unreadableList);
+      setArtists(
+        draft.topArtists.length > 0
+          ? draft.topArtists.map((artist) => ({
+              id: nextId("artist"),
+              value: artist.value,
+              confidence: artist.confidence,
+            }))
+          : [{ id: nextId("artist"), value: "", confidence: null }],
+      );
+      setMissingArtistsFromOcr(draft.topArtists.length === 0);
+      setTracks(
+        draft.topTracks.map((track) => ({
+          id: nextId("track"),
+          title: track.title,
+          artist: track.artist ?? "",
+          confidence: track.confidence,
+          missingArtist: track.artist === null,
+        })),
+      );
+      setMinutesInput(
+        draft.minutes !== null ? String(draft.minutes.value) : "",
+      );
+      setMinutesConfidence(draft.minutes?.confidence ?? null);
+      setMissingMinutesFromOcr(draft.minutes === null);
+      setTopGenre(draft.topGenre?.value ?? "");
+      setTopGenreConfidence(draft.topGenre?.confidence ?? null);
+      setSubmitError(null);
+      setSubmitToken("");
+      setSubmitTurnstileReset((k) => k + 1);
+      goToStep(3);
+    } catch (error) {
+      if (ocrRunIdRef.current !== runId) return;
+
+      const isAbort =
+        controller.signal.aborted ||
+        (error instanceof Error &&
+          "code" in error &&
+          (error as { code: unknown }).code === "aborted");
+      if (isAbort) {
+        setOcrCancelled(true);
+        setOcrError(null);
+        return;
+      }
+
+      const code =
+        error instanceof Error &&
+        "code" in error &&
+        typeof (error as { code: unknown }).code === "string"
+          ? (error as { code: string }).code
+          : "ocr_failed";
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "Görseller okunurken beklenmedik bir hata oluştu. Tekrar dene ya da bilgileri elle gir.";
+
+      setOcrError({
+        code,
+        message,
+        retryable: code !== "unsupported_environment" && code !== "no_files",
+      });
+    } finally {
+      if (ocrRunIdRef.current === runId) {
+        ocrAbortRef.current = null;
+        setOcrRunning(false);
+        setOcrProgress(null);
+      }
+    }
+  }
+
+  function addSelectedFiles(fileList: FileList | File[], replaceExisting: boolean) {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0 || ocrRunning) return;
+
+    setSelectionNotice(null);
+    setOcrError(null);
+    setOcrCancelled(false);
+
+    let base: SelectedImageItem[];
+    if (replaceExisting) {
+      for (const old of imagesRef.current) {
+        URL.revokeObjectURL(old.previewUrl);
+      }
+      base = [];
+    } else {
+      base = [...imagesRef.current];
+    }
+
+    const availableSlots = MAX_IMAGES - base.length;
+    if (availableSlots <= 0) {
+      setSelectionNotice(`En fazla ${MAX_IMAGES} ekran görüntüsü seçebilirsin.`);
+      return;
+    }
+
+    const acceptedFiles = incoming.slice(0, availableSlots);
+    if (incoming.length > availableSlots) {
+      setSelectionNotice(
+        `En fazla ${MAX_IMAGES} ekran görüntüsü seçebilirsin; ilk ${MAX_IMAGES} görsel alındı.`,
+      );
+    }
+
+    const added: SelectedImageItem[] = acceptedFiles.map((file) => ({
+      id: nextId("img"),
+      file,
+      previewUrl: URL.createObjectURL(file),
+      status: "pending",
+      progress: 0,
+    }));
+
+    const combined = [...base, ...added];
+    setImages(combined);
+    imagesRef.current = combined;
+    void executeBrowserOcr(combined);
+  }
+
+  function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = event.target.files;
+    const replace = replaceOnPickRef.current;
+    replaceOnPickRef.current = false;
+    if (files && files.length > 0) {
+      addSelectedFiles(files, replace);
+    }
+    event.target.value = "";
+  }
+
+  function handleDropFiles(event: DragEvent<HTMLDivElement>) {
+    if (event.dataTransfer.files && event.dataTransfer.files.length > 0) {
+      addSelectedFiles(event.dataTransfer.files, false);
+    }
+  }
+
+  function handleRemoveImage(id: string) {
+    if (ocrRunning) return;
+    setOcrError(null);
+    setOcrCancelled(false);
+    setSelectionNotice(null);
+    setImages((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+  }
+
+  function handleClearImages() {
+    if (ocrRunning) return;
+    for (const item of imagesRef.current) {
+      URL.revokeObjectURL(item.previewUrl);
+    }
+    setImages([]);
+    imagesRef.current = [];
+    setOcrError(null);
+    setOcrCancelled(false);
+    setSelectionNotice(null);
+  }
+
+  function handleCancelOcr() {
+    abortOngoingOcr();
+    setOcrCancelled(true);
+    setOcrRunning(false);
+    setOcrProgress(null);
+  }
+
   /** Elle giriş: tüm alanlar boş başlar, öğrenci Wrapped bilgilerini kendisi yazar. */
   function startManualEntry() {
-    setArtists([""]);
+    abortOngoingOcr();
+    setOcrRunning(false);
+    setOcrProgress(null);
+    setEntryMethod("manual");
+    setOcrDraft(null);
+    setUnreadableNotices([]);
+    setArtists([{ id: nextId("artist"), value: "", confidence: null }]);
+    setMissingArtistsFromOcr(false);
     setTracks([]);
     setMinutesInput("");
-    setMissingMinutes(false);
+    setMinutesConfidence(null);
+    setMissingMinutesFromOcr(false);
     setTopGenre("");
+    setTopGenreConfidence(null);
     setSubmitError(null);
     setSubmitToken("");
     setSubmitTurnstileReset((k) => k + 1);
@@ -171,33 +582,44 @@ export function UploadFlow({
     event.preventDefault();
     if (!kvkkConsent || submitting) return;
 
-    const trimmedMinutes = minutesInput.trim();
-    const numericMinutes =
-      trimmedMinutes === "" ? Number.NaN : Number(trimmedMinutes);
+    const validation = validateUploadForm(
+      {
+        facultyId,
+        classYear,
+        artists: artists.map((a) => a.value),
+        tracks: tracks.map((t) => ({ title: t.title, artist: t.artist })),
+        minutesInput,
+        topGenre,
+        kvkkConsent,
+        turnstileToken: submitToken,
+        entryMethod,
+        ocrDraft,
+      },
+      validFacultyIds,
+    );
 
-    const turnstileToken = submitToken;
+    if (!validation.ok) {
+      setSubmitError(validation.error);
+      return;
+    }
+
     setSubmitting(true);
     setSubmitError(null);
     setSubmitToken("");
 
     try {
-      const result = await submitWrapped({
-        turnstileToken,
-        facultyId,
-        classYear: classYear || null,
-        topArtists: artists.map((name) => name.trim()).filter(Boolean),
-        topTracks: tracks
-          .filter((t) => t.title.trim() || t.artist.trim())
-          .map((t) => ({ title: t.title.trim(), artist: t.artist.trim() })),
-        minutes: numericMinutes,
-        topGenre: topGenre.trim() || null,
-        kvkkConsent,
-        entryMethod: "manual",
-        ocrCorrections: 0,
-      });
+      const result = await submitWrapped(validation.payload);
 
       if (!result.ok) {
-        setSubmitError(result.error);
+        const remappedError: ActionError<SubmitErrorCode> = {
+          ...result.error,
+          fieldErrors: remapServerFieldErrors(
+            result.error.fieldErrors,
+            validation.artistIndexMap,
+            validation.trackIndexMap,
+          ),
+        };
+        setSubmitError(remappedError);
         setSubmitTurnstileReset((k) => k + 1);
         return;
       }
@@ -221,8 +643,6 @@ export function UploadFlow({
       setSubmitting(false);
     }
   }
-
-  const fieldErrors = submitError?.fieldErrors ?? {};
 
   const body = redirectingTo ? (
     <div
@@ -257,8 +677,7 @@ export function UploadFlow({
           Wrapped’ın eklendi
         </h1>
         <p className="mt-2 text-sm text-ink/80">
-          Yalnızca onayladığın özet veriler kaydedildi. Kişisel kartın
-          hazır.
+          Yalnızca onayladığın özet veriler kaydedildi. Kişisel kartın hazır.
         </p>
       </div>
 
@@ -337,7 +756,7 @@ export function UploadFlow({
         <form
           onSubmit={handleStep1Next}
           noValidate
-          className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-6 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8"
+          className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-5 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8"
         >
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-blue">
@@ -391,7 +810,7 @@ export function UploadFlow({
               </p>
             )}
             {step1Error && (
-              <p role="alert" className="text-xs font-semibold text-orange">
+              <p role="alert" className="text-xs font-semibold text-ink">
                 {step1Error}
               </p>
             )}
@@ -449,530 +868,183 @@ export function UploadFlow({
         </form>
       )}
 
-      {/* ADIM 2: Wrapped bilgilerinin nasıl girileceği */}
+      {/* ADIM 2: Görsel seç (tarayıcıda OCR) ya da elle giriş */}
       {step === 2 && (
-        <div className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-6 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-blue">
-              Adım 2 / 3
-            </p>
-            <h1
-              ref={stepHeadingRef}
-              tabIndex={-1}
-              className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
-            >
-              Wrapped’ın
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-ink/80">
-              Spotify Wrapped kartlarındaki en çok dinlediğin sanatçıları,
-              şarkıları ve dinleme dakikanı bir sonraki adımda gireceksin.
-              Ekran görüntülerin cihazından çıkmaz; sunucuya yalnızca formda
-              onayladığın bilgiler gider.
-            </p>
-          </div>
-
-          <WrappedCardExamples />
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink/10 pt-5">
-            <button
-              type="button"
-              onClick={() => goToStep(1)}
-              className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5"
-            >
-              ← Geri
-            </button>
-            <button
-              type="button"
-              onClick={startManualEntry}
-              className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#ff4fb6] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff]"
-            >
-              Elle gireceğim
-            </button>
-          </div>
-        </div>
+        <OcrStep
+          headingRef={stepHeadingRef}
+          fileInputRef={fileInputRef}
+          images={images}
+          dragActive={dragActive}
+          ocrRunning={ocrRunning}
+          ocrProgress={ocrProgress}
+          ocrCancelled={ocrCancelled}
+          ocrError={ocrError}
+          selectionNotice={selectionNotice}
+          onDragActiveChange={setDragActive}
+          onFileInputChange={handleFileInputChange}
+          onDropFiles={handleDropFiles}
+          onPickAppend={() => {
+            replaceOnPickRef.current = false;
+            fileInputRef.current?.click();
+          }}
+          onPickReplace={() => {
+            replaceOnPickRef.current = true;
+            fileInputRef.current?.click();
+          }}
+          onRemoveImage={handleRemoveImage}
+          onClearImages={handleClearImages}
+          onRunOcr={() => void executeBrowserOcr(imagesRef.current)}
+          onCancelOcr={handleCancelOcr}
+          onStartManual={startManualEntry}
+          onBack={() => {
+            abortOngoingOcr();
+            setOcrRunning(false);
+            setOcrProgress(null);
+            goToStep(1);
+          }}
+        />
       )}
 
       {/* ADIM 3: Okunan veriyi kontrol et ve düzenle */}
       {step === 3 && (
-        <form
+        <ReviewStep
+          headingRef={stepHeadingRef}
+          status={status}
+          faculties={faculties}
+          entryMethod={entryMethod}
+          ocrYear={ocrDraft?.year ?? null}
+          unreadableNotices={unreadableNotices}
+          facultyId={facultyId}
+          classYear={classYear}
+          minutesInput={minutesInput}
+          minutesConfidence={minutesConfidence}
+          missingMinutesFromOcr={missingMinutesFromOcr}
+          topGenre={topGenre}
+          topGenreConfidence={topGenreConfidence}
+          artists={artists}
+          missingArtistsFromOcr={missingArtistsFromOcr}
+          tracks={tracks}
+          kvkkConsent={kvkkConsent}
+          submitToken={submitToken}
+          submitTurnstileReset={submitTurnstileReset}
+          submitting={submitting}
+          submitError={submitError}
+          onFacultyChange={(value) => {
+            setFacultyId(value);
+            clearFieldError(["facultyId"]);
+          }}
+          onClassYearChange={(value) => {
+            setClassYear(value);
+            clearFieldError(["classYear"]);
+          }}
+          onMinutesChange={(value) => {
+            setMinutesInput(value);
+            setMinutesConfidence("high");
+            clearFieldError(["minutes"]);
+          }}
+          onTopGenreChange={(value) => {
+            setTopGenre(value);
+            setTopGenreConfidence("high");
+            clearFieldError(["topGenre"]);
+          }}
+          onArtistChange={(id, value) => {
+            const idx = artists.findIndex((item) => item.id === id);
+            setArtists((prev) =>
+              prev.map((item) =>
+                item.id === id
+                  ? { ...item, value, confidence: "high" }
+                  : item,
+              ),
+            );
+            clearFieldError(["topArtists", ...(idx >= 0 ? [`topArtists.${idx}`] : [])]);
+          }}
+          onArtistAdd={() => {
+            if (artists.length >= MAX_LIST_ITEMS) return;
+            setArtists((prev) => [
+              ...prev,
+              { id: nextId("artist"), value: "", confidence: null },
+            ]);
+          }}
+          onArtistRemove={(id) => {
+            setArtists((prev) => prev.filter((item) => item.id !== id));
+            setSubmitError((prev) =>
+              prev?.code === "invalid_input" ? null : prev,
+            );
+          }}
+          onArtistMove={(fromIndex, toIndex) => {
+            setArtists((prev) => moveItem(prev, fromIndex, toIndex));
+            setSubmitError((prev) =>
+              prev?.code === "invalid_input" ? null : prev,
+            );
+          }}
+          onTrackTitleChange={(id, value) => {
+            const idx = tracks.findIndex((item) => item.id === id);
+            setTracks((prev) =>
+              prev.map((item) =>
+                item.id === id
+                  ? { ...item, title: value, confidence: "high" }
+                  : item,
+              ),
+            );
+            clearFieldError([
+              "topTracks",
+              ...(idx >= 0 ? [`topTracks.${idx}.title`] : []),
+            ]);
+          }}
+          onTrackArtistChange={(id, value) => {
+            const idx = tracks.findIndex((item) => item.id === id);
+            setTracks((prev) =>
+              prev.map((item) =>
+                item.id === id
+                  ? {
+                      ...item,
+                      artist: value,
+                      confidence: "high",
+                      missingArtist: false,
+                    }
+                  : item,
+              ),
+            );
+            clearFieldError([
+              "topTracks",
+              ...(idx >= 0 ? [`topTracks.${idx}.artist`] : []),
+            ]);
+          }}
+          onTrackAdd={() => {
+            if (tracks.length >= MAX_LIST_ITEMS) return;
+            setTracks((prev) => [
+              ...prev,
+              {
+                id: nextId("track"),
+                title: "",
+                artist: "",
+                confidence: null,
+                missingArtist: false,
+              },
+            ]);
+          }}
+          onTrackRemove={(id) => {
+            setTracks((prev) => prev.filter((item) => item.id !== id));
+            setSubmitError((prev) =>
+              prev?.code === "invalid_input" ? null : prev,
+            );
+          }}
+          onTrackMove={(fromIndex, toIndex) => {
+            setTracks((prev) => moveItem(prev, fromIndex, toIndex));
+            setSubmitError((prev) =>
+              prev?.code === "invalid_input" ? null : prev,
+            );
+          }}
+          onKvkkChange={(checked) => {
+            setKvkkConsent(checked);
+            if (submitError?.code === "consent_required") {
+              setSubmitError(null);
+            }
+          }}
+          onSubmitToken={handleSubmitToken}
+          onBack={() => goToStep(2)}
           onSubmit={handleSubmit}
-          noValidate
-          className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-6 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-blue">
-                Adım 3 / 3
-              </p>
-              <h1
-                ref={stepHeadingRef}
-                tabIndex={-1}
-                className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
-              >
-                Kontrol et
-              </h1>
-              <p className="mt-2 text-sm leading-relaxed text-ink/80">
-                Wrapped kartlarındaki bilgileri aşağıya gir. Göndermeden önce
-                her alanı kontrol et; yalnızca burada onayladığın bilgiler
-                kaydedilir.
-              </p>
-            </div>
-          </div>
-
-          {/* Fakülte & Sınıf hızlı düzenleme */}
-          <div className="grid gap-4 rounded-2xl border-2 border-ink/15 bg-ink/[0.03] p-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="review-faculty"
-                className="block text-xs font-bold uppercase tracking-wide text-ink/80"
-              >
-                Fakülte *
-              </label>
-              <select
-                id="review-faculty"
-                value={facultyId}
-                onChange={(event) => setFacultyId(event.target.value)}
-                className={`h-11 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                  fieldErrors.facultyId ? "border-orange" : "border-ink"
-                }`}
-              >
-                <option value="">Fakülte seç…</option>
-                {faculties.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.facultyId && (
-                <p className="text-xs font-semibold text-orange">
-                  {fieldErrors.facultyId}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="review-class-year"
-                className="block text-xs font-bold uppercase tracking-wide text-ink/80"
-              >
-                Sınıf (isteğe bağlı)
-              </label>
-              <select
-                id="review-class-year"
-                value={classYear}
-                onChange={(event) =>
-                  setClassYear(event.target.value as ClassYear | "")
-                }
-                className={`h-11 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                  fieldErrors.classYear ? "border-orange" : "border-ink"
-                }`}
-              >
-                <option value="">Belirtmek istemiyorum</option>
-                {CLASS_YEARS.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.classYear && (
-                <p className="text-xs font-semibold text-orange">
-                  {fieldErrors.classYear}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Dakika + Top Tür */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="review-minutes"
-                className="flex items-center justify-between text-sm font-bold text-ink"
-              >
-                <span>
-                  Dinleme dakikası <span className="text-pink">*</span>
-                </span>
-                {missingMinutes && !minutesInput.trim() && (
-                  <span className="rounded bg-orange/25 px-2 py-0.5 text-[11px] font-bold text-ink">
-                    Okunamadı
-                  </span>
-                )}
-              </label>
-              <input
-                id="review-minutes"
-                name="minutes"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={MAX_MINUTES}
-                step={1}
-                required
-                placeholder="Örn. 34500"
-                value={minutesInput}
-                onChange={(event) => setMinutesInput(event.target.value)}
-                className={`h-11 w-full rounded-xl border-2 bg-paper px-3.5 text-sm font-semibold tabular-nums ${
-                  fieldErrors.minutes || (missingMinutes && !minutesInput.trim())
-                    ? "border-orange bg-orange/10"
-                    : "border-ink"
-                }`}
-              />
-              {fieldErrors.minutes && (
-                <p className="text-xs font-semibold text-orange">
-                  {fieldErrors.minutes}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="review-genre"
-                className="block text-sm font-bold text-ink"
-              >
-                Top tür{" "}
-                <span className="font-normal text-ink/60">(isteğe bağlı)</span>
-              </label>
-              <input
-                id="review-genre"
-                name="topGenre"
-                type="text"
-                maxLength={MAX_GENRE_LENGTH}
-                placeholder="Örn. Türkçe Pop, Rock…"
-                value={topGenre}
-                onChange={(event) => setTopGenre(event.target.value)}
-                className={`h-11 w-full rounded-xl border-2 bg-paper px-3.5 text-sm font-medium ${
-                  fieldErrors.topGenre ? "border-orange" : "border-ink"
-                }`}
-              />
-              {fieldErrors.topGenre && (
-                <p className="text-xs font-semibold text-orange">
-                  {fieldErrors.topGenre}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Top 5 Sanatçılar */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-ink">
-                  Top sanatçılar (1–{MAX_LIST_ITEMS}){" "}
-                  <span className="text-pink">*</span>
-                </h2>
-                <p className="text-xs text-ink/65">
-                  1. sıra en çok dinlediğin sanatçı olmalı.
-                </p>
-              </div>
-              {artists.length < MAX_LIST_ITEMS && (
-                <button
-                  type="button"
-                  onClick={() => setArtists((prev) => [...prev, ""])}
-                  className="rounded-lg border-2 border-ink bg-lime px-3 py-1.5 text-xs font-bold text-ink"
-                >
-                  + Sanatçı ekle
-                </button>
-              )}
-            </div>
-
-            {fieldErrors.topArtists && (
-              <p role="alert" className="text-xs font-semibold text-orange">
-                {fieldErrors.topArtists}
-              </p>
-            )}
-
-            <ol className="space-y-2.5">
-              {artists.map((artist, index) => {
-                const rowError = fieldErrors[`topArtists.${index}`];
-                const isBlank = !artist.trim();
-                return (
-                  <li key={index} className="space-y-1">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-5 shrink-0 text-center text-xs font-bold text-ink/70 tabular-nums">
-                        {index + 1}
-                      </span>
-                      <CoverArt
-                        name={artist || `Sanatçı ${index + 1}`}
-                        className="size-9 shrink-0 rounded-lg border border-ink/25"
-                      />
-                      <input
-                        type="text"
-                        aria-label={`${index + 1}. sanatçı`}
-                        maxLength={MAX_NAME_LENGTH}
-                        placeholder={`${index + 1}. sanatçı adı`}
-                        value={artist}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setArtists((prev) =>
-                            prev.map((item, i) => (i === index ? value : item)),
-                          );
-                        }}
-                        className={`h-10 min-w-0 flex-1 rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                          rowError || isBlank
-                            ? "border-orange bg-orange/10"
-                            : "border-ink"
-                        }`}
-                      />
-                      {artists.length > 1 && (
-                        <button
-                          type="button"
-                          aria-label={`${index + 1}. sanatçıyı sil`}
-                          onClick={() =>
-                            setArtists((prev) =>
-                              prev.filter((_, i) => i !== index),
-                            )
-                          }
-                          className="grid size-9 shrink-0 place-items-center rounded-lg border-2 border-ink/30 text-xs font-bold text-ink/70 hover:border-ink hover:bg-ink hover:text-paper"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-                    {rowError && (
-                      <p className="pl-16 text-xs font-semibold text-orange">
-                        {rowError}
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-
-          {/* Top 5 Şarkılar */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-ink">
-                  Top şarkılar (0–{MAX_LIST_ITEMS})
-                </h2>
-                <p className="text-xs text-ink/65">
-                  Her şarkı için şarkı adı ve sanatçı adı gerekir.
-                </p>
-              </div>
-              {tracks.length < MAX_LIST_ITEMS && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTracks((prev) => [
-                      ...prev,
-                      { id: nextId(), title: "", artist: "", missingArtist: false },
-                    ])
-                  }
-                  className="rounded-lg border-2 border-ink bg-pink/35 px-3 py-1.5 text-xs font-bold text-ink"
-                >
-                  + Şarkı ekle
-                </button>
-              )}
-            </div>
-
-            {fieldErrors.topTracks && (
-              <p role="alert" className="text-xs font-semibold text-orange">
-                {fieldErrors.topTracks}
-              </p>
-            )}
-
-            {tracks.length === 0 ? (
-              <p className="rounded-xl border-2 border-dashed border-ink/25 px-4 py-3 text-xs text-ink/70">
-                Şarkı listesi boş. İstersen yukarıdan şarkı ekleyebilir veya bu
-                şekilde devam edebilirsin.
-              </p>
-            ) : (
-              <ol className="space-y-3">
-                {tracks.map((track, index) => {
-                  const titleErr = fieldErrors[`topTracks.${index}.title`];
-                  const artistErr = fieldErrors[`topTracks.${index}.artist`];
-                  const needsArtist =
-                    (track.missingArtist || Boolean(track.title.trim())) &&
-                    !track.artist.trim();
-                  return (
-                    <li
-                      key={track.id}
-                      className="rounded-xl border-2 border-ink/20 bg-ink/[0.02] p-3"
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <span className="mt-2.5 w-4 shrink-0 text-center text-xs font-bold text-ink/70 tabular-nums">
-                          {index + 1}
-                        </span>
-                        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
-                          <div>
-                            <input
-                              type="text"
-                              aria-label={`${index + 1}. şarkı adı`}
-                              maxLength={MAX_NAME_LENGTH}
-                              placeholder="Şarkı adı"
-                              value={track.title}
-                              onChange={(event) => {
-                                const value = event.target.value;
-                                setTracks((prev) =>
-                                  prev.map((item) =>
-                                    item.id === track.id
-                                      ? { ...item, title: value }
-                                      : item,
-                                  ),
-                                );
-                              }}
-                              className={`h-10 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                                titleErr
-                                  ? "border-orange bg-orange/10"
-                                  : "border-ink"
-                              }`}
-                            />
-                            {titleErr && (
-                              <p className="mt-1 text-xs font-semibold text-orange">
-                                {titleErr}
-                              </p>
-                            )}
-                          </div>
-                          <div>
-                            <input
-                              type="text"
-                              aria-label={`${index + 1}. şarkının sanatçısı`}
-                              maxLength={MAX_NAME_LENGTH}
-                              placeholder={
-                                needsArtist
-                                  ? "Sanatçı okunamadı — doldur"
-                                  : "Sanatçı adı"
-                              }
-                              value={track.artist}
-                              onChange={(event) => {
-                                const value = event.target.value;
-                                setTracks((prev) =>
-                                  prev.map((item) =>
-                                    item.id === track.id
-                                      ? { ...item, artist: value }
-                                      : item,
-                                  ),
-                                );
-                              }}
-                              className={`h-10 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                                artistErr || needsArtist
-                                  ? "border-orange bg-orange/10"
-                                  : "border-ink"
-                              }`}
-                            />
-                            {artistErr ? (
-                              <p className="mt-1 text-xs font-semibold text-orange">
-                                {artistErr}
-                              </p>
-                            ) : needsArtist ? (
-                              <p className="mt-1 text-[11px] font-semibold text-orange">
-                                Sanatçı okunamadı; doldur veya bu şarkıyı sil.
-                              </p>
-                            ) : null}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`${index + 1}. şarkıyı sil`}
-                          onClick={() =>
-                            setTracks((prev) =>
-                              prev.filter((item) => item.id !== track.id),
-                            )
-                          }
-                          className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg border-2 border-ink/30 text-xs font-bold text-ink/70 hover:border-ink hover:bg-ink hover:text-paper"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-          </div>
-
-          {/* Gönderim için taze Turnstile doğrulaması */}
-          <div className="space-y-2 border-t-2 border-ink/10 pt-5">
-            <TurnstileWidget
-              siteKey={status.turnstileSiteKey}
-              mockExternal={status.mockExternal}
-              action={TURNSTILE_ACTIONS.submit}
-              resetKey={submitTurnstileReset}
-              onToken={handleSubmitToken}
-            />
-          </div>
-
-          {/* KVKK onay kutusu (baştan işaretsiz) */}
-          <div className="rounded-2xl border-2 border-ink bg-lime/25 p-4">
-            <label className="flex cursor-pointer items-start gap-3">
-              <input
-                id="kvkk-consent"
-                name="kvkkConsent"
-                type="checkbox"
-                checked={kvkkConsent}
-                disabled={submitting}
-                onChange={(event) => {
-                  setKvkkConsent(event.target.checked);
-                  if (submitError?.code === "consent_required") {
-                    setSubmitError(null);
-                  }
-                }}
-                className="mt-0.5 size-5 shrink-0 accent-ink"
-              />
-              <span className="text-xs leading-relaxed text-ink sm:text-sm">
-                Bu formda onayladığım sanatçı ve şarkı adlarının, dakikanın,
-                türün, fakültemin ve sınıfımın{" "}
-                <Link
-                  href="/kvkk"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-bold text-blue underline underline-offset-4"
-                >
-                  KVKK Aydınlatma Metni
-                </Link>{" "}
-                kapsamında işlenmesini onaylıyorum.
-              </span>
-            </label>
-            {!kvkkConsent && (
-              <p className="mt-2 pl-8 text-xs font-medium text-ink/75">
-                Göndermek için KVKK onay kutusunu işaretle.
-              </p>
-            )}
-          </div>
-
-          {/* Gönderim hatası */}
-          {submitError && (
-            <div
-              role="alert"
-              className="space-y-2.5 rounded-2xl border-2 border-ink bg-orange/25 p-4 text-sm text-ink"
-            >
-              <p className="font-bold">{submitError.message}</p>
-              {submitError.code === "rate_limited" &&
-                submitError.retryAfterSeconds !== undefined && (
-                  <p className="text-xs font-medium text-ink/85">
-                    {formatRetryWait(submitError.retryAfterSeconds)}
-                  </p>
-                )}
-              {submitError.code === "already_submitted" &&
-                submitError.cardPath && (
-                  <Link
-                    href={submitError.cardPath}
-                    className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
-                  >
-                    Kartını gör →
-                  </Link>
-                )}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink/10 pt-5">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => goToStep(2)}
-              className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50"
-            >
-              ← Geri
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || !submitToken || !kvkkConsent}
-              className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#3d2bff] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#ff4fb6] disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {submitting ? "Kaydediliyor…" : "Gönder ve kartımı oluştur"}
-            </button>
-          </div>
-        </form>
+        />
       )}
     </div>
   );
