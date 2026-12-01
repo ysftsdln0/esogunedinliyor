@@ -21,7 +21,7 @@ export class VisionError extends Error {
 
 export interface VisionClient {
   /** Tüm görselleri tek istekte okur. Başarısızlıkta `VisionError` fırlatır. */
-  read(images: readonly NormalizedImage[]): Promise<ParsedWrapped>;
+  read(images: readonly NormalizedImage[], signal: AbortSignal): Promise<ParsedWrapped>;
 }
 
 /** Modelden beklenen ham şema (spec'teki vision çıktısı). Sınırlar okuma sonrası uygulanır. */
@@ -82,9 +82,10 @@ export function sanitizeVisionOutput(output: VisionOutput): ParsedWrapped {
 }
 
 export function createAnthropicVisionClient(options: { apiKey: string; model: string; client?: Anthropic }): VisionClient {
-  const client = options.client ?? new Anthropic({ apiKey: options.apiKey, timeout: 45_000, maxRetries: 1 });
+  const client = options.client ?? new Anthropic({ apiKey: options.apiKey, logLevel: "off" });
   return {
-    async read(images) {
+    async read(images, signal) {
+      signal.throwIfAborted();
       const content: Anthropic.ContentBlockParam[] = images.map((image) => ({
         type: "image",
         source: { type: "base64", media_type: "image/jpeg", data: image.jpeg.toString("base64") },
@@ -102,9 +103,9 @@ export function createAnthropicVisionClient(options: { apiKey: string; model: st
           system: SYSTEM_PROMPT,
           output_config: { effort: "low", format: zodOutputFormat(visionOutput) },
           messages: [{ role: "user", content }],
-        });
+        }, { signal, timeout: 45_000, maxRetries: 1 });
       } catch (error) {
-        if (error instanceof Anthropic.APIConnectionTimeoutError) throw new VisionError("timeout");
+        if (signal.aborted || error instanceof Anthropic.APIConnectionTimeoutError) throw new VisionError("timeout");
         if (error instanceof Anthropic.APIConnectionError) throw new VisionError("network");
         if (error instanceof Anthropic.APIError) throw new VisionError("api_error", error.status ?? null);
         throw new VisionError("unparseable");

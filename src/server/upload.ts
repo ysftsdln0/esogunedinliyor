@@ -94,6 +94,31 @@ function toJson(parsed: ParsedWrapped) {
   };
 }
 
+const PARSE_BUDGET_MS = 55_000;
+
+class ParseDeadlineError extends VisionError {
+  constructor() {
+    super("timeout");
+  }
+}
+
+async function withParseDeadline<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new ParseDeadlineError();
+      reject(error);
+      controller.abort(error);
+    }, PARSE_BUDGET_MS);
+  });
+  try {
+    return await Promise.race([deadline, read(controller.signal)]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function parseScreenshotsCore(
   context: UploadContext & { vision: VisionClient },
   input: ParseInput,
@@ -116,32 +141,41 @@ export async function parseScreenshotsCore(
     return actionError("turnstile_failed");
   }
 
-  const uploads = await readUploads(input.images);
-  if (!uploads.ok) {
-    await recordEvent(db, "parse_fail", { reason: uploads.error.code }, now);
-    return actionError(uploads.error.code, "imageIndex" in uploads.error ? { imageIndex: uploads.error.imageIndex } : {});
-  }
-  const normalized = await normalizeImages(uploads.images);
-  if (!normalized.ok) {
-    await recordEvent(db, "parse_fail", { reason: normalized.error.code }, now);
-    return actionError(normalized.error.code, "imageIndex" in normalized.error ? { imageIndex: normalized.error.imageIndex } : {});
-  }
-
-  const duplicates = await findDuplicateIndexes(db, normalized.images.map(({ hash }) => hash));
-  for (let count = 0; count < duplicates.size; count += 1) {
-    await recordEvent(db, "duplicate_rejected", { stage: "parse" }, now);
-  }
-  const accepted = normalized.images.filter((_, index) => !duplicates.has(index));
-  if (accepted.length === 0) return actionError("duplicate_image", { imageIndex: 0 });
-
-  let parsed: ParsedWrapped;
+  let result;
   try {
-    parsed = await context.vision.read(accepted);
+    result = await withParseDeadline(async (signal) => {
+      const uploads = await readUploads(input.images, signal);
+      if (!uploads.ok) return uploads;
+      const normalized = await normalizeImages(uploads.images, signal);
+      if (!normalized.ok) return normalized;
+
+      const duplicates = await findDuplicateIndexes(db, normalized.images.map(({ hash }) => hash));
+      signal.throwIfAborted();
+      for (let count = 0; count < duplicates.size; count += 1) {
+        await recordEvent(db, "duplicate_rejected", { stage: "parse" }, now);
+        signal.throwIfAborted();
+      }
+      const accepted = normalized.images.filter((_, index) => !duplicates.has(index));
+      if (accepted.length === 0) return { ok: false, error: { code: "duplicate_image", imageIndex: 0 } } as const;
+
+      const parsed = await context.vision.read(accepted, signal);
+      return { ok: true, parsed, accepted, duplicates } as const;
+    });
   } catch (error) {
     if (!(error instanceof VisionError)) throw error;
-    await recordEvent(db, "parse_fail", { reason: `vision_${error.reason}`, status: error.status }, now);
+    const event = recordEvent(db, "parse_fail", { reason: `vision_${error.reason}`, status: error.status }, now);
+    // The timeout response must also work if the database is unresponsive.
+    if (!(error instanceof ParseDeadlineError)) await event;
     return actionError("vision_failed");
   }
+
+  if (!result.ok) {
+    if (result.error.code !== "duplicate_image") {
+      await recordEvent(db, "parse_fail", { reason: result.error.code }, now);
+    }
+    return actionError(result.error.code, "imageIndex" in result.error ? { imageIndex: result.error.imageIndex } : {});
+  }
+  const { parsed, accepted, duplicates } = result;
   if (parsed.topArtists.length === 0 && parsed.topTracks.length === 0 && parsed.minutes === null) {
     await recordEvent(db, "parse_fail", { reason: "nothing_read" }, now);
     return actionError("nothing_read");

@@ -56,6 +56,7 @@ const ACCEPTED_KINDS: ReadonlySet<ImageKind> = new Set(["jpeg", "png", "webp"]);
  */
 export async function readUploads(
   entries: unknown[],
+  signal?: AbortSignal,
 ): Promise<{ ok: true; images: Buffer[] } | { ok: false; error: ImageValidationError }> {
   const parsed = uploadList.safeParse(entries.filter((entry) => !(entry instanceof Blob && entry.size === 0)));
   if (!parsed.success) return { ok: false, error: { code: "unsupported_image", imageIndex: 0 } };
@@ -71,6 +72,7 @@ export async function readUploads(
   const images: Buffer[] = [];
   for (const [index, blob] of blobs.entries()) {
     const bytes = Buffer.from(await blob.arrayBuffer());
+    signal?.throwIfAborted();
     const kind = detectImageKind(bytes);
     if (kind === "heif") return { ok: false, error: { code: "unsupported_heic", imageIndex: index } };
     if (!kind || !ACCEPTED_KINDS.has(kind)) return { ok: false, error: { code: "unsupported_image", imageIndex: index } };
@@ -127,14 +129,17 @@ export async function normalizeImage(bytes: Buffer): Promise<NormalizedImage> {
 /** Görselleri sırayla işler; açılamayan ilk görselin sırasını döner. */
 export async function normalizeImages(
   images: Buffer[],
+  signal?: AbortSignal,
 ): Promise<{ ok: true; images: NormalizedImage[] } | { ok: false; error: ImageValidationError }> {
   const normalized: NormalizedImage[] = [];
   for (const [index, bytes] of images.entries()) {
     try {
       normalized.push(await normalizeImage(bytes));
     } catch {
+      signal?.throwIfAborted();
       return { ok: false, error: { code: "image_unreadable", imageIndex: index } };
     }
+    signal?.throwIfAborted();
   }
   return { ok: true, images: normalized };
 }

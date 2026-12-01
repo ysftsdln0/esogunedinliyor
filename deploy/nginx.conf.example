@@ -73,6 +73,8 @@ server {
     # Server Actions POST to the page URL. Stream uploads on this exact route.
     location = /yukle {
         proxy_request_buffering off;
+        proxy_send_timeout 75s;
+        proxy_read_timeout 75s;
         proxy_pass http://127.0.0.1:3000;
     }
 

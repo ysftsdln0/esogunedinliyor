@@ -66,6 +66,11 @@ curl -fsS http://127.0.0.1:3000/api/health
 
 Nginx, HTTP’yi HTTPS’ye yönlendirir ve sertifika yenilemesi için ACME yolunu HTTP üzerinden sunar. `45m` Nginx’in taşıma sınırıdır. Uygulamada Server Action gövdesi için `41mb` sınırı beş adet 8 MB görsel ve multipart ek yüküne yer bırakır. Server Action, `/yukle` sayfasına POST gönderdiği için istek gövdesinin tamponlanması bu konumda kapalıdır. Yanıtlar akış halinde iletilir. `/_next/static/` dosyaları Next’in bir yıllık `immutable` başlığını taşır. POST istekleri IP başına hız ve eşzamanlı bağlantı sınırına tabidir.
 
+`/yukle` için Nginx’in gönderme ve okuma zaman aşımı 75 saniyedir. Görselleri
+hazırlama, kopya kontrolü, Vision istekleri ve en fazla bir yeniden denemenin
+bekleme süresi uygulamada aynı 55 saniyelik bütçeyi paylaşır. Süre dolduğunda
+Vision isteği iptal edilir ve uygulama Türkçe okuma hatası döndürür.
+
 Site erişim günlüğü yalnızca metot, sorgusuz URL yolu, zaman, durum, boyut ve süreyi kaydeder. `/sen/<token>` yolu `/sen/[redacted]` olarak yazılır. Erişim günlüğü IP kaydetmez. Hata günlüğü `crit` düzeyindedir ve Nginx’in standart hata biçimini kullanır. Bu siteye ait erişim ve hata günlüklerini logrotate ile günde bir döndürüp 7 gün tutmak uygun bir başlangıç ayarıdır.
 
 ## Güncelleme ve günlükler
