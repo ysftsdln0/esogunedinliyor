@@ -95,7 +95,10 @@ const NON_MINUTES_UNIT_PATTERN =
 const YEAR_CONTEXT_PATTERN = /\b(?:wrapped|spotify|ozet\w*|yil\w*|year)\b/i;
 
 const INLINE_MINUTES_UNIT_PATTERN =
-  /(?:^|[^\d])([0-9OolI|]{1,3}(?:[.,\s\u00A0][0-9OolI|]{3})+|[0-9OolI|]{2,6})\s*(?:minutes?\b|mins?\b|dakika\w*\b|dk\.?\b)/i;
+  /(?:^|[^\d])([0-9OolI|]{1,3}(?:[.,\s\u00A0][0-9OolI|]{3})+|[0-9OolI|]{2,6})\s*(minutes?\b|mins?\b|dakika\w*\b|dk\.?\b)(\s+listened\b)?/gi;
+
+const MINUTES_HEADING_PATTERN =
+  SECTION_PATTERNS.find((pattern) => pattern.kind === "minutes")?.regex ?? /\bminutes?\s*listened\b/i;
 
 const MIN_WRAPPED_YEAR = 2016;
 const MAX_WRAPPED_YEAR = 2035;
@@ -375,8 +378,8 @@ function parseRankPrefix(
   const cleanSep = /^#?0?([1-5])\s*[.):\-–—•·]\s*(.+)$/.exec(text);
   if (cleanSep) {
     const rest = cleanSep[2].trim();
-    // "1.500" gibi binlik sayıysa sıra numarası değildir
-    if (/^\d{3}(?:\b|[.,\s])/.test(rest)) {
+    // "1.500" gibi boşluksuz binlik sayıysa sıra numarası değildir ("1. 505" sıra numarasıdır)
+    if (/^[1-5]\.\d{3}(?:\b|[.,\s])/.test(text)) {
       return null;
     }
     return { rank: Number.parseInt(cleanSep[1], 10), rest, noisyRank: false };
@@ -612,124 +615,213 @@ export function parseMinutesToken(rawToken: string): ParsedNumberCandidate | nul
   return { value, noisyDigits };
 }
 
-function extractMinutesFromText(
+function isBareYearLikeToken(rawToken: string, value: number): boolean {
+  if (/[., \u00A0]/.test(rawToken.trim())) {
+    return false;
+  }
+  return value >= MIN_WRAPPED_YEAR && value <= MAX_WRAPPED_YEAR;
+}
+
+function isRankLikeLine(text: string): boolean {
+  const trimmed = text.trim();
+  const folded = foldForMatch(trimmed);
+  if (parseRankPrefix(trimmed, { allowBareNoisyRank1: false }) !== null) {
+    return true;
+  }
+  if (/(?:^|\s)#\s*\d+\b/.test(trimmed)) {
+    return true;
+  }
+  if (/\btop\s*\d+\b/i.test(folded)) {
+    return true;
+  }
+  if (/\b\d+(?:st|nd|rd|th)\b/i.test(folded)) {
+    return true;
+  }
+  if (/\b\d+\.\s*sira\w*\b/i.test(folded)) {
+    return true;
+  }
+  if (/^\s*\d{1,3}\s*[.)]\s*$/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+function extractMinutesCandidatesFromText(
   text: string,
   options: { requireUnit: boolean; allowZero: boolean },
-): ParsedNumberCandidate | null {
+): ParsedNumberCandidate[] {
   const folded = foldForMatch(text);
   if (/%/.test(text) && !/\b(?:minutes?|mins?|dakika\w*|dk)\b/i.test(folded)) {
-    return null;
+    return [];
   }
 
-  // Birimli doğrudan eşleşme: "48.275 dakika dinledin", "42,180 minutes"
-  const inlineUnitMatch = INLINE_MINUTES_UNIT_PATTERN.exec(text);
-  if (inlineUnitMatch) {
-    const parsed = parseMinutesToken(inlineUnitMatch[1]);
-    if (parsed && (options.allowZero || parsed.value > 0)) {
-      return parsed;
+  // Birimli doğrudan eşleşmeler: "48.275 dakika dinledin", "42,180 minutes"
+  const unitMatches: ParsedNumberCandidate[] = [];
+  for (const m of text.matchAll(INLINE_MINUTES_UNIT_PATTERN)) {
+    const rawToken = m[1];
+    const parsed = parseMinutesToken(rawToken);
+    if (!parsed) continue;
+    if (!options.allowZero && parsed.value === 0) continue;
+    // "2026 Minutes Listened" gibi başlık önündeki çıplak yılı dakika sayma
+    if (m[3] && isBareYearLikeToken(rawToken, parsed.value)) {
+      continue;
     }
+    unitMatches.push(parsed);
+  }
+  if (unitMatches.length > 0) {
+    return unitMatches;
   }
 
   if (options.requireUnit) {
-    return null;
+    return [];
   }
 
-  // Tarih/saat/gün/yıl satırlarını ele
-  if (/\d{1,2}:\d{2}/.test(text)) return null;
-  if (/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(text)) return null;
-  if (YEAR_CONTEXT_PATTERN.test(folded)) return null;
+  // Tarih/saat/gün/yıl/sıra satırlarını ele
+  if (/\d{1,2}:\d{2}/.test(text)) return [];
+  if (/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/.test(text)) return [];
+  if (YEAR_CONTEXT_PATTERN.test(folded)) return [];
+  if (isRankLikeLine(text)) return [];
   if (NON_MINUTES_UNIT_PATTERN.test(folded) && !/\b(?:minutes?|mins?|dakika\w*|dk)\b/i.test(folded)) {
-    return null;
+    return [];
   }
 
   const tokenRegex = /(?:^|[^\w.,])([0-9OolI|]{1,3}[., \u00A0][0-9OolI|]{3}|[0-9OolI|]{2,6})(?=$|[^\w.,])/g;
-  let best: ParsedNumberCandidate | null = null;
+  const bareMatches: ParsedNumberCandidate[] = [];
   for (const m of text.matchAll(tokenRegex)) {
-    const parsed = parseMinutesToken(m[1]);
+    const rawToken = m[1];
+    const parsed = parseMinutesToken(rawToken);
     if (!parsed) continue;
     if (!options.allowZero && parsed.value < 10) continue;
-    if (best === null || parsed.value > best.value) {
-      best = parsed;
-    }
+    if (isBareYearLikeToken(rawToken, parsed.value)) continue;
+    bareMatches.push(parsed);
   }
-  return best;
+  return bareMatches;
 }
 
-function parseMinutesSection(
-  rawLines: readonly OcrLine[],
-  headingRemainder: string,
-  headingConfidence: number,
-): OcrMinutesField | null {
-  // 1) Başlıkla aynı satırda birimli/sayılı değer varsa öncelikli
-  if (headingRemainder.trim().length > 0) {
-    const inline = extractMinutesFromText(headingRemainder, {
-      requireUnit: false,
-      allowZero: true,
-    });
-    if (inline) {
-      return {
-        value: inline.value,
-        confidence: toFieldConfidence(headingConfidence, inline.noisyDigits),
-      };
-    }
+function isSpatiallyTiedToMinutesAnchor(line: OcrLine, anchor: HeadingAnchor): boolean {
+  const anchorH = Math.max(1, anchor.y1 - anchor.y0);
+  const lineH = bboxHeight(line.bbox);
+  const refH = Math.max(anchorH, lineH);
+
+  // Aynı yatay satırdaki değerler (ör. "Minutes Listened   34,820")
+  const verticallyOverlapping = line.bbox.y0 <= anchor.y1 && line.bbox.y1 >= anchor.y0;
+  if (verticallyOverlapping) {
+    return line.bbox.x1 >= anchor.x0 - Math.max(40, anchorH * 1.5);
   }
 
-  // 2) Bölüm satırlarında önce birimli eşleşme, sonra en belirgin (büyük kutulu / büyük) sayı
-  interface MinutesCandidate {
-    value: number;
-    confidence: FieldConfidence;
-    hasUnit: boolean;
-    height: number;
-    noisy: boolean;
+  // Başlıkla yatay örtüşme / makul kenar payı içinde olmalı
+  const horizontalMargin = Math.max(120, anchorH * 4);
+  const horizontallyNear =
+    line.bbox.x0 <= anchor.x1 + horizontalMargin &&
+    line.bbox.x1 >= anchor.x0 - horizontalMargin;
+  if (!horizontallyNear) {
+    return false;
   }
 
-  const candidates: MinutesCandidate[] = [];
-  for (const line of rawLines) {
-    if (isBoilerplateLine(line.text)) continue;
-
-    const withUnit = extractMinutesFromText(line.text, {
-      requireUnit: true,
-      allowZero: true,
-    });
-    if (withUnit) {
-      candidates.push({
-        value: withUnit.value,
-        confidence: toFieldConfidence(line.confidence, withUnit.noisyDigits),
-        hasUnit: true,
-        height: bboxHeight(line.bbox),
-        noisy: withUnit.noisyDigits,
-      });
-      continue;
-    }
-
-    const bare = extractMinutesFromText(line.text, {
-      requireUnit: false,
-      allowZero: false,
-    });
-    if (bare) {
-      candidates.push({
-        value: bare.value,
-        confidence: toFieldConfidence(line.confidence, bare.noisyDigits),
-        hasUnit: false,
-        height: bboxHeight(line.bbox),
-        noisy: bare.noisyDigits,
-      });
-    }
+  if (line.bbox.y0 > anchor.y1) {
+    const vGap = line.bbox.y0 - anchor.y1;
+    return vGap <= Math.max(anchorH * 6, refH * 3.5);
   }
 
+  // Başlığın hemen üstündeki büyük sayı düzeni ("48.275" üstte, "Dinleme Dakikası" altta)
+  const vGap = anchor.y0 - line.bbox.y1;
+  return vGap <= Math.max(anchorH * 3, refH * 2);
+}
+
+interface MinutesCandidate {
+  value: number;
+  confidence: FieldConfidence;
+  rawConfidence: number;
+  noisy: boolean;
+}
+
+function selectUnambiguousMinutes(candidates: readonly MinutesCandidate[]): OcrMinutesField | null {
   if (candidates.length === 0) {
     return null;
   }
 
-  candidates.sort((a, b) => {
-    if (a.hasUnit !== b.hasUnit) return a.hasUnit ? -1 : 1;
-    if (a.noisy !== b.noisy) return a.noisy ? 1 : -1;
-    if (Math.abs(a.height - b.height) > 8) return b.height - a.height;
-    return b.value - a.value;
-  });
+  const distinctValues = new Set(candidates.map((c) => c.value));
+  if (distinctValues.size > 1) {
+    return null;
+  }
 
-  const best = candidates[0];
-  return { value: best.value, confidence: best.confidence };
+  const sorted = [...candidates].sort((a, b) => {
+    if (a.noisy !== b.noisy) return a.noisy ? 1 : -1;
+    return b.rawConfidence - a.rawConfidence;
+  });
+  return { value: sorted[0].value, confidence: sorted[0].confidence };
+}
+
+function parseMinutesSection(
+  rawLines: readonly OcrLine[],
+  anchor: HeadingAnchor,
+): OcrMinutesField | null {
+  // 1) Başlıkla aynı satırda birimli veya iki nokta sonrası sayı varsa öncelikli
+  if (anchor.inlineRemainder.trim().length > 0) {
+    const remainderContainsHeading = MINUTES_HEADING_PATTERN.test(
+      foldForMatch(anchor.inlineRemainder),
+    );
+    const inlineMatches = extractMinutesCandidatesFromText(anchor.inlineRemainder, {
+      requireUnit: remainderContainsHeading,
+      allowZero: true,
+    });
+    if (inlineMatches.length > 0) {
+      return selectUnambiguousMinutes(
+        inlineMatches.map((m) => ({
+          value: m.value,
+          confidence: toFieldConfidence(anchor.confidence, m.noisyDigits),
+          rawConfidence: anchor.confidence,
+          noisy: m.noisyDigits,
+        })),
+      );
+    }
+  }
+
+  // 2) Bölüm satırlarında önce birimli ifade, yoksa başlığa uzamsal olarak bağlı çıplak sayı
+  const unitCandidates: MinutesCandidate[] = [];
+  const bareCandidates: MinutesCandidate[] = [];
+
+  for (const line of rawLines) {
+    if (isBoilerplateLine(line.text)) continue;
+
+    const withUnit = extractMinutesCandidatesFromText(line.text, {
+      requireUnit: true,
+      allowZero: true,
+    });
+    if (withUnit.length > 0) {
+      for (const m of withUnit) {
+        unitCandidates.push({
+          value: m.value,
+          confidence: toFieldConfidence(line.confidence, m.noisyDigits),
+          rawConfidence: line.confidence,
+          noisy: m.noisyDigits,
+        });
+      }
+      continue;
+    }
+
+    if (!isSpatiallyTiedToMinutesAnchor(line, anchor)) {
+      continue;
+    }
+
+    const bare = extractMinutesCandidatesFromText(line.text, {
+      requireUnit: false,
+      allowZero: false,
+    });
+    for (const m of bare) {
+      bareCandidates.push({
+        value: m.value,
+        confidence: toFieldConfidence(line.confidence, m.noisyDigits),
+        rawConfidence: line.confidence,
+        noisy: m.noisyDigits,
+      });
+    }
+  }
+
+  if (unitCandidates.length > 0) {
+    return selectUnambiguousMinutes(unitCandidates);
+  }
+  return selectUnambiguousMinutes(bareCandidates);
 }
 
 function isPlausibleGenre(text: string): boolean {
@@ -908,24 +1000,31 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
 
   // Başlık yoksa bile açıkça "48.275 dakika dinledin" / "42,180 minutes" satırı varsa dakika kartı say
   if (anchors.length === 0) {
+    const unitCandidates: MinutesCandidate[] = [];
     for (const line of sortedLines) {
-      const inlineMin = extractMinutesFromText(line.text, {
+      const inlineMatches = extractMinutesCandidatesFromText(line.text, {
         requireUnit: true,
         allowZero: true,
       });
-      if (inlineMin) {
-        return {
-          cardKind: "minutes",
-          topArtists: [],
-          topTracks: [],
-          minutes: {
-            value: inlineMin.value,
-            confidence: toFieldConfidence(line.confidence, inlineMin.noisyDigits),
-          },
-          topGenre: null,
-          year,
-        };
+      for (const m of inlineMatches) {
+        unitCandidates.push({
+          value: m.value,
+          confidence: toFieldConfidence(line.confidence, m.noisyDigits),
+          rawConfidence: line.confidence,
+          noisy: m.noisyDigits,
+        });
       }
+    }
+    const resolved = selectUnambiguousMinutes(unitCandidates);
+    if (resolved) {
+      return {
+        cardKind: "minutes",
+        topArtists: [],
+        topTracks: [],
+        minutes: resolved,
+        topGenre: null,
+        year,
+      };
     }
     return {
       cardKind: null,
@@ -1038,11 +1137,7 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
 
   const minutesAnchor = sectionAnchor.get("minutes");
   const minutes = minutesAnchor
-    ? parseMinutesSection(
-        sectionLines.get("minutes") ?? [],
-        minutesAnchor.inlineRemainder,
-        minutesAnchor.confidence,
-      )
+    ? parseMinutesSection(sectionLines.get("minutes") ?? [], minutesAnchor)
     : null;
 
   const genreAnchor = sectionAnchor.get("top_genre");

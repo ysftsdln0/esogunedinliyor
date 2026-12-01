@@ -243,6 +243,48 @@ describe("parseWrappedOcr", () => {
     expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "high" });
   });
 
+  it("refuses confident minutes when competing bare numbers include larger 2026 and 100", () => {
+    const page: OcrPage = {
+      lines: [
+        line("Minutes Listened", 100),
+        line("2026", 160, { height: 54 }),
+        line("100", 230, { height: 30 }),
+        line("34,820", 280, { height: 28 }),
+      ],
+    };
+
+    const draft = parseWrappedOcr([page]);
+    expect(draft.minutes).toBeNull();
+  });
+
+  it("excludes year-like tokens, ranks, and out-of-section numbers from minutes extraction", () => {
+    const validWithDistractors: OcrPage = {
+      lines: [
+        line("Minutes Listened", 100),
+        line("2026", 150, { height: 60 }),
+        line("Top 100", 220, { height: 28 }),
+        line("1. 505", 255, { height: 28 }),
+        line("34,820", 290, { height: 44 }),
+        line("999", 900, { height: 40 }),
+      ],
+    };
+
+    expect(parseWrappedOcr([validWithDistractors]).minutes).toEqual({
+      value: 34820,
+      confidence: "high",
+    });
+
+    const onlyYearAndOutOfSection: OcrPage = {
+      lines: [
+        line("Minutes Listened", 100),
+        line("2026", 160, { height: 54 }),
+        line("42,180", 950, { height: 48 }),
+      ],
+    };
+
+    expect(parseWrappedOcr([onlyYearAndOutOfSection]).minutes).toBeNull();
+  });
+
   it("merges mixed-order pages, prefers dedicated track artists over summary, and flags unreadable images", () => {
     const shoppingList: OcrPage = {
       lines: [
