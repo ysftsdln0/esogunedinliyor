@@ -72,6 +72,24 @@ describe("parse → submit happy path", () => {
     expect(submitEvent.meta).toEqual({ spotifyLookups: 7, spotifyMisses: 0, flagged: false });
   });
 
+  it("still returns the card link when the personal stats read fails after commit", async () => {
+    const parsed = await parseOk([105]);
+    const failingStats = vi.fn(async () => { throw new Error("connection terminated unexpectedly"); });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, issuedToken } = await submitWrappedCore(
+      submitContext(db, { personalStats: failingStats }),
+      submitInput(parsed.draftToken),
+    );
+    logged.mockRestore();
+
+    expect(failingStats).toHaveBeenCalledOnce();
+    if (!issuedToken) throw new Error("token was not issued");
+    expect(result).toEqual({ ok: true, data: { cardPath: cardPathFor(issuedToken), personal: null } });
+    expect(await findSubmissionIdByToken(db, issuedToken)).not.toBeNull();
+    expect(await lookupCard(db, issuedToken, BASE_NOW)).toMatchObject({ source: "live", minutes: 42_000 });
+    expect(await db.select().from(drafts)).toHaveLength(0);
+  });
+
   it("serves the personal card by token and rejects unknown or malformed tokens", async () => {
     const parsed = await parseOk([111]);
     const { issuedToken } = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken));

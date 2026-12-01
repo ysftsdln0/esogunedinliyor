@@ -7,11 +7,13 @@ import {
   MAX_NAME_LENGTH, actionError,
   type ParseResult, type ParseWarning, type ParsedWrapped, type SubmitResult,
 } from "../lib/upload-contract";
+import type { PersonalStats } from "../lib/types";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { getKvkkController } from "./config";
 import { hmac, randomToken, safeEqual, sha256 } from "./crypto";
 import type { Db } from "./db";
 import { recordEvent } from "./events";
+import { logError } from "./log";
 import { findDuplicateIndexes, normalizeImages, readUploads } from "./images";
 import { normalizeName } from "./normalize";
 import { consumeRateLimit, pruneRateLimits } from "./rate-limit";
@@ -221,6 +223,8 @@ export interface SubmitContext extends UploadContext {
   catalog: MusicCatalog;
   /** Cihazdaki mevcut kart çerezi (varsa). */
   existingCardToken: string | null;
+  /** Kişisel kart hesabı; testlerde hata enjekte etmek için değiştirilebilir. */
+  personalStats?: typeof computePersonalStats;
 }
 
 export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null };
@@ -326,7 +330,13 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
     flagged: written.flaggedReasons.length > 0,
   }, now);
 
-  const personal = await computePersonalStats(db, written.submissionId, now);
-  if (!personal) throw new Error("Yeni gönderimin kişisel kartı hesaplanamadı.");
+  // Gönderim kaydedildi ve draft tüketildi: buradan sonra kart linki her durumda
+  // döner. Kişisel kart hesaplanamazsa `/sen/<token>` sayfası kendisi hesaplar.
+  let personal: PersonalStats | null = null;
+  try {
+    personal = await (context.personalStats ?? computePersonalStats)(db, written.submissionId, now);
+  } catch (error) {
+    logError("personal_stats_failed", error);
+  }
   return { result: { ok: true, data: { cardPath: cardPathFor(token), personal } }, issuedToken: token };
 }

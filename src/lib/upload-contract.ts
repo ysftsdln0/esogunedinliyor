@@ -197,8 +197,13 @@ export interface SubmitInput {
 export interface SubmitSuccess {
   /** Kişisel kart yolu (`/sen/<token>`); "kartının linki" olarak gösterilir. */
   cardPath: string;
-  /** Kişisel kart verisi (Faz 1 `PersonalStats` şekli). */
-  personal: PersonalStats;
+  /**
+   * Kişisel kart verisi (Faz 1 `PersonalStats` şekli). Gönderim kaydedildikten
+   * sonra kart hesaplanamazsa `null` olur; gönderim yine başarılıdır ve kart
+   * çerezi yazılmıştır. Bu durumda arayüz `cardPath`'e yönlendirmelidir
+   * (`/sen/<token>` kartı kendisi hesaplar).
+   */
+  personal: PersonalStats | null;
 }
 
 export type SubmitResult = ActionResult<SubmitSuccess, SubmitErrorCode>;
