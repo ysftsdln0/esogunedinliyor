@@ -1,0 +1,330 @@
+import { describe, expect, it } from "vitest";
+import {
+  HIGH_CONFIDENCE_THRESHOLD,
+  parseMinutesToken,
+  parseWrappedOcr,
+  type OcrLine,
+  type OcrPage,
+} from "@/lib/ocr";
+
+function line(
+  text: string,
+  y: number,
+  options: { x0?: number; x1?: number; height?: number; confidence?: number } = {},
+): OcrLine {
+  const x0 = options.x0 ?? 60;
+  const x1 = options.x1 ?? x0 + Math.max(120, text.length * 16);
+  const height = options.height ?? 32;
+  return {
+    text,
+    confidence: options.confidence ?? 92,
+    bbox: { x0, y0: y, x1, y1: y + height },
+  };
+}
+
+describe("parseMinutesToken", () => {
+  it("parses comma, dot, space, NBSP, and plain digit formats", () => {
+    expect(parseMinutesToken("12,345")).toEqual({ value: 12345, noisyDigits: false });
+    expect(parseMinutesToken("12.345")).toEqual({ value: 12345, noisyDigits: false });
+    expect(parseMinutesToken("12 345")).toEqual({ value: 12345, noisyDigits: false });
+    expect(parseMinutesToken("12\u00A0345")).toEqual({ value: 12345, noisyDigits: false });
+    expect(parseMinutesToken("123,456")).toEqual({ value: 123456, noisyDigits: false });
+    expect(parseMinutesToken("45678")).toEqual({ value: 45678, noisyDigits: false });
+    expect(parseMinutesToken("850")).toEqual({ value: 850, noisyDigits: false });
+  });
+
+  it("recovers OCR l/I/O digit confusion and marks noisyDigits=true", () => {
+    expect(parseMinutesToken("42,l8O")).toEqual({ value: 42180, noisyDigits: true });
+    expect(parseMinutesToken("12.O45")).toEqual({ value: 12045, noisyDigits: true });
+    expect(parseMinutesToken("l2 345")).toEqual({ value: 12345, noisyDigits: true });
+    expect(parseMinutesToken("I8,900")).toEqual({ value: 18900, noisyDigits: true });
+  });
+
+  it("rejects decimals, out-of-range values, dates, and pure letters", () => {
+    expect(parseMinutesToken("4.5")).toBeNull();
+    expect(parseMinutesToken("0.5")).toBeNull();
+    expect(parseMinutesToken("525,601")).toBeNull();
+    expect(parseMinutesToken("999999")).toBeNull();
+    expect(parseMinutesToken("02.12.2026")).toBeNull();
+    expect(parseMinutesToken("lO")).toBeNull();
+  });
+});
+
+describe("parseWrappedOcr", () => {
+  it("returns empty draft for empty input", () => {
+    expect(parseWrappedOcr([])).toEqual({
+      topArtists: [],
+      topTracks: [],
+      minutes: null,
+      topGenre: null,
+      year: null,
+      recognizedCards: [],
+      unreadableImages: [],
+    });
+  });
+
+  it("parses Turkish dedicated cards with diacritics preserved", () => {
+    const artistsPage: OcrPage = {
+      lines: [
+        line("2026 WRAPPED", 80),
+        line("En çok dinlediğin sanatçılar", 150),
+        line("1. Kuzey Rüzgarı", 260),
+        line("2. Mavi İstasyon", 340),
+        line("3. Gölge Atölyesi", 420),
+        line("4. Sarı Tramvay", 500),
+        line("5. Akşam Vapuru", 580),
+        line("SPOTIFY.COM/WRAPPED", 900),
+      ],
+    };
+
+    const songsPage: OcrPage = {
+      lines: [
+        line("En çok dinlediğin şarkılar", 150),
+        line("1. Gece Feneri", 260),
+        line("Kuzey Rüzgarı", 300),
+        line("2. Yağmur Şarkısı", 390),
+        line("Mavi İstasyon", 430),
+        line("3. Çayır Yolu", 520),
+        line("Gölge Atölyesi", 560),
+        line("4. Kış Güneşi", 650),
+        line("Sarı Tramvay", 690),
+        line("5. Deniz Kıyısı", 780),
+        line("Akşam Vapuru", 820),
+      ],
+    };
+
+    const minutesPage: OcrPage = {
+      lines: [
+        line("Dinleme Dakikası", 200),
+        line("48.275", 320, { height: 90 }),
+        line("Bu yıl 48.275 dakika dinledin", 440),
+        line("Bu 33 gün demek", 500),
+      ],
+    };
+
+    const genrePage: OcrPage = {
+      lines: [
+        line("En Sevdiğin Tür", 200),
+        line("Anadolu Rock", 300),
+        line("En çok dinleyen %1 dinleyicileri arasındasın", 420),
+      ],
+    };
+
+    const draft = parseWrappedOcr([artistsPage, songsPage, minutesPage, genrePage]);
+
+    expect(draft.year).toBe(2026);
+    expect(draft.unreadableImages).toEqual([]);
+    expect(draft.recognizedCards).toEqual(["top_artists", "top_tracks", "minutes", "top_genre"]);
+    expect(draft.topArtists).toEqual([
+      { value: "Kuzey Rüzgarı", confidence: "high" },
+      { value: "Mavi İstasyon", confidence: "high" },
+      { value: "Gölge Atölyesi", confidence: "high" },
+      { value: "Sarı Tramvay", confidence: "high" },
+      { value: "Akşam Vapuru", confidence: "high" },
+    ]);
+    expect(draft.topTracks).toEqual([
+      { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+      { title: "Yağmur Şarkısı", artist: "Mavi İstasyon", confidence: "high" },
+      { title: "Çayır Yolu", artist: "Gölge Atölyesi", confidence: "high" },
+      { title: "Kış Güneşi", artist: "Sarı Tramvay", confidence: "high" },
+      { title: "Deniz Kıyısı", artist: "Akşam Vapuru", confidence: "high" },
+    ]);
+    expect(draft.minutes).toEqual({ value: 48275, confidence: "high" });
+    expect(draft.topGenre).toEqual({ value: "Anadolu Rock", confidence: "high" });
+  });
+
+  it("handles noisy OCR prefixes, low confidence, and OCR digit confusion", () => {
+    const noisyArtists: OcrPage = {
+      lines: [
+        line("Top Artists", 120),
+        line("l. North Harbor", 220, { confidence: 90 }),
+        line("2) Paper Lanterns", 300, { confidence: HIGH_CONFIDENCE_THRESHOLD - 5 }),
+        line("3 - Silver Compass", 380, { confidence: 88 }),
+        line("4: Velvet Signal", 460, { confidence: 85 }),
+        line("S. Quiet Meridian", 540, { confidence: 91 }),
+      ],
+    };
+
+    const noisyMinutes: OcrPage = {
+      lines: [
+        line("Minutes Listened", 150),
+        line("42,l8O", 260, { height: 80, confidence: 89 }),
+      ],
+    };
+
+    const draft = parseWrappedOcr([noisyArtists, noisyMinutes]);
+
+    expect(draft.topArtists).toEqual([
+      { value: "North Harbor", confidence: "low" },
+      { value: "Paper Lanterns", confidence: "low" },
+      { value: "Silver Compass", confidence: "high" },
+      { value: "Velvet Signal", confidence: "high" },
+      { value: "Quiet Meridian", confidence: "low" },
+    ]);
+    expect(draft.minutes).toEqual({ value: 42180, confidence: "low" });
+  });
+
+  it("merges rank-only left gutter lines with right-hand names on the same row", () => {
+    const gutterPage: OcrPage = {
+      lines: [
+        line("Your Top Artists", 100),
+        line("1", 220, { x0: 40, x1: 70, confidence: 65 }),
+        line("Kuzey Rüzgarı", 220, { x0: 130, x1: 420, confidence: 93 }),
+        line("2", 300, { x0: 40, x1: 70, confidence: 70 }),
+        line("Mavi İstasyon", 300, { x0: 130, x1: 420, confidence: 91 }),
+      ],
+    };
+
+    const draft = parseWrappedOcr([gutterPage]);
+    expect(draft.topArtists).toEqual([
+      { value: "Kuzey Rüzgarı", confidence: "high" },
+      { value: "Mavi İstasyon", confidence: "high" },
+    ]);
+  });
+
+  it("parses two-column summary card with separate column bboxes", () => {
+    const summaryPage: OcrPage = {
+      width: 1080,
+      height: 1920,
+      lines: [
+        line("2025 WRAPPED", 80, { x0: 70, x1: 360 }),
+        line("Top Artists", 220, { x0: 70, x1: 310 }),
+        line("Top Songs", 220, { x0: 560, x1: 790 }),
+        line("1. North Harbor", 310, { x0: 70, x1: 430 }),
+        line("1. Midnight Platform", 310, { x0: 560, x1: 980 }),
+        line("2. Paper Lanterns", 390, { x0: 70, x1: 440 }),
+        line("2. Amber Coastline", 390, { x0: 560, x1: 960 }),
+        line("3. Silver Compass", 470, { x0: 70, x1: 440 }),
+        line("3. Glass Horizon", 470, { x0: 560, x1: 940 }),
+        line("Minutes Listened", 720, { x0: 70, x1: 390 }),
+        line("Top Genre", 720, { x0: 560, x1: 780 }),
+        line("34 820", 810, { x0: 70, x1: 320, height: 60 }),
+        line("Indie Pop", 810, { x0: 560, x1: 860, height: 60 }),
+        line("SPOTIFY.COM/WRAPPED", 1700, { x0: 70, x1: 500 }),
+      ],
+    };
+
+    const draft = parseWrappedOcr([summaryPage]);
+    expect(draft.recognizedCards).toEqual(["summary"]);
+    expect(draft.year).toBe(2025);
+    expect(draft.topArtists.map((a) => a.value)).toEqual([
+      "North Harbor",
+      "Paper Lanterns",
+      "Silver Compass",
+    ]);
+    expect(draft.topTracks).toEqual([
+      { title: "Midnight Platform", artist: null, confidence: "high" },
+      { title: "Amber Coastline", artist: null, confidence: "high" },
+      { title: "Glass Horizon", artist: null, confidence: "high" },
+    ]);
+    expect(draft.minutes).toEqual({ value: 34820, confidence: "high" });
+    expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "high" });
+    expect(draft.unreadableImages).toEqual([]);
+  });
+
+  it("parses two-column summary card even when Tesseract merges columns onto single lines", () => {
+    const mergedSummary: OcrPage = {
+      width: 1080,
+      height: 1920,
+      lines: [
+        line("Top Artists          Top Songs", 200, { x0: 70, x1: 940 }),
+        line("1 North Harbor       1 Midnight Platform", 300, { x0: 70, x1: 960 }),
+        line("2 Paper Lanterns     2 Amber Coastline", 380, { x0: 70, x1: 950 }),
+        line("Minutes Listened     Top Genre", 660, { x0: 70, x1: 920 }),
+        line("34,820               Indie Pop", 750, { x0: 70, x1: 910, height: 54 }),
+      ],
+    };
+
+    const draft = parseWrappedOcr([mergedSummary]);
+    expect(draft.recognizedCards).toEqual(["summary"]);
+    expect(draft.topArtists.map((a) => a.value)).toEqual(["North Harbor", "Paper Lanterns"]);
+    expect(draft.topTracks.map((t) => t.title)).toEqual(["Midnight Platform", "Amber Coastline"]);
+    expect(draft.minutes).toEqual({ value: 34820, confidence: "high" });
+    expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "high" });
+  });
+
+  it("merges mixed-order pages, prefers dedicated track artists over summary, and flags unreadable images", () => {
+    const shoppingList: OcrPage = {
+      lines: [
+        line("Alışveriş Listesi", 120),
+        line("1. Süt", 220),
+        line("2. Ekmek", 300),
+        line("3. Yumurta", 380),
+      ],
+    };
+
+    const summaryPage: OcrPage = {
+      lines: [
+        line("Top Artists", 200, { x0: 60, x1: 280 }),
+        line("Top Songs", 200, { x0: 540, x1: 760 }),
+        line("1. Kuzey Rüzgarı", 290, { x0: 60, x1: 420 }),
+        line("1. Gece Feneri", 290, { x0: 540, x1: 920 }),
+        line("Minutes Listened", 540, { x0: 60, x1: 360 }),
+        line("27,400", 620, { x0: 60, x1: 260, height: 55 }),
+      ],
+    };
+
+    const dedicatedTracks: OcrPage = {
+      lines: [
+        line("Top Songs", 140),
+        line("1. Gece Feneri", 240),
+        line("Kuzey Rüzgarı", 285),
+        line("2. Yağmur Şarkısı", 370),
+        line("Mavi İstasyon", 415),
+      ],
+    };
+
+    const emptyPage: OcrPage = { lines: [] };
+
+    const draft = parseWrappedOcr([shoppingList, summaryPage, dedicatedTracks, emptyPage]);
+
+    expect(draft.unreadableImages).toEqual([0, 3]);
+    expect(draft.recognizedCards).toEqual(["summary", "top_tracks"]);
+    expect(draft.topArtists).toEqual([{ value: "Kuzey Rüzgarı", confidence: "high" }]);
+    expect(draft.topTracks).toEqual([
+      { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+      { title: "Yağmur Şarkısı", artist: "Mavi İstasyon", confidence: "high" },
+    ]);
+    expect(draft.minutes).toEqual({ value: 27400, confidence: "high" });
+    expect(draft.topGenre).toBeNull();
+  });
+
+  it("never invents missing values and rejects percentages, times, and days as minutes", () => {
+    const partialMinutes: OcrPage = {
+      lines: [
+        line("9:41", 20),
+        line("Minutes Listened", 200),
+        line("You're a top 0.5% listener", 320),
+        line("That's 24 days nonstop", 380),
+        line("2026 Wrapped", 440),
+      ],
+    };
+
+    const draft = parseWrappedOcr([partialMinutes]);
+    expect(draft.minutes).toBeNull();
+    expect(draft.topArtists).toEqual([]);
+    expect(draft.topTracks).toEqual([]);
+    expect(draft.topGenre).toBeNull();
+    expect(draft.year).toBe(2026);
+    expect(draft.unreadableImages).toEqual([0]);
+  });
+
+  it("handles missing song artist without fabricating one and supports inline dash separator", () => {
+    const tracksPage: OcrPage = {
+      lines: [
+        line("Top Songs", 120),
+        line("1. Gece Feneri - Kuzey Rüzgarı", 220),
+        line("2. Yağmur Şarkısı", 310),
+        line("3. Çayır Yolu", 400),
+        line("Gölge Atölyesi", 445),
+      ],
+    };
+
+    const draft = parseWrappedOcr([tracksPage]);
+    expect(draft.topTracks).toEqual([
+      { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+      { title: "Yağmur Şarkısı", artist: null, confidence: "high" },
+      { title: "Çayır Yolu", artist: "Gölge Atölyesi", confidence: "high" },
+    ]);
+  });
+});
