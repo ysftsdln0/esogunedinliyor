@@ -81,6 +81,11 @@ async function KvkkBody() {
             <strong className="font-semibold text-ink">HMAC’lenmiş IP adresi:</strong>{" "}
             Hız sınırını uygulamak amacıyla IP adresin yalnızca sunucu sırrıyla
             tek yönlü özetlenerek geçici olarak tutulur; düz IP adresi saklanmaz.
+            Bu özetin yanında yalnızca sayaçlar bulunur: başarılı gönderim
+            sayısı, reddedilen deneme (hatalı form, tekrar gönderim) sayısı,
+            başarısız bot doğrulaması sayısı ve yönetim paneli giriş denemesi
+            sayısı. Aynı kampüs ağını paylaşan öğrenciler aynı sayacı
+            kullandığı için sınırlar kişi başına değil ağ başına ve cömerttir.
           </li>
           <li>
             <strong className="font-semibold text-ink">Kişisel kart anahtarı:</strong>{" "}
@@ -169,8 +174,10 @@ async function KvkkBody() {
             <strong className="font-semibold text-ink">
               Hız sınırı (HMAC-IP) kayıtları:
             </strong>{" "}
-            İlgili zaman penceresi (15 dakika, 1 saat veya 24 saat) dolduktan
-            sonra saatlik temizlikte silinir.
+            Her sayaç kendi zaman penceresi dolduktan sonra saatlik temizlikte
+            silinir: başarılı gönderim sayacı 24 saat, reddedilen deneme ve
+            başarısız bot doğrulaması sayaçları 1 saat, panel giriş sayacı 15
+            dakika.
           </li>
           <li>
             <strong className="font-semibold text-ink">
