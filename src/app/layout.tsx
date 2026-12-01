@@ -1,20 +1,36 @@
 import type { ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
-import { Archivo, Figtree } from "next/font/google";
+import { Figtree } from "next/font/google";
+import localFont from "next/font/local";
 import { SITE } from "@/config/site";
 import "./globals.css";
 
-const archivo = Archivo({
+const archivo = localFont({
+  src: "./fonts/archivo-condensed-900.woff2",
+  weight: "900",
+  style: "normal",
   variable: "--font-archivo",
-  subsets: ["latin", "latin-ext"],
-  axes: ["wdth"],
   display: "swap",
+  preload: true,
+  adjustFontFallback: "Arial",
+});
+
+const archivoWide = localFont({
+  src: "./fonts/archivo-wide-800.woff2",
+  weight: "800",
+  style: "normal",
+  variable: "--font-archivo-wide",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: "Arial",
 });
 
 const figtree = Figtree({
   variable: "--font-figtree",
   subsets: ["latin", "latin-ext"],
   display: "swap",
+  preload: false,
+  adjustFontFallback: true,
 });
 
 export const metadata: Metadata = {
@@ -38,7 +54,7 @@ export default function RootLayout({
   return (
     <html
       lang="tr"
-      className={`${archivo.variable} ${figtree.variable} h-full antialiased`}
+      className={`${archivo.variable} ${archivoWide.variable} ${figtree.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-ink text-paper">{children}</body>
     </html>

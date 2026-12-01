@@ -10,6 +10,7 @@
 
   --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-archivo), "Arial Narrow", ui-sans-serif, sans-serif;
+  --font-display-wide: var(--font-archivo-wide), ui-sans-serif, sans-serif;
 
   --animate-marquee: marquee 20s linear infinite;
   --animate-marquee-reverse: marquee-reverse 26s linear infinite;
@@ -133,21 +134,17 @@
   }
 }
 
-/* Archivo: dar genişlik (wdth ekseni), en kalın ağırlık, sıkı satır aralığı. */
+/* Archivo: dar genişlik (wdth 68 örneği), en kalın ağırlık, sıkı satır aralığı. */
 @utility headline {
   font-family: var(--font-display);
   font-weight: 900;
-  font-stretch: 68%;
-  font-variation-settings: "wdth" 68;
   line-height: 0.86;
   letter-spacing: -0.015em;
 }
 
 @utility headline-wide {
-  font-family: var(--font-display);
+  font-family: var(--font-display-wide);
   font-weight: 800;
-  font-stretch: 100%;
-  font-variation-settings: "wdth" 100;
   line-height: 0.95;
   letter-spacing: -0.01em;
 }
