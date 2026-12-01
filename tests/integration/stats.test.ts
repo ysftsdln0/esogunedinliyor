@@ -63,38 +63,45 @@ describe("live stats", () => {
   });
 });
 
+const fixedUuid = (prefix: string, index: number) =>
+  `${prefix}-0000-4000-8000-${String(index).padStart(12, "0")}`;
+
 describe("populated campus", () => {
-  let firstId: string;
-  let flaggedId: string;
+  const artistAId = fixedUuid("10000000", 1);
+  const artistBId = fixedUuid("10000000", 2);
+  const flaggedArtistId = fixedUuid("10000000", 3);
+  const trackAId = fixedUuid("20000000", 1);
+  const trackBId = fixedUuid("20000000", 2);
+  const firstId = fixedUuid("30000000", 0);
+  const flaggedId = fixedUuid("30000000", 29);
 
   beforeAll(async () => {
     await clearStatsFixtures(db);
-    const [a, b, flaggedArtist] = await db.insert(artists).values([
-      { name: "Sanatçı A", nameNorm: "sanatci a" },
-      { name: "Sanatçı B", nameNorm: "sanatci b", imageUrl: "https://example.com/b.jpg" },
-      { name: "Sanatçı C", nameNorm: "sanatci c" },
-    ]).returning();
-    const [trackA, trackB] = await db.insert(tracks).values([
-      { title: "Şarkı A", titleNorm: "sarki a", artistId: a.id },
-      { title: "Şarkı B", titleNorm: "sarki b", artistId: b.id },
-    ]).returning();
-    const people = await db.insert(submissions).values(
-      Array.from({ length: 30 }, (_, index) =>
-        submission(index, index < 10 ? "tip" : index < 19 ? "fen" : "egitim", index === 29)),
-    ).returning();
-    firstId = people[0].id;
-    flaggedId = people[29].id;
+    await db.insert(artists).values([
+      { id: artistAId, name: "Sanatçı A", nameNorm: "sanatci a" },
+      { id: artistBId, name: "Sanatçı B", nameNorm: "sanatci b", imageUrl: "https://example.com/b.jpg" },
+      { id: flaggedArtistId, name: "Sanatçı C", nameNorm: "sanatci c" },
+    ]);
+    await db.insert(tracks).values([
+      { id: trackAId, title: "Şarkı A", titleNorm: "sarki a", artistId: artistAId },
+      { id: trackBId, title: "Şarkı B", titleNorm: "sarki b", artistId: artistBId },
+    ]);
+    const people = Array.from({ length: 30 }, (_, index) => ({
+      ...submission(index, index < 10 ? "tip" : index < 19 ? "fen" : "egitim", index === 29),
+      id: fixedUuid("30000000", index),
+    }));
+    await db.insert(submissions).values(people);
     await db.insert(submissionArtists).values(people.slice(0, 10).flatMap(({ id }) => {
       const isFirst = id === firstId;
       return [
-        { submissionId: id, artistId: isFirst ? a.id : b.id, rank: 1 },
-        { submissionId: id, artistId: isFirst ? b.id : a.id, rank: 2 },
-        { submissionId: id, artistId: a.id, rank: 3 },
+        { submissionId: id, artistId: isFirst ? artistAId : artistBId, rank: 1 },
+        { submissionId: id, artistId: isFirst ? artistBId : artistAId, rank: 2 },
+        { submissionId: id, artistId: artistAId, rank: 3 },
       ];
-    }).concat({ submissionId: flaggedId, artistId: flaggedArtist.id, rank: 1 }));
+    }).concat({ submissionId: flaggedId, artistId: flaggedArtistId, rank: 1 }));
     await db.insert(submissionTracks).values(people.slice(0, 10).flatMap(({ id }) => [
-      { submissionId: id, trackId: id === firstId ? trackA.id : trackB.id, rank: 1 },
-      { submissionId: id, trackId: id === firstId ? trackB.id : trackA.id, rank: 2 },
+      { submissionId: id, trackId: id === firstId ? trackAId : trackBId, rank: 1 },
+      { submissionId: id, trackId: id === firstId ? trackBId : trackAId, rank: 2 },
     ]));
   });
 
@@ -195,6 +202,175 @@ describe("populated campus", () => {
       ]);
     } finally {
       await db.delete(submissions).where(inArray(submissions.id, inserted.map(({ id }) => id)));
+    }
+  });
+
+  it("breaks exact listener and first-place ties deterministically by fixed UUID", async () => {
+    const tieEarlyId = fixedUuid("00000001", 1);
+    const tieLateId = fixedUuid("00000002", 2);
+    const subIds = [fixedUuid("31000000", 1), fixedUuid("31000000", 2)];
+    await db.insert(artists).values([
+      { id: tieLateId, name: "Tie Late", nameNorm: "tie late" },
+      { id: tieEarlyId, name: "Tie Early", nameNorm: "tie early" },
+    ]);
+    await db.insert(submissions).values(
+      subIds.map((id, index) => ({ ...submission(200 + index, "fen"), id, minutes: 1000 })),
+    );
+    await db.insert(submissionArtists).values([
+      { submissionId: subIds[0], artistId: tieLateId, rank: 1 },
+      { submissionId: subIds[1], artistId: tieEarlyId, rank: 1 },
+    ]);
+    try {
+      const campus = await computeCampusStats(db, reveal);
+      const earlyIdx = campus.topArtists.findIndex(({ name }) => name === "Tie Early");
+      const lateIdx = campus.topArtists.findIndex(({ name }) => name === "Tie Late");
+      expect(earlyIdx).toBeGreaterThanOrEqual(0);
+      expect(lateIdx).toBe(earlyIdx + 1);
+    } finally {
+      await db.delete(submissions).where(inArray(submissions.id, subIds));
+      await db.delete(artists).where(inArray(artists.id, [tieEarlyId, tieLateId]));
+    }
+  });
+
+  it("excludes flagged-only and 3-listener artists from nicheArtists", async () => {
+    const nicheOneId = fixedUuid("11000000", 1);
+    const nicheTwoId = fixedUuid("11000000", 2);
+    const threeId = fixedUuid("11000000", 3);
+    const flaggedOnlyId = fixedUuid("11000000", 4);
+    const extraSubs = [
+      { ...submission(210, "fen"), id: fixedUuid("32000000", 1), minutes: 1000 },
+      { ...submission(211, "fen"), id: fixedUuid("32000000", 2), minutes: 1000 },
+      { ...submission(212, "fen"), id: fixedUuid("32000000", 3), minutes: 1000 },
+      { ...submission(213, "fen", true), id: fixedUuid("32000000", 4) },
+    ];
+    await db.insert(artists).values([
+      { id: nicheOneId, name: "Niche One", nameNorm: "niche one" },
+      { id: nicheTwoId, name: "Niche Two", nameNorm: "niche two" },
+      { id: threeId, name: "Three Listeners", nameNorm: "three listeners" },
+      { id: flaggedOnlyId, name: "Flagged Only Niche", nameNorm: "flagged only niche" },
+    ]);
+    await db.insert(submissions).values(extraSubs);
+    await db.insert(submissionArtists).values([
+      { submissionId: extraSubs[0].id, artistId: nicheOneId, rank: 1 },
+      { submissionId: extraSubs[3].id, artistId: nicheOneId, rank: 2 },
+      { submissionId: extraSubs[0].id, artistId: nicheTwoId, rank: 2 },
+      { submissionId: extraSubs[1].id, artistId: nicheTwoId, rank: 1 },
+      { submissionId: extraSubs[0].id, artistId: threeId, rank: 3 },
+      { submissionId: extraSubs[1].id, artistId: threeId, rank: 2 },
+      { submissionId: extraSubs[2].id, artistId: threeId, rank: 1 },
+      { submissionId: extraSubs[3].id, artistId: flaggedOnlyId, rank: 1 },
+    ]);
+    try {
+      const campus = await computeCampusStats(db, reveal);
+      const byName = new Map(campus.nicheArtists.map((artist) => [artist.name, artist.listeners]));
+      expect(byName.get("Niche One")).toBe(1);
+      expect(byName.get("Niche Two")).toBe(2);
+      expect(byName.has("Three Listeners")).toBe(false);
+      expect(byName.has("Flagged Only Niche")).toBe(false);
+    } finally {
+      await db.delete(submissions).where(inArray(submissions.id, extraSubs.map(({ id }) => id)));
+      await db.delete(artists).where(inArray(artists.id, [nicheOneId, nicheTwoId, threeId, flaggedOnlyId]));
+    }
+  });
+
+  it("returns campusRank: null post-reveal when personal top artist ranks 11th", async () => {
+    const extraArtists = Array.from({ length: 9 }, (_, i) => ({
+      id: fixedUuid("12000000", i + 1),
+      name: `Top Extra ${i + 1}`,
+      nameNorm: `top extra ${i + 1}`,
+    }));
+    const extraSubs = Array.from({ length: 10 }, (_, i) => ({
+      ...submission(220 + i, "fen"),
+      id: fixedUuid("33000000", i + 1),
+      minutes: 1000,
+    }));
+    await db.insert(artists).values(extraArtists);
+    await db.insert(submissions).values(extraSubs);
+    // extraArtists[0..7] each get 4 listeners (ranks 3..10), while extraArtists[8] gets 2 listeners (rank 11).
+    const artistAssignments = [
+      ...extraSubs.slice(0, 4).flatMap((sub) =>
+        extraArtists.slice(0, 4).map((artist, rankIndex) => ({
+          submissionId: sub.id, artistId: artist.id, rank: rankIndex + 1,
+        }))),
+      ...extraSubs.slice(4, 8).flatMap((sub) =>
+        extraArtists.slice(4, 8).map((artist, rankIndex) => ({
+          submissionId: sub.id, artistId: artist.id, rank: rankIndex + 1,
+        }))),
+      { submissionId: extraSubs[8].id, artistId: extraArtists[8].id, rank: 1 },
+      { submissionId: extraSubs[9].id, artistId: extraArtists[8].id, rank: 2 },
+    ];
+    await db.insert(submissionArtists).values(artistAssignments);
+    try {
+      const campus = await computeCampusStats(db, reveal);
+      expect(campus.topArtists).toHaveLength(10);
+      expect(campus.topArtists.some(({ name }) => name === "Top Extra 9")).toBe(false);
+      expect(await computePersonalStats(db, extraSubs[8].id, reveal)).toMatchObject({
+        campusPending: false,
+        topArtist: { name: "Top Extra 9", campusRank: null },
+      });
+    } finally {
+      await db.delete(submissions).where(inArray(submissions.id, extraSubs.map(({ id }) => id)));
+      await db.delete(artists).where(inArray(artists.id, extraArtists.map(({ id }) => id)));
+    }
+  });
+
+  it("handles a submission with 0 tracks", async () => {
+    const zeroTrackSubId = fixedUuid("34000000", 1);
+    await db.insert(submissions).values({
+      ...submission(240, "egitim"),
+      id: zeroTrackSubId,
+      minutes: 12_000,
+    });
+    await db.insert(submissionArtists).values({
+      submissionId: zeroTrackSubId,
+      artistId: artistBId,
+      rank: 1,
+    });
+    try {
+      const personal = await computePersonalStats(db, zeroTrackSubId, reveal);
+      expect(personal).toMatchObject({
+        source: "live",
+        facultyId: "egitim",
+        minutes: 12_000,
+        topArtist: { name: "Sanatçı B", campusRank: 1 },
+        topArtists: [{ name: "Sanatçı B" }],
+        topTracks: [],
+      });
+      const campus = await computeCampusStats(db, reveal);
+      expect(campus.participants).toBe(30);
+      expect(campus.topArtists[0]).toMatchObject({ name: "Sanatçı B", listeners: 11, firstPlaceCount: 10 });
+    } finally {
+      await db.delete(submissions).where(eq(submissions.id, zeroTrackSubId));
+    }
+  });
+
+  it("ignores flagged submissions when computing an eligible faculty's topArtist", async () => {
+    const flaggedTipArtistId = fixedUuid("13000000", 1);
+    const flaggedTipSubs = Array.from({ length: 12 }, (_, i) => ({
+      ...submission(250 + i, "tip", true),
+      id: fixedUuid("35000000", i + 1),
+    }));
+    await db.insert(artists).values({
+      id: flaggedTipArtistId,
+      name: "Flagged Tip Artist",
+      nameNorm: "flagged tip artist",
+    });
+    await db.insert(submissions).values(flaggedTipSubs);
+    await db.insert(submissionArtists).values(
+      flaggedTipSubs.map(({ id }) => ({ submissionId: id, artistId: flaggedTipArtistId, rank: 1 })),
+    );
+    try {
+      const campus = await computeCampusStats(db, reveal);
+      const tipFaculty = campus.faculties.find(({ id }) => id === "tip");
+      expect(tipFaculty).toMatchObject({
+        id: "tip",
+        participants: 10,
+        avgMinutes: 25_500,
+        topArtist: "Sanatçı B",
+      });
+    } finally {
+      await db.delete(submissions).where(inArray(submissions.id, flaggedTipSubs.map(({ id }) => id)));
+      await db.delete(artists).where(eq(artists.id, flaggedTipArtistId));
     }
   });
 });
