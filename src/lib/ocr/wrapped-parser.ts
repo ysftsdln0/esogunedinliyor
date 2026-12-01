@@ -36,12 +36,17 @@ interface ParsedPageResult {
   year: { value: number; explicit: boolean } | null;
 }
 
+interface MergedOcrLine extends OcrLine {
+  contentX0?: number;
+}
+
 interface RankedEntry {
   rank: number;
   text: string;
   confidence: number;
   noisyRank: boolean;
   bbox: OcrBbox;
+  titleX0: number;
   lineIndex: number;
 }
 
@@ -178,7 +183,7 @@ function unionBbox(a: OcrBbox, b: OcrBbox): OcrBbox {
   };
 }
 
-function sortLinesReadingOrder(lines: readonly OcrLine[]): OcrLine[] {
+function sortLinesReadingOrder<T extends OcrLine>(lines: readonly T[]): T[] {
   return [...lines]
     .filter((line) => line.text.trim().length > 0)
     .sort((a, b) => {
@@ -301,9 +306,9 @@ function extractYearFromLines(lines: readonly OcrLine[]): { value: number; expli
  * Tek başına kalan numara satırlarını ("1", "2.", "#3") aynı yatay sıradaki
  * sağ komşu metin satırıyla birleştirir.
  */
-function mergeRankGutterLines(lines: readonly OcrLine[]): OcrLine[] {
+function mergeRankGutterLines(lines: readonly OcrLine[]): MergedOcrLine[] {
   const used = new Set<number>();
-  const result: OcrLine[] = [];
+  const result: MergedOcrLine[] = [];
   const standaloneRankRe = /^\s*#?(?:0?[1-5]|[lI|!S§Z])\s*[.):\-–—•·]?\s*$/;
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -344,6 +349,7 @@ function mergeRankGutterLines(lines: readonly OcrLine[]): OcrLine[] {
             ? right.confidence
             : Math.min(current.confidence, right.confidence),
           bbox: unionBbox(current.bbox, right.bbox),
+          contentX0: right.bbox.x0,
         });
         continue;
       }
@@ -431,9 +437,26 @@ function hasExplicitRank2(lines: readonly OcrLine[]): boolean {
   return lines.some((line) => /^\s*#?0?2(?:\s*[.):\-–—•·]\s*|\s+).+/.test(line.text));
 }
 
+function estimateTitleStartX(line: MergedOcrLine, rest: string): number {
+  if (line.contentX0 !== undefined) {
+    return line.contentX0;
+  }
+  const rawTrimmed = line.text.trim();
+  if (rawTrimmed.length === 0) {
+    return line.bbox.x0;
+  }
+  const restIdx = rawTrimmed.lastIndexOf(rest);
+  const prefixLen = restIdx >= 0 ? restIdx : Math.max(0, rawTrimmed.length - rest.length);
+  if (prefixLen === 0) {
+    return line.bbox.x0;
+  }
+  const spanWidth = Math.max(0, line.bbox.x1 - line.bbox.x0);
+  return line.bbox.x0 + Math.round((prefixLen / rawTrimmed.length) * spanWidth);
+}
+
 function parseRankedEntries(rawLines: readonly OcrLine[]): {
   entries: RankedEntry[];
-  mergedLines: OcrLine[];
+  mergedLines: MergedOcrLine[];
 } {
   const filtered = rawLines.filter((line) => !isBoilerplateLine(line.text));
   const mergedLines = mergeRankGutterLines(filtered);
@@ -460,6 +483,7 @@ function parseRankedEntries(rawLines: readonly OcrLine[]): {
       confidence: line.confidence,
       noisyRank: parsed.noisyRank,
       bbox: line.bbox,
+      titleX0: estimateTitleStartX(line, parsed.rest),
       lineIndex: i,
     });
   }
@@ -511,15 +535,29 @@ function parseTracksSection(rawLines: readonly OcrLine[]): OcrTrackItem[] {
     const trailingLines: OcrLine[] = [];
     for (let idx = current.lineIndex + 1; idx < nextLineIdx; idx += 1) {
       const candidate = mergedLines[idx];
-      if (isBoilerplateLine(candidate.text)) continue;
+      if (isBoilerplateLine(candidate.text)) break;
       if (findHeadingMatchesInLine(candidate, idx).length > 0) break;
 
-      // Çok uzaktaki bağımsız bir satırı yanlışlıkla sanatçı sanma
+      // Yalnızca başlığın hemen altındaki (dikey boşluk ≤ 1.5 satır yüksekliği) ve sol kenarı
+      // sıra numarası ya da şarkı adı başlangıcıyla hizalı satırı sanatçı olarak kabul et
       const prevBbox =
         trailingLines.length > 0 ? trailingLines[trailingLines.length - 1].bbox : current.bbox;
       const gap = candidate.bbox.y0 - prevBbox.y1;
-      const refHeight = Math.max(bboxHeight(current.bbox), bboxHeight(candidate.bbox));
-      if (gap > refHeight * 3.2) {
+      const titleHeight = bboxHeight(current.bbox);
+      const candidateHeight = bboxHeight(candidate.bbox);
+      const refHeight = Math.max(titleHeight, candidateHeight);
+      const alignTolerance = Math.max(20, Math.round(titleHeight * 0.6));
+      const alignedToRank = Math.abs(candidate.bbox.x0 - current.bbox.x0) <= alignTolerance;
+      const alignedToTitle = Math.abs(candidate.bbox.x0 - current.titleX0) <= alignTolerance;
+      const plausibleHeight =
+        candidateHeight <= titleHeight * 1.2 && candidateHeight >= titleHeight * 0.4;
+
+      if (
+        gap < -refHeight * 0.5 ||
+        gap > refHeight * 1.5 ||
+        (!alignedToRank && !alignedToTitle) ||
+        !plausibleHeight
+      ) {
         break;
       }
 

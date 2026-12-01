@@ -322,6 +322,35 @@ describe("parseWrappedOcr", () => {
     expect(genreLeftDraft.minutes).toBeNull();
   });
 
+  it("does not treat a distant or misaligned caption after the last track as its artist", () => {
+    const misalignedCaptionPage: OcrPage = {
+      lines: [
+        line("Top Songs", 100),
+        line("1 Midnight Platform", 200, { x0: 60, height: 32 }),
+        line("A playlist for late night listening", 250, { x0: 260, height: 22 }),
+      ],
+    };
+
+    expect(parseWrappedOcr([misalignedCaptionPage]).topTracks).toEqual([
+      { title: "Midnight Platform", artist: null, confidence: "high" },
+    ]);
+
+    const distantCaptionPage: OcrPage = {
+      lines: [
+        line("Top Songs", 100, { x0: 94 }),
+        line("1. Gece Feneri", 200, { x0: 94, x1: 430, height: 39 }),
+        line("Kuzey Rüzgarı", 272, { x0: 156, x1: 387, height: 34 }),
+        line("2. Midnight Platform", 360, { x0: 94, x1: 470, height: 39 }),
+        line("Made for your late nights", 470, { x0: 94, x1: 460, height: 34 }),
+      ],
+    };
+
+    expect(parseWrappedOcr([distantCaptionPage]).topTracks).toEqual([
+      { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+      { title: "Midnight Platform", artist: null, confidence: "high" },
+    ]);
+  });
+
   it("merges mixed-order pages, prefers dedicated track artists over summary, and flags unreadable images", () => {
     const shoppingList: OcrPage = {
       lines: [
