@@ -8,10 +8,13 @@ import { rateLimits } from "./schema";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** Sabit pencereli sınırlar (spec: okuma 10/saat, gönderim 3/gün, panel girişi 5/15 dk). */
+/**
+ * Sabit pencereli sınırlar: gönderim 3/gün, panel girişi 5/15 dk. `turnstile`
+ * yalnızca başarısız bot doğrulamalarını sayar (10/saat); bot denemeleri sınırsız kalmaz.
+ */
 export const RATE_LIMITS = {
-  parse: { limit: 10, windowMs: HOUR },
   submit: { limit: 3, windowMs: 24 * HOUR },
+  turnstile: { limit: 10, windowMs: HOUR },
   login: { limit: 5, windowMs: 15 * MINUTE },
 } as const;
 

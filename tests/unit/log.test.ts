@@ -39,9 +39,9 @@ describe("logError", () => {
     const lines = captureConsole();
     const weird = new Error("x");
     weird.name = `Error: ${SECRET_PARAMS[1]}`;
-    logError("parse_failed", weird);
-    logError("parse_failed", SECRET_PARAMS[0]);
-    expect(lines).toEqual(["[esoguwrapped] parse_failed Error", "[esoguwrapped] parse_failed NonError"]);
+    logError("submit_failed", weird);
+    logError("submit_failed", SECRET_PARAMS[0]);
+    expect(lines).toEqual(["[esoguwrapped] submit_failed Error", "[esoguwrapped] submit_failed NonError"]);
   });
 
   it("keeps event write failures out of the log", async () => {
@@ -49,7 +49,7 @@ describe("logError", () => {
     const failingDb = {
       insert: () => ({ values: async () => { throw driverError(); } }),
     } as unknown as Pick<Db, "insert">;
-    await recordEvent(failingDb, "parse_ok", { images: 1 });
+    await recordEvent(failingDb, "submit_ok", { flagged: false });
     expect(lines).toEqual(["[esoguwrapped] event_write_failed Error sqlstate=23505"]);
   });
 });

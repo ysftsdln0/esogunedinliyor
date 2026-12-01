@@ -8,7 +8,6 @@ import "server-only";
  * parametreler (token özeti, ad, IP anahtarı) mesajın içindedir.
  */
 export const LOG_CODES = [
-  "parse_failed",
   "submit_failed",
   "personal_stats_failed",
   "login_failed",

@@ -76,7 +76,7 @@ describe("synthetic data on PostgreSQL", () => {
 
   it("replays the same seed and resets synthetic rows only", async () => {
     await clearStatsFixtures(db);
-    await db.insert(submissions).values({ minutes: 40, facultyId: "tip", tokenHash: Buffer.alloc(32) });
+    await db.insert(submissions).values({ minutes: 40, facultyId: "tip", tokenHash: Buffer.alloc(32), entryMethod: "manual" });
 
     const first = await seedFakeData(db, { count: 24, seed: 99 });
     expect(first.inserted).toBe(24);

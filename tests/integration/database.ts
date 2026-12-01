@@ -9,5 +9,5 @@ export function connectTestDb() {
 
 export async function clearStatsFixtures(db: Db) {
   await db.execute(sql`truncate submissions, submission_artists, submission_tracks,
-    image_hashes, artists, tracks, events`);
+    artists, tracks, events`);
 }

@@ -5,11 +5,11 @@ import { getDashboard } from "../../src/server/admin";
 import { attemptLogin, verifySessionValue } from "../../src/server/admin-auth";
 import { ADMIN_COOKIE } from "../../src/server/cookies";
 import { hashPassword } from "../../src/server/password";
-import { drafts, events, submissions } from "../../src/server/schema";
-import { submitWrappedCore, parseScreenshotsCore } from "../../src/server/upload";
+import { events, submissions } from "../../src/server/schema";
+import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import {
-  BASE_NOW, resetUploadTables, screenshots, stubUploadEnv, submitContext, submitInput, uploadContext,
+  BASE_NOW, resetUploadTables, stubUploadEnv, submitContext, submitInput,
 } from "./upload-fixtures";
 
 const request = vi.hoisted(() => ({
@@ -73,20 +73,20 @@ afterAll(async () => {
   await close();
 });
 
-async function seedSubmissions(count: number, base = BASE_NOW) {
+async function seedSubmissions(count: number, base = BASE_NOW, offset = 0) {
   const tokens: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const now = new Date(base.getTime() - index * 3_600_000);
-    const ip = `198.51.100.${index + 1}`;
-    const parsed = await parseScreenshotsCore(uploadContext(db, { now, ip }), {
-      images: await screenshots(900 + index), turnstileToken: "ok", kvkkConsent: true,
-    });
-    if (!parsed.ok) throw new Error(parsed.error.code);
-    const { issuedToken } = await submitWrappedCore(submitContext(db, { now, ip }), submitInput(parsed.data.draftToken, {
+    const ip = `198.51.100.${offset + index + 1}`;
+    // Her dördüncü gönderim elle; OCR gönderimlerinde index % 3 alan düzeltilmiş.
+    const manual = index % 4 === 0;
+    const { issuedToken } = await submitWrappedCore(submitContext(db, { now, ip }), submitInput({
       facultyId: index < 11 ? "tip" : "hukuk",
       classYear: index % 2 === 0 ? "1" : null,
       topArtists: index % 3 === 0 ? ["Tarkan", "Sezen Aksu"] : ["Sezen Aksu", "Duman"],
-      minutes: 10_000 + index,
+      minutes: 10_000 + offset + index,
+      entryMethod: manual ? "manual" : "ocr",
+      ocrCorrections: manual ? 0 : index % 3,
     }));
     if (!issuedToken) throw new Error("submit failed");
     tokens.push(issuedToken);
@@ -214,9 +214,12 @@ describe("getDashboard", () => {
     const [newest] = await db.select({ id: submissions.id }).from(submissions).where(eq(submissions.minutes, 10_000));
     await db.update(submissions).set({ flagged: true }).where(eq(submissions.id, newest.id));
     await db.insert(events).values([
+      // Eski sunucu okumasından kalan olaylar panel metriklerine girmez.
       { type: "parse_fail", meta: { reason: "vision_timeout" }, createdAt: BASE_NOW },
+      { type: "parse_ok", meta: {}, createdAt: BASE_NOW },
       { type: "spotify_miss", meta: { kind: "artist", reason: "not_found" }, createdAt: BASE_NOW },
-      { type: "parse_ok", meta: {}, createdAt: new Date(BASE_NOW.getTime() - 25 * 3_600_000) },
+      { type: "duplicate_rejected", meta: { stage: "check" }, createdAt: BASE_NOW },
+      { type: "duplicate_rejected", meta: { stage: "check" }, createdAt: new Date(BASE_NOW.getTime() - 25 * 3_600_000) },
     ]);
     expect(BASE_NOW.getTime()).toBeLessThan(Date.parse(REVEAL_AT));
 
@@ -243,9 +246,11 @@ describe("getDashboard", () => {
     expect(dashboard.topTracks[0]).toMatchObject({ rank: 1, title: "Gülümse", artist: "Sezen Aksu", listeners: 12 });
 
     // Spotify yalnızca yerel katalogda olmayan adlar için aranır: ilk gönderimde 2 sanatçı + 2 şarkı, sonra Duman.
+    // 13 gönderimin 4'ü elle (0, 4, 8, 12); 9 OCR gönderiminde toplam 9 düzeltme.
     expect(dashboard.pipeline).toEqual({
-      parseOk: 13, parseFail: 1, parseSuccessRate: 13 / 14, duplicateRejected: 0, rateLimited: 0, turnstileFail: 0,
-      submitOk: 13, flagged: 0, spotifyLookups: 5, spotifyMisses: 1, spotifyMatchRate: 0.8,
+      submissions: 13, ocrSubmissions: 9, manualSubmissions: 4, ocrShare: 9 / 13, avgOcrCorrections: 1,
+      duplicateRejected: 1, rateLimited: 0, turnstileFail: 0,
+      flagged: 0, spotifyLookups: 5, spotifyMisses: 1, spotifyMatchRate: 0.8,
     });
 
     expect(dashboard.recent).toHaveLength(13);
@@ -253,13 +258,12 @@ describe("getDashboard", () => {
     expect(JSON.stringify(dashboard)).not.toMatch(/198\.51\.100/);
   });
 
-  it("deletes expired drafts when the panel reads its data", async () => {
-    await parseScreenshotsCore(uploadContext(db), { images: await screenshots(951), turnstileToken: "ok", kvkkConsent: true });
-    expect(await db.select().from(drafts)).toHaveLength(1);
-    await getDashboard(db, BASE_NOW);
-    expect(await db.select().from(drafts)).toHaveLength(1);
-    await getDashboard(db, new Date(BASE_NOW.getTime() + 31 * 60_000));
-    expect(await db.select().from(drafts)).toHaveLength(0);
+  it("counts only the last 24 hours of submissions in pipeline health", async () => {
+    await seedSubmissions(2, new Date(BASE_NOW.getTime() - 23 * 3_600_000));
+    await seedSubmissions(1, new Date(BASE_NOW.getTime() - 25 * 3_600_000), 50);
+    const { pipeline } = await getDashboard(db, BASE_NOW);
+    // Pencere içinde: index 0 (elle, 23 saat önce) ve index 1 (OCR, 1 düzeltme, 24 saat önce).
+    expect(pipeline).toMatchObject({ submissions: 2, ocrSubmissions: 1, manualSubmissions: 1, ocrShare: 0.5, avgOcrCorrections: 1 });
   });
 
   it("handles an empty database", async () => {
@@ -268,7 +272,7 @@ describe("getDashboard", () => {
     expect(dashboard.hourly.every(({ count }) => count === 0)).toBe(true);
     expect(dashboard.topArtists).toEqual([]);
     expect(dashboard.recent).toEqual([]);
-    expect(dashboard.pipeline.parseSuccessRate).toBeNull();
+    expect(dashboard.pipeline).toMatchObject({ submissions: 0, ocrShare: null, avgOcrCorrections: null });
     expect(dashboard.pipeline.spotifyMatchRate).toBeNull();
     expect(await db.execute(sql`select 1`)).toHaveLength(1);
   });

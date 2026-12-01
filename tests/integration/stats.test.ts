@@ -20,6 +20,7 @@ function submission(index: number, facultyId: string, flagged = false) {
     flagged,
     minutes: flagged ? 400_000 : (30 - index) * 1000,
     topGenre: index < 20 ? "Pop" : "Rock",
+    entryMethod: "ocr" as const,
     createdAt,
   };
 }

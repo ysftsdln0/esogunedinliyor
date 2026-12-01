@@ -26,7 +26,7 @@ function read(name: string): string | null {
   return value ? value : null;
 }
 
-/** HMAC anahtarlarının kökü (IP anahtarı, draft imzası, panel oturumu). En az 32 karakter. */
+/** HMAC anahtarlarının kökü (IP anahtarı, içerik parmak izi, panel oturumu). En az 32 karakter. */
 export function getAppSecret(): string {
   const secret = read("APP_SECRET");
   if (!secret || secret.length < MIN_SECRET_LENGTH) {
@@ -36,7 +36,7 @@ export function getAppSecret(): string {
 }
 
 /**
- * Sahte dış istemciler (vision, Spotify, Turnstile) yalnızca test/geliştirmede açılabilir.
+ * Sahte dış istemciler (Spotify, Turnstile) yalnızca test/geliştirmede açılabilir.
  * Üretimde `MOCK_EXTERNAL=1` görülürse kapalı kalmak için hata fırlatır.
  */
 export function isMockExternalEnabled(): boolean {
@@ -88,16 +88,6 @@ export function getSpotifyCredentials(): { clientId: string; clientSecret: strin
   const clientId = read("SPOTIFY_CLIENT_ID");
   const clientSecret = read("SPOTIFY_CLIENT_SECRET");
   return clientId && clientSecret ? { clientId, clientSecret } : null;
-}
-
-export const DEFAULT_VISION_MODEL = "claude-haiku-5-5";
-
-export function getVisionModel(): string {
-  return read("VISION_MODEL") ?? DEFAULT_VISION_MODEL;
-}
-
-export function getAnthropicApiKey(): string | null {
-  return read("ANTHROPIC_API_KEY");
 }
 
 /** scrypt biçimli panel parola özeti (`npm run admin:hash`); yoksa panel girişi kapalıdır. */

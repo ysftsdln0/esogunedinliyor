@@ -1,207 +1,43 @@
 import "server-only";
 
-import { and, eq, gt, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  CLASS_YEARS, DRAFT_TTL_MINUTES, EXPECTED_WRAPPED_YEAR, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES,
-  MAX_NAME_LENGTH, TURNSTILE_ACTIONS, actionError,
-  type ParseResult, type ParseWarning, type ParsedWrapped, type SubmitResult,
+  CLASS_YEARS, ENTRY_METHODS, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES, MAX_NAME_LENGTH, MAX_OCR_CORRECTIONS,
+  TURNSTILE_ACTIONS, actionError,
+  type SubmitResult,
 } from "../lib/upload-contract";
 import type { PersonalStats } from "../lib/types";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
+import { findSubmissionIdByToken } from "./card-lookup";
 import { getKvkkController } from "./config";
-import { hmac, randomToken, safeEqual, sha256 } from "./crypto";
+import { hmac, randomToken, sha256 } from "./crypto";
 import type { Db } from "./db";
-import { deleteExpiredDrafts } from "./drafts";
 import { recordEvent } from "./events";
 import { logError } from "./log";
-import { findDuplicateIndexes, normalizeImages, readUploads } from "./images";
 import { normalizeGenre, normalizeName } from "./normalize";
 import { consumeRateLimit } from "./rate-limit";
-import { drafts, faculties, imageHashes, submissionArtists, submissionTracks, submissions } from "./schema";
+import { faculties, submissionArtists, submissionTracks, submissions } from "./schema";
 import type { MusicCatalog } from "./spotify";
 import { computePersonalStats } from "./stats";
 import type { TurnstileVerifier } from "./turnstile";
-import { VisionError, type VisionClient } from "./vision";
-import { findSubmissionIdByToken } from "./card-lookup";
 
 /** Bu dakikanın üstü veya aynı öğelerden oluşan listeler istatistiğe girmez (`flagged`). */
 export const FLAG_MINUTES_ABOVE = 300_000;
+
+/** `submissions.content_hash` benzersizlik kısıtı; yarışta ikinci kayıt bu adla reddedilir. */
+export const CONTENT_HASH_CONSTRAINT = "submissions_content_hash_unique";
 
 /** Kişisel kart yolu. */
 export function cardPathFor(token: string): string {
   return `/sen/${token}`;
 }
 
-export interface UploadContext {
-  db: Db;
-  now: Date;
-  /** `getClientIp` çıktısı; yalnızca HMAC'lenmiş hâli saklanır. */
-  ip: string;
-  turnstile: TurnstileVerifier;
-}
-
 // ---------------------------------------------------------------------------
-// Draft imzası
+// Doğrulama
 // ---------------------------------------------------------------------------
 
-function signDraft(id: string): string {
-  return `${id}.${hmac("draft", id).toString("base64url")}`;
-}
-
-const uuid = z.string().uuid();
-
-/** İmza geçerliyse draft kimliğini döner; sabit zamanlı karşılaştırır. */
-export function verifyDraftToken(token: string): string | null {
-  if (typeof token !== "string" || token.length > 200) return null;
-  const [id, signature, ...rest] = token.split(".");
-  if (rest.length > 0 || !id || !signature || !uuid.safeParse(id).success) return null;
-  const expected = hmac("draft", id);
-  const given = Buffer.from(signature, "base64url");
-  return safeEqual(given, expected) ? id : null;
-}
-
-// ---------------------------------------------------------------------------
-// parseScreenshots
-// ---------------------------------------------------------------------------
-
-export interface ParseInput {
-  images: unknown[];
-  turnstileToken: string;
-  kvkkConsent: boolean;
-}
-
-function warningsFor(parsed: ParsedWrapped): ParseWarning[] {
-  const warnings: ParseWarning[] = [];
-  if (parsed.year !== null && parsed.year !== EXPECTED_WRAPPED_YEAR) warnings.push("old_year");
-  if (parsed.confidence === "low") warnings.push("low_confidence");
-  if (parsed.minutes === null || parsed.topArtists.length < MAX_LIST_ITEMS || parsed.topTracks.length < MAX_LIST_ITEMS
-    || parsed.topTracks.some(({ artist }) => artist === null)) {
-    warnings.push("missing_fields");
-  }
-  return warnings;
-}
-
-function toJson(parsed: ParsedWrapped) {
-  return {
-    cards: [...parsed.cards],
-    topArtists: [...parsed.topArtists],
-    topTracks: parsed.topTracks.map(({ title, artist }) => ({ title, artist })),
-    minutes: parsed.minutes,
-    topGenre: parsed.topGenre,
-    year: parsed.year,
-    confidence: parsed.confidence,
-  };
-}
-
-const PARSE_BUDGET_MS = 55_000;
-
-class ParseDeadlineError extends VisionError {
-  constructor() {
-    super("timeout");
-  }
-}
-
-async function withParseDeadline<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const error = new ParseDeadlineError();
-      reject(error);
-      controller.abort(error);
-    }, PARSE_BUDGET_MS);
-  });
-  try {
-    return await Promise.race([deadline, read(controller.signal)]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export async function parseScreenshotsCore(
-  context: UploadContext & { vision: VisionClient },
-  input: ParseInput,
-): Promise<ParseResult> {
-  const { db, now } = context;
-  await deleteExpiredDrafts(db, now);
-  if (!getKvkkController()) return actionError("upload_closed");
-  if (input.kvkkConsent !== true) return actionError("consent_required");
-
-  // Görseller açılmadan önce: her deneme (Turnstile'ı geçemeyenler dahil) kotadan düşer.
-  const limit = await consumeRateLimit(db, "parse", context.ip, now);
-  if (!limit.allowed) {
-    await recordEvent(db, "rate_limited", { bucket: "parse" }, now);
-    return actionError("rate_limited", { retryAfterSeconds: limit.retryAfterSeconds });
-  }
-
-  const turnstile = await context.turnstile.verify(input.turnstileToken, TURNSTILE_ACTIONS.parse);
-  if (!turnstile.ok) {
-    await recordEvent(db, "turnstile_fail", { stage: "parse", reason: turnstile.reason }, now);
-    return actionError("turnstile_failed");
-  }
-
-  let result;
-  try {
-    result = await withParseDeadline(async (signal) => {
-      const uploads = await readUploads(input.images, signal);
-      if (!uploads.ok) return uploads;
-      const normalized = await normalizeImages(uploads.images, signal);
-      if (!normalized.ok) return normalized;
-
-      const duplicates = await findDuplicateIndexes(db, normalized.images.map(({ hash }) => hash));
-      signal.throwIfAborted();
-      for (let count = 0; count < duplicates.size; count += 1) {
-        await recordEvent(db, "duplicate_rejected", { stage: "parse" }, now);
-        signal.throwIfAborted();
-      }
-      const accepted = normalized.images.filter((_, index) => !duplicates.has(index));
-      if (accepted.length === 0) return { ok: false, error: { code: "duplicate_image", imageIndex: 0 } } as const;
-
-      const parsed = await context.vision.read(accepted, signal);
-      return { ok: true, parsed, accepted, duplicates } as const;
-    });
-  } catch (error) {
-    if (!(error instanceof VisionError)) throw error;
-    const event = recordEvent(db, "parse_fail", { reason: `vision_${error.reason}`, status: error.status }, now);
-    // The timeout response must also work if the database is unresponsive.
-    if (!(error instanceof ParseDeadlineError)) await event;
-    return actionError("vision_failed");
-  }
-
-  if (!result.ok) {
-    if (result.error.code !== "duplicate_image") {
-      await recordEvent(db, "parse_fail", { reason: result.error.code }, now);
-    }
-    return actionError(result.error.code, "imageIndex" in result.error ? { imageIndex: result.error.imageIndex } : {});
-  }
-  const { parsed, accepted, duplicates } = result;
-  if (parsed.topArtists.length === 0 && parsed.topTracks.length === 0 && parsed.minutes === null) {
-    await recordEvent(db, "parse_fail", { reason: "nothing_read" }, now);
-    return actionError("nothing_read");
-  }
-
-  const expiresAt = new Date(now.getTime() + DRAFT_TTL_MINUTES * 60_000);
-  const [draft] = await db.insert(drafts)
-    .values({ payload: toJson(parsed), hashes: accepted.map(({ hash }) => hash), expiresAt })
-    .returning({ id: drafts.id });
-  await recordEvent(db, "parse_ok", { images: accepted.length, confidence: parsed.confidence }, now);
-
-  return {
-    ok: true,
-    data: {
-      draftToken: signDraft(draft.id),
-      expiresAt: expiresAt.toISOString(),
-      parsed,
-      warnings: warningsFor(parsed),
-      rejectedImages: [...duplicates].sort((a, b) => a - b).map((index) => ({ index, reason: "duplicate" as const })),
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// submitWrapped
-// ---------------------------------------------------------------------------
+const MAX_TURNSTILE_TOKEN_LENGTH = 2048;
 
 const name = z.string()
   .transform((value) => value.replace(/\s+/g, " ").trim())
@@ -212,9 +48,18 @@ const name = z.string()
 
 const classYearValues = CLASS_YEARS.map(({ value }) => value) as [string, ...string[]];
 
+/** Aynı normalize anahtar ikinci kez geçerse o sıranın yolunu işaretler. */
+function rejectRepeats<T>(items: readonly T[], key: (item: T) => string, message: string, context: z.RefinementCtx, at: (index: number) => (string | number)[]) {
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    const value = key(item);
+    if (seen.has(value)) context.addIssue({ code: "custom", message, path: at(index) });
+    seen.add(value);
+  });
+}
+
 export const submitSchema = z.object({
-  draftToken: z.string().max(200),
-  turnstileToken: z.string().max(2048),
+  turnstileToken: z.string().max(MAX_TURNSTILE_TOKEN_LENGTH),
   facultyId: z.string().min(1, "Fakülte seç.").max(64),
   classYear: z.enum(classYearValues, { error: "Geçerli bir sınıf seç." }).nullable(),
   topArtists: z.array(name)
@@ -231,8 +76,31 @@ export const submitSchema = z.object({
     .pipe(z.string().max(MAX_GENRE_LENGTH, `En fazla ${MAX_GENRE_LENGTH} karakter olabilir.`))
     .nullable()
     .transform((value) => value || null),
-  kvkkConsent: z.boolean(),
+  kvkkConsent: z.literal(true),
+  entryMethod: z.enum(ENTRY_METHODS, { error: "Geçerli bir giriş yöntemi seç." }),
+  ocrCorrections: z.number({ error: "Düzeltme sayısı sayı olmalı." })
+    .int("Düzeltme sayısı tam sayı olmalı.")
+    .min(0, "Düzeltme sayısı 0'dan küçük olamaz.")
+    .max(MAX_OCR_CORRECTIONS, `Düzeltme sayısı en fazla ${MAX_OCR_CORRECTIONS} olabilir.`),
+}).superRefine((input, context) => {
+  rejectRepeats(input.topArtists, normalizeName, "Bu sanatçı listede zaten var.", context, (index) => ["topArtists", index]);
+  rejectRepeats(
+    input.topTracks,
+    ({ title, artist }) => `${normalizeName(title)}\u0000${normalizeName(artist)}`,
+    "Bu şarkı listede zaten var.",
+    context,
+    (index) => ["topTracks", index, "title"],
+  );
+  if (input.entryMethod === "manual" && input.ocrCorrections !== 0) {
+    context.addIssue({ code: "custom", message: "Elle girişte düzeltme sayısı 0 olmalı.", path: ["ocrCorrections"] });
+  }
 });
+
+export type ValidSubmission = z.output<typeof submitSchema>;
+
+/** Zod'dan önce okunur: KVKK onayı olmadan hiçbir alan işlenmez. */
+const consentGate = z.object({ kvkkConsent: z.literal(true) });
+const tokenGate = z.object({ turnstileToken: z.string().max(MAX_TURNSTILE_TOKEN_LENGTH) });
 
 function fieldErrors(error: z.ZodError): Record<string, string> {
   const errors: Record<string, string> = {};
@@ -242,6 +110,41 @@ function fieldErrors(error: z.ZodError): Record<string, string> {
   }
   return errors;
 }
+
+// ---------------------------------------------------------------------------
+// İçerik parmak izi
+// ---------------------------------------------------------------------------
+
+/**
+ * Aynı Wrapped içeriğinin ikinci kez gönderilmesini yakalar: normalize edilmiş
+ * sıralı sanatçılar, sıralı şarkılar (ad + sanatçı) ve dakika üzerinden
+ * HMAC-SHA256 (`APP_SECRET`). Sıra farklıysa parmak izi de farklıdır; fakülte,
+ * sınıf ve tür girmez. Ham ad saklanmaz, yalnızca bu 32 baytlık özet.
+ */
+export function contentFingerprint(input: Pick<ValidSubmission, "topArtists" | "topTracks" | "minutes">): Buffer {
+  const canonical = JSON.stringify({
+    v: 1,
+    artists: input.topArtists.map(normalizeName),
+    tracks: input.topTracks.map(({ title, artist }) => [normalizeName(title), normalizeName(artist)]),
+    minutes: input.minutes,
+  });
+  return hmac("content-fingerprint", canonical);
+}
+
+/** Hata zincirinde (`cause`) içerik parmak izi benzersizlik ihlali var mı (SQLSTATE 23505). */
+export function isContentHashConflict(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
+    if ("code" in current && current.code === "23505"
+      && "constraint_name" in current && current.constraint_name === CONTENT_HASH_CONSTRAINT) return true;
+    current = "cause" in current ? current.cause : null;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// submitWrapped
+// ---------------------------------------------------------------------------
 
 /** Spec: dakika > 300 000 veya listenin tamamen aynı öğeden oluşması. */
 export function outlierReasons(input: { minutes: number; artistIds: string[]; trackIds: string[] }): string[] {
@@ -253,10 +156,12 @@ export function outlierReasons(input: { minutes: number; artistIds: string[]; tr
   return reasons;
 }
 
-class DraftGoneError extends Error {}
-class DuplicateAtSubmitError extends Error {}
-
-export interface SubmitContext extends UploadContext {
+export interface SubmitContext {
+  db: Db;
+  now: Date;
+  /** `getClientIp` çıktısı; yalnızca HMAC'lenmiş hâli saklanır. */
+  ip: string;
+  turnstile: TurnstileVerifier;
   catalog: MusicCatalog;
   /** Cihazdaki mevcut kart çerezi (varsa). */
   existingCardToken: string | null;
@@ -266,41 +171,30 @@ export interface SubmitContext extends UploadContext {
 
 export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null };
 
+/**
+ * Sıra: yükleme açık mı → KVKK onayı → Turnstile (`submit`) → hız sınırı →
+ * zod + fakülte → çerezdeki kart (`already_submitted`) → içerik parmak izi →
+ * tek transaction'da kayıt + kanonikleştirme → aykırı işaretleme → kart tokenı.
+ * Origin/IP kontrolü action katmanında (`guardRequest`) bundan önce yapılır.
+ */
 export async function submitWrappedCore(context: SubmitContext, rawInput: unknown): Promise<SubmitOutcome> {
   const { db, now } = context;
   const fail = (result: SubmitResult): SubmitOutcome => ({ result, issuedToken: null });
-  await deleteExpiredDrafts(db, now);
   if (!getKvkkController()) return fail(actionError("upload_closed"));
+  if (!consentGate.safeParse(rawInput).success) return fail(actionError("consent_required"));
 
-  if (context.existingCardToken && await findSubmissionIdByToken(db, context.existingCardToken)) {
-    return fail(actionError("already_submitted", { cardPath: cardPathFor(context.existingCardToken) }));
-  }
-
-  const parsed = submitSchema.safeParse(rawInput);
-  if (!parsed.success) return fail(actionError("invalid_input", { fieldErrors: fieldErrors(parsed.error) }));
-  const input = parsed.data;
-  if (input.kvkkConsent !== true) return fail(actionError("consent_required"));
-
-  const turnstile = await context.turnstile.verify(input.turnstileToken, TURNSTILE_ACTIONS.submit);
+  const token = tokenGate.safeParse(rawInput);
+  const turnstile = await context.turnstile.verify(token.success ? token.data.turnstileToken : "", TURNSTILE_ACTIONS.submit);
   if (!turnstile.ok) {
     await recordEvent(db, "turnstile_fail", { stage: "submit", reason: turnstile.reason }, now);
-    // Başarısız doğrulama okuma kotasından düşer; bot denemeleri sınırsız kalmaz.
-    const parseLimit = await consumeRateLimit(db, "parse", context.ip, now);
-    if (!parseLimit.allowed) {
-      await recordEvent(db, "rate_limited", { bucket: "parse" }, now);
-      return fail(actionError("rate_limited", { retryAfterSeconds: parseLimit.retryAfterSeconds }));
+    // Başarısız doğrulamalar ayrı kovadan düşer; bot denemeleri sınırsız kalmaz.
+    const failures = await consumeRateLimit(db, "turnstile", context.ip, now);
+    if (!failures.allowed) {
+      await recordEvent(db, "rate_limited", { bucket: "turnstile" }, now);
+      return fail(actionError("rate_limited", { retryAfterSeconds: failures.retryAfterSeconds }));
     }
     return fail(actionError("turnstile_failed"));
   }
-
-  const draftId = verifyDraftToken(input.draftToken);
-  const [draft] = draftId
-    ? await db.select({ id: drafts.id }).from(drafts).where(and(eq(drafts.id, draftId), gt(drafts.expiresAt, now)))
-    : [];
-  if (!draft) return fail(actionError("draft_expired"));
-
-  const [faculty] = await db.select({ id: faculties.id }).from(faculties).where(eq(faculties.id, input.facultyId));
-  if (!faculty) return fail(actionError("invalid_input", { fieldErrors: { facultyId: "Geçerli bir fakülte seç." } }));
 
   const limit = await consumeRateLimit(db, "submit", context.ip, now);
   if (!limit.allowed) {
@@ -308,19 +202,34 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
     return fail(actionError("rate_limited", { retryAfterSeconds: limit.retryAfterSeconds }));
   }
 
+  const parsed = submitSchema.safeParse(rawInput);
+  if (!parsed.success) return fail(actionError("invalid_input", { fieldErrors: fieldErrors(parsed.error) }));
+  const input = parsed.data;
+  const [faculty] = await db.select({ id: faculties.id }).from(faculties).where(eq(faculties.id, input.facultyId));
+  if (!faculty) return fail(actionError("invalid_input", { fieldErrors: { facultyId: "Geçerli bir fakülte seç." } }));
+
+  if (context.existingCardToken && await findSubmissionIdByToken(db, context.existingCardToken)) {
+    return fail(actionError("already_submitted", { cardPath: cardPathFor(context.existingCardToken) }));
+  }
+
+  const contentHash = contentFingerprint(input);
+  const rejectDuplicate = async (stage: "check" | "insert") => {
+    await recordEvent(db, "duplicate_rejected", { stage }, now);
+    return fail(actionError("duplicate_submission"));
+  };
+  const [existing] = await db.select({ id: submissions.id }).from(submissions)
+    .where(eq(submissions.contentHash, contentHash)).limit(1);
+  // Spotify araması yapılmadan önce reddedilir; yarışta benzersiz indeks yakalar.
+  if (existing) return rejectDuplicate("check");
+
   const plan = await planCanonical(db, context.catalog, input);
-  const token = randomToken();
+  const cardToken = randomToken();
 
   let written: { submissionId: string; flaggedReasons: string[] };
   try {
     written = await db.transaction(async (tx) => {
-      // Kopya kontrolü ile hash yazımı arasında yarış olmaması için gönderimler sıralanır.
+      // Aynı yeni sanatçı/şarkının iki eşzamanlı gönderimde iki kez yaratılmaması için gönderimler sıralanır.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('esoguwrapped:submit'))`);
-      const [claimed] = await tx.delete(drafts)
-        .where(and(eq(drafts.id, draft.id), gt(drafts.expiresAt, now)))
-        .returning({ hashes: drafts.hashes });
-      if (!claimed) throw new DraftGoneError();
-      if ((await findDuplicateIndexes(tx, claimed.hashes)).size > 0) throw new DuplicateAtSubmitError();
 
       const artistIds: string[] = [];
       for (const artistPlan of plan.artists) artistIds.push(await ensureArtist(tx, artistPlan));
@@ -331,12 +240,15 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
 
       const flaggedReasons = outlierReasons({ minutes: input.minutes, artistIds, trackIds });
       const [submission] = await tx.insert(submissions).values({
-        tokenHash: sha256(token),
+        tokenHash: sha256(cardToken),
         facultyId: input.facultyId,
         classYear: input.classYear,
         minutes: input.minutes,
         topGenre: input.topGenre,
         flagged: flaggedReasons.length > 0,
+        entryMethod: input.entryMethod,
+        ocrCorrections: input.ocrCorrections,
+        contentHash,
         createdAt: now,
       }).returning({ id: submissions.id });
 
@@ -348,19 +260,10 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
           trackIds.map((trackId, index) => ({ submissionId: submission.id, rank: index + 1, trackId })),
         );
       }
-      if (claimed.hashes.length > 0) {
-        await tx.insert(imageHashes)
-          .values(claimed.hashes.map((hash) => ({ hash, submissionId: submission.id, createdAt: now })))
-          .onConflictDoNothing();
-      }
       return { submissionId: submission.id, flaggedReasons };
     });
   } catch (error) {
-    if (error instanceof DraftGoneError) return fail(actionError("draft_expired"));
-    if (error instanceof DuplicateAtSubmitError) {
-      await recordEvent(db, "duplicate_rejected", { stage: "submit" }, now);
-      return fail(actionError("duplicate_image"));
-    }
+    if (isContentHashConflict(error)) return rejectDuplicate("insert");
     throw error;
   }
 
@@ -372,15 +275,16 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
     spotifyLookups: plan.lookups,
     spotifyMisses: plan.misses.length,
     flagged: written.flaggedReasons.length > 0,
+    entryMethod: input.entryMethod,
   }, now);
 
-  // Gönderim kaydedildi ve draft tüketildi: buradan sonra kart linki her durumda
-  // döner. Kişisel kart hesaplanamazsa `/sen/<token>` sayfası kendisi hesaplar.
+  // Gönderim kaydedildi: buradan sonra kart linki her durumda döner.
+  // Kişisel kart hesaplanamazsa `/sen/<token>` sayfası kendisi hesaplar.
   let personal: PersonalStats | null = null;
   try {
     personal = await (context.personalStats ?? computePersonalStats)(db, written.submissionId, now);
   } catch (error) {
     logError("personal_stats_failed", error);
   }
-  return { result: { ok: true, data: { cardPath: cardPathFor(token), personal } }, issuedToken: token };
+  return { result: { ok: true, data: { cardPath: cardPathFor(cardToken), personal } }, issuedToken: cardToken };
 }

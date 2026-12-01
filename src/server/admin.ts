@@ -6,7 +6,6 @@ import type {
   Dashboard, DashboardClassYear, DashboardFaculty, HourlyBucket, PipelineHealth, RecentSubmission,
 } from "../lib/upload-contract";
 import type { Db } from "./db";
-import { deleteExpiredDrafts } from "./drafts";
 import { recordEvent } from "./events";
 import { artists, events, faculties, submissionArtists, submissions } from "./schema";
 import { compareRank, readArtistCounts, readTrackCounts } from "./stats";
@@ -76,30 +75,40 @@ async function readClassYears(db: Db, now: Date): Promise<DashboardClassYear[]> 
 }
 
 async function readPipeline(db: Db, now: Date): Promise<PipelineHealth> {
-  const rows = await db.select({
-    type: events.type,
-    total: count(),
-    lookups: sql`coalesce(sum(case when ${events.meta}->>'spotifyLookups' ~ '^[0-9]+$' then (${events.meta}->>'spotifyLookups')::int end), 0)`.mapWith(Number),
-  })
-    .from(events)
-    .where(and(gte(events.createdAt, new Date(now.getTime() - 24 * HOUR)), lte(events.createdAt, now)))
-    .groupBy(events.type);
-  const of = (type: (typeof rows)[number]["type"]) => rows.find((row) => row.type === type);
-  const total = (type: (typeof rows)[number]["type"]) => of(type)?.total ?? 0;
-  const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : null);
+  const since = new Date(now.getTime() - 24 * HOUR);
+  const [eventRows, [entries]] = await Promise.all([
+    db.select({
+      type: events.type,
+      total: count(),
+      lookups: sql`coalesce(sum(case when ${events.meta}->>'spotifyLookups' ~ '^[0-9]+$' then (${events.meta}->>'spotifyLookups')::int end), 0)`.mapWith(Number),
+    })
+      .from(events)
+      .where(and(gte(events.createdAt, since), lte(events.createdAt, now)))
+      .groupBy(events.type),
+    db.select({
+      total: count(),
+      ocr: sql`count(*) filter (where ${eq(submissions.entryMethod, "ocr")})`.mapWith(Number),
+      manual: sql`count(*) filter (where ${eq(submissions.entryMethod, "manual")})`.mapWith(Number),
+      avgCorrections: sql<number | null>`avg(${submissions.ocrCorrections}) filter (where ${eq(submissions.entryMethod, "ocr")})`
+        .mapWith((value) => (value === null ? null : Number(value))),
+    })
+      .from(submissions)
+      .where(and(gte(submissions.createdAt, since), notFuture(now))),
+  ]);
+  const of = (type: (typeof eventRows)[number]["type"]) => eventRows.find((row) => row.type === type);
+  const total = (type: (typeof eventRows)[number]["type"]) => of(type)?.total ?? 0;
 
-  const parseOk = total("parse_ok");
-  const parseFail = total("parse_fail");
   const spotifyLookups = of("submit_ok")?.lookups ?? 0;
   const spotifyMisses = total("spotify_miss");
   return {
-    parseOk,
-    parseFail,
-    parseSuccessRate: ratio(parseOk, parseOk + parseFail),
+    submissions: entries.total,
+    ocrSubmissions: entries.ocr,
+    manualSubmissions: entries.manual,
+    ocrShare: entries.total > 0 ? entries.ocr / entries.total : null,
+    avgOcrCorrections: entries.ocr > 0 ? entries.avgCorrections : null,
     duplicateRejected: total("duplicate_rejected"),
     rateLimited: total("rate_limited"),
     turnstileFail: total("turnstile_fail"),
-    submitOk: total("submit_ok"),
     flagged: total("flagged"),
     spotifyLookups,
     spotifyMisses,
@@ -132,7 +141,6 @@ async function readRecent(db: Db, now: Date): Promise<RecentSubmission[]> {
  * sonra çağrılmalıdır (`getAdminDashboard` / `fetchDashboard`).
  */
 export async function getDashboard(db: Db, now: Date): Promise<Dashboard> {
-  await deleteExpiredDrafts(db, now);
   const [counters, hourly, facultyRows, classYears, artistRows, trackRows, pipeline, recent] = await Promise.all([
     readCounters(db, now),
     readHourly(db, now),

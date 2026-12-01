@@ -4,8 +4,10 @@
  * Bu dosya istemci tarafından da içe aktarılabilir: yalnızca tipler, sabitler
  * ve Türkçe hata metinleri içerir; gizli bilgi veya sunucu kodu içermez.
  *
+ * Ekran görüntüleri sunucuya hiç gönderilmez: tarayıcıda okunur (OCR) veya
+ * öğrenci alanları elle doldurur. Sunucuya yalnızca formda onaylanan metin gelir.
+ *
  * Server Action'lar:
- * - `parseScreenshots(formData)`  → `ParseResult`        (`src/server/actions/upload.ts`)
  * - `submitWrapped(input)`        → `SubmitResult`       (`src/server/actions/upload.ts`)
  * - `loginAdmin(prev, formData)`  → `LoginResult`        (`src/server/actions/admin.ts`)
  * - `logoutAdmin()`               → `void` (yönlendirir)  (`src/server/actions/admin.ts`)
@@ -20,19 +22,13 @@
 
 import type { PersonalStats } from "./types";
 
-/** Tek seferde yüklenebilecek en fazla görsel. */
+/** Tarayıcıda okunmak üzere seçilebilecek en fazla görsel (görseller sunucuya gitmez). */
 export const MAX_IMAGES = 5;
-/** Tek görsel için üst sınır (bayt). */
-export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-/** Bir okuma isteğindeki tüm görsellerin toplam üst sınırı (bayt). */
-export const MAX_TOTAL_IMAGE_BYTES = MAX_IMAGES * MAX_IMAGE_BYTES;
 /**
- * `<input accept>` için kabul edilen türler. Asıl kontrol sunucuda sihirli baytlarla yapılır.
- * HEIC/HEIF desteklenmez; gönderilirse `unsupported_heic` döner.
+ * `<input accept>` için tarayıcıda okunabilen türler. Görseller yalnızca
+ * cihazda işlenir; HEIC/HEIF tarayıcıda çözülemediği için listede yoktur.
  */
 export const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
-/** Draft (okuma sonucu) geçerlilik süresi. */
-export const DRAFT_TTL_MINUTES = 30;
 /** Ad alanları için en fazla karakter. */
 export const MAX_NAME_LENGTH = 120;
 /** Tür alanı için en fazla karakter. */
@@ -41,29 +37,24 @@ export const MAX_GENRE_LENGTH = 60;
 export const MAX_MINUTES = 525_600;
 /** Kişisel listelerde en fazla öğe. */
 export const MAX_LIST_ITEMS = 5;
-/** Wrapped yılı; vision bunun dışında bir yıl okursa uyarı verilir. */
+/** Wrapped yılı; OCR bunun dışında bir yıl okursa arayüz uyarı verir. */
 export const EXPECTED_WRAPPED_YEAR = 2026;
+/** `ocrCorrections` üst sınırı: düzenlenebilir alan sayısının üstü (5 sanatçı + 5×2 şarkı + dakika + tür = 17). */
+export const MAX_OCR_CORRECTIONS = 20;
 
-/** Form alan adları (`parseScreenshots` FormData). */
-export const PARSE_FORM_FIELDS = {
-  /** Birden fazla `File`; aynı ad tekrar eder. */
-  images: "images",
-  /** Cloudflare Turnstile yanıt tokenı (widget `action`: `TURNSTILE_ACTIONS.parse`). */
-  turnstileToken: "turnstileToken",
-  /** KVKK açık rıza onayı (`"true"`). Görseller yurt dışındaki Anthropic API'ye gönderilmeden önce zorunludur. */
-  kvkkConsent: "kvkkConsent",
-} as const;
+/** Verinin forma nasıl geldiği: tarayıcıda OCR ile okunup kontrol edildi mi, tamamen elle mi girildi. */
+export const ENTRY_METHODS = ["ocr", "manual"] as const;
+export type EntryMethod = (typeof ENTRY_METHODS)[number];
 
 /**
  * Cloudflare Turnstile widget'ına verilecek `action` (`data-action` / `action`
  * seçeneği). Sunucu Siteverify yanıtındaki `action`'ı bununla karşılaştırır;
- * okuma widget'ı `parse`, gönderim widget'ı `submit` kullanmalıdır. Üretimde
- * yanıttaki `hostname` de `APP_ORIGIN` hostu ile eşleşmelidir.
+ * gönderim widget'ı `submit` kullanmalıdır. Üretimde yanıttaki `hostname` de
+ * `APP_ORIGIN` hostu ile eşleşmelidir.
  *
- * Başarısız doğrulamalar (okuma ve gönderimde) okuma hız sınırından düşer
- * (`rate_limited`, 10/saat/IP).
+ * Başarısız doğrulamalar ayrı bir kovadan düşer (`rate_limited`, 10/saat/IP).
  */
-export const TURNSTILE_ACTIONS = { parse: "parse", submit: "submit" } as const;
+export const TURNSTILE_ACTIONS = { submit: "submit" } as const;
 export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[keyof typeof TURNSTILE_ACTIONS];
 
 /** Sahte (`MOCK_EXTERNAL=1`) Turnstile tokenlarının ön eki; gerçek tokenlar bu biçimde değildir. */
@@ -89,10 +80,6 @@ export const CLASS_YEARS = [
 ] as const;
 export type ClassYear = (typeof CLASS_YEARS)[number]["value"];
 
-/** Vision'ın tanıdığı Wrapped kart türleri. */
-export const WRAPPED_CARD_KINDS = ["top_artists", "top_tracks", "minutes", "top_genre", "summary", "unknown"] as const;
-export type WrappedCardKind = (typeof WRAPPED_CARD_KINDS)[number];
-
 /** Tüm hata kodları. Arayüz `message` alanını doğrudan gösterebilir. */
 export const ERROR_MESSAGES = {
   upload_closed: "Yükleme henüz açılmadı.",
@@ -100,20 +87,10 @@ export const ERROR_MESSAGES = {
   origin_rejected: "İstek doğrulanamadı. Sayfayı yenileyip tekrar dene.",
   turnstile_failed: "Bot doğrulaması başarısız oldu. Doğrulamayı yenileyip tekrar dene.",
   rate_limited: "Çok fazla deneme yapıldı. Biraz sonra tekrar dene.",
-  no_images: "En az bir ekran görüntüsü seç.",
-  too_many_images: `En fazla ${MAX_IMAGES} ekran görüntüsü yükleyebilirsin.`,
-  image_too_large: "Bir görsel 8 MB sınırını aşıyor.",
-  total_too_large: "Görsellerin toplam boyutu çok büyük.",
-  unsupported_image: "Bu dosya desteklenen bir görsel değil (JPEG, PNG veya WebP).",
-  unsupported_heic: "HEIC desteklenmiyor. Ekran görüntüsünü PNG ya da JPEG olarak yükle.",
-  image_unreadable: "Görsel açılamadı. Ekran görüntüsünü JPEG veya PNG olarak kaydedip tekrar dene.",
-  duplicate_image: "Bu ekran görüntüsü daha önce yüklenmiş.",
-  vision_failed: "Görseller şu an okunamadı. Birkaç saniye sonra tekrar dene.",
-  nothing_read: "Görsellerde Wrapped bilgisi bulamadık. Sanatçı, şarkı ve dakika kartlarının ekran görüntülerini yükle.",
   invalid_input: "Bazı alanlar geçersiz. İşaretli alanları düzelt.",
-  draft_expired: "Okuma sonucunun süresi doldu. Ekran görüntülerini yeniden yükle.",
   consent_required: "Devam etmek için KVKK aydınlatma metnini onaylaman gerekiyor.",
   already_submitted: "Bu cihazdan zaten gönderim yaptın. Kartın burada.",
+  duplicate_submission: "Bu Wrapped daha önce gönderilmiş.",
   submit_failed: "Gönderim kaydedilemedi. Lütfen tekrar dene.",
   unauthorized: "Bu işlem için giriş yapmalısın.",
   invalid_credentials: "Parola hatalı.",
@@ -130,8 +107,6 @@ export interface ActionError<C extends ErrorCode = ErrorCode> {
   retryAfterSeconds?: number;
   /** `invalid_input` için: alan yolu (ör. `topTracks.2.title`) → Türkçe hata. */
   fieldErrors?: Record<string, string>;
-  /** Görselle ilgili hatalarda sorunlu görselin 0 tabanlı sırası. */
-  imageIndex?: number;
   /** `already_submitted` için: kişinin kendi kart yolu (`/sen/<token>`). */
   cardPath?: string;
 }
@@ -141,87 +116,36 @@ export type ActionResult<T, C extends ErrorCode = ErrorCode> =
   | { ok: false; error: ActionError<C> };
 
 // ---------------------------------------------------------------------------
-// parseScreenshots
-// ---------------------------------------------------------------------------
-
-export type ParseErrorCode =
-  | "upload_closed" | "server_misconfigured" | "origin_rejected" | "consent_required" | "turnstile_failed" | "rate_limited"
-  | "no_images" | "too_many_images" | "image_too_large" | "total_too_large" | "unsupported_image"
-  | "unsupported_heic" | "image_unreadable" | "duplicate_image" | "vision_failed" | "nothing_read";
-
-export interface ParsedTrack {
-  title: string;
-  /** Okunamadıysa `null`; kullanıcı doldurmalı. */
-  artist: string | null;
-}
-
-/** Ekran görüntülerinden okunan, kullanıcıya düzenlemesi için gösterilen veri. */
-export interface ParsedWrapped {
-  cards: WrappedCardKind[];
-  /** En fazla 5, sırayla. Okunamayan sıra listede yer almaz. */
-  topArtists: string[];
-  /** En fazla 5, sırayla. */
-  topTracks: ParsedTrack[];
-  /** Okunamadıysa `null`. */
-  minutes: number | null;
-  topGenre: string | null;
-  year: number | null;
-  confidence: "high" | "medium" | "low";
-}
-
-export type ParseWarning =
-  /** Okunan yıl `EXPECTED_WRAPPED_YEAR` değil (eski Wrapped). */
-  | "old_year"
-  /** Model düşük güvenle okudu; kullanıcı dikkatle kontrol etmeli. */
-  | "low_confidence"
-  /** Dakika, sanatçı veya şarkılardan biri okunamadı; boş alanlar işaretlenmeli. */
-  | "missing_fields";
-
-export interface RejectedImage {
-  /** Gönderilen görsellerdeki 0 tabanlı sıra. */
-  index: number;
-  reason: "duplicate";
-}
-
-export interface ParseSuccess {
-  /** `submitWrapped`'a aynen geri gönderilecek imzalı draft kimliği. */
-  draftToken: string;
-  /** ISO 8601; bu andan sonra `draft_expired` döner. */
-  expiresAt: string;
-  parsed: ParsedWrapped;
-  warnings: ParseWarning[];
-  /** Reddedilen (ör. daha önce yüklenmiş) görseller; kalanlar okunmuştur. */
-  rejectedImages: RejectedImage[];
-}
-
-export type ParseResult = ActionResult<ParseSuccess, ParseErrorCode>;
-
-// ---------------------------------------------------------------------------
 // submitWrapped
 // ---------------------------------------------------------------------------
 
 export type SubmitErrorCode =
-  | "upload_closed" | "server_misconfigured" | "origin_rejected" | "turnstile_failed" | "rate_limited"
-  | "invalid_input" | "draft_expired" | "consent_required" | "already_submitted" | "duplicate_image"
-  | "submit_failed";
+  | "upload_closed" | "server_misconfigured" | "origin_rejected" | "consent_required" | "turnstile_failed"
+  | "rate_limited" | "invalid_input" | "already_submitted" | "duplicate_submission" | "submit_failed";
 
-/** Kullanıcının onay ekranında düzenlediği son hâl. */
+/** Kullanıcının kontrol ekranında onayladığı son hâl. */
 export interface SubmitInput {
-  draftToken: string;
   /** Widget `action`: `TURNSTILE_ACTIONS.submit`. */
   turnstileToken: string;
   /** `faculties.id` (ör. `muhendislik-mimarlik`). */
   facultyId: string;
   classYear: ClassYear | null;
-  /** 1–5 sanatçı adı, sırayla. */
+  /** 1–5 sanatçı adı, sırayla; boş veya tekrarlı ad olamaz. */
   topArtists: string[];
-  /** 0–5 şarkı, sırayla; sanatçı zorunlu. */
+  /** 0–5 şarkı, sırayla; sanatçı zorunlu, aynı şarkı iki kez olamaz. */
   topTracks: { title: string; artist: string }[];
   /** 0–525 600 tam sayı. */
   minutes: number;
   topGenre: string | null;
   /** KVKK aydınlatma kutusu; `true` olmalı. */
   kvkkConsent: boolean;
+  /** `ocr`: görsel tarayıcıda okunup kontrol edildi; `manual`: tamamen elle girildi. */
+  entryMethod: EntryMethod;
+  /**
+   * 0–`MAX_OCR_CORRECTIONS` tam sayı: OCR'nin doldurduğu alanlardan kullanıcının
+   * değiştirdiği ve boşken doldurduğu alan sayısı. `manual` için 0 olmalı.
+   */
+  ocrCorrections: number;
 }
 
 export interface SubmitSuccess {
@@ -327,15 +251,23 @@ export interface DashboardRankedTrack {
   firstPlaceCount: number;
 }
 
-/** Son 24 saatin hat sağlığı (`events` tablosundan). Oranlar 0–1; veri yoksa `null`. */
+/**
+ * Son 24 saatin hat sağlığı. Gönderim sayıları `submissions` tablosundan, ret ve
+ * Spotify sayıları `events` tablosundan gelir. Oranlar 0–1; veri yoksa `null`.
+ */
 export interface PipelineHealth {
-  parseOk: number;
-  parseFail: number;
-  parseSuccessRate: number | null;
+  /** Son 24 saatteki gönderimler (işaretliler dahil). */
+  submissions: number;
+  ocrSubmissions: number;
+  manualSubmissions: number;
+  /** OCR ile gelen gönderimlerin payı. */
+  ocrShare: number | null;
+  /** OCR gönderimlerinde kullanıcının düzelttiği ortalama alan sayısı. */
+  avgOcrCorrections: number | null;
+  /** Aynı içerik (`duplicate_submission`) reddi. */
   duplicateRejected: number;
   rateLimited: number;
   turnstileFail: number;
-  submitOk: number;
   flagged: number;
   spotifyLookups: number;
   spotifyMisses: number;

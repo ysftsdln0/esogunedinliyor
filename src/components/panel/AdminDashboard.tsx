@@ -59,6 +59,12 @@ function formatRate(rate: number | null): string {
   return `%${Math.round(rate * 100)}`;
 }
 
+const averageFormatter = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
+
+function formatAverage(value: number | null): string {
+  return value === null ? "—" : averageFormatter.format(value);
+}
+
 function HourlyBarChart({ buckets }: { buckets: HourlyBucket[] }) {
   const max = Math.max(...buckets.map((b) => b.count), 0);
   if (buckets.length === 0 || max === 0) {
@@ -322,12 +328,21 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
             </h2>
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div className="rounded-lg bg-neutral-50 p-3">
-                <dt className="text-xs text-neutral-500">Okuma başarısı</dt>
+                <dt className="text-xs text-neutral-500">OCR / elle</dt>
                 <dd className="mt-1 font-semibold tabular-nums text-neutral-950">
-                  {formatRate(data.pipeline.parseSuccessRate)}
+                  {formatRate(data.pipeline.ocrShare)} OCR
                 </dd>
                 <dd className="text-[11px] text-neutral-500 tabular-nums">
-                  {data.pipeline.parseOk} başarılı / {data.pipeline.parseFail} başarısız
+                  {data.pipeline.ocrSubmissions} OCR / {data.pipeline.manualSubmissions} elle
+                </dd>
+              </div>
+              <div className="rounded-lg bg-neutral-50 p-3">
+                <dt className="text-xs text-neutral-500">Ort. OCR düzeltmesi</dt>
+                <dd className="mt-1 font-semibold tabular-nums text-neutral-950">
+                  {formatAverage(data.pipeline.avgOcrCorrections)}
+                </dd>
+                <dd className="text-[11px] text-neutral-500">
+                  gönderim başına düzeltilen alan
                 </dd>
               </div>
               <div className="rounded-lg bg-neutral-50 p-3">
@@ -340,7 +355,7 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
                 </dd>
               </div>
               <div className="rounded-lg bg-neutral-50 p-3">
-                <dt className="text-xs text-neutral-500">Kopya reddi</dt>
+                <dt className="text-xs text-neutral-500">Kopya içerik reddi</dt>
                 <dd className="mt-1 font-semibold tabular-nums text-neutral-950">
                   {formatNumber(data.pipeline.duplicateRejected)}
                 </dd>
@@ -358,9 +373,9 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
                 </dd>
               </div>
               <div className="rounded-lg bg-neutral-50 p-3">
-                <dt className="text-xs text-neutral-500">Başarılı gönderim</dt>
+                <dt className="text-xs text-neutral-500">Gönderim</dt>
                 <dd className="mt-1 font-semibold tabular-nums text-neutral-950">
-                  {formatNumber(data.pipeline.submitOk)}
+                  {formatNumber(data.pipeline.submissions)}
                 </dd>
               </div>
             </dl>

@@ -91,7 +91,7 @@ const GENRES = [
   { value: null, weight: 20 },
 ];
 
-const FAILED_EVENTS = ["parse_fail", "duplicate_rejected", "rate_limited", "turnstile_fail"] as const;
+const FAILED_EVENTS = ["duplicate_rejected", "rate_limited", "turnstile_fail"] as const;
 type Event = typeof events.$inferInsert;
 
 function fixtureId(key: string): string {
@@ -163,8 +163,11 @@ export async function seedFakeData(db: Db, { count, seed, reset = false }: SeedO
         ? smallFacultyIds[(index - 3) % smallFacultyIds.length]
         : faker.helpers.weightedArrayElement(facultyWeights);
       const createdAt = new Date(FIRST_DATE + faker.number.int({ min: 0, max: DAY * 5 }));
+      // ~%70 tarayıcıda OCR, ~%30 elle giriş; OCR'de 0–3 düzeltilmiş alan.
+      const entryMethod = index % 10 < 7 ? "ocr" as const : "manual" as const;
       const row = {
-        id, minutes, facultyId, createdAt, flagged,
+        id, minutes, facultyId, createdAt, flagged, entryMethod,
+        ocrCorrections: entryMethod === "ocr" ? index % 4 : 0,
         tokenHash: createHash("sha256").update(`wrapped-fixture:${id}`).digest(),
         topGenre: faker.helpers.weightedArrayElement(GENRES),
         classYear: faker.helpers.weightedArrayElement(YEARS),
@@ -194,7 +197,6 @@ export async function seedFakeData(db: Db, { count, seed, reset = false }: SeedO
           meta: { synthetic: true },
         });
       };
-      logEvent("parse_ok", -faker.number.int({ min: 10_000, max: 90_000 }));
       logEvent("submit_ok", 0);
       if (flagged) logEvent("flagged", 0);
       if (faker.number.float() < 0.09) logEvent("spotify_miss", -500);

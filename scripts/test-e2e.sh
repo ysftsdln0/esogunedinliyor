@@ -47,6 +47,7 @@ start_server() {
   DATABASE_URL="$E2E_DATABASE_URL" \
   DATA_SOURCE="live" \
   MOCK_EXTERNAL="1" \
+  TRUST_PROXY="1" \
   NOW_OVERRIDE="$now_override" \
   APP_SECRET="e2e-secret-0123456789-abcdefghijklmnopqrstuvwxyz" \
   APP_ORIGIN="$E2E_BASE_URL" \

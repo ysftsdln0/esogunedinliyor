@@ -27,6 +27,7 @@ async function main() {
         tokenHash: createHash("sha256").update(PERSONAL_TOKEN).digest(),
         facultyId: "fen",
         minutes: 32_000,
+        entryMethod: "manual",
         createdAt: new Date("2026-12-01T00:00:00Z"),
       }).returning({ id: submissions.id });
       await tx.insert(submissionArtists).values({

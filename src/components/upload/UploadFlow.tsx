@@ -7,52 +7,33 @@ import {
   useEffect,
   useRef,
   useState,
-  type ChangeEvent,
-  type DragEvent,
   type FormEvent,
 } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { PersonalCardView } from "@/components/card/PersonalCardView";
-import { EqualizerBars } from "@/components/story/StoryDecor";
 import { TurnstileWidget } from "@/components/upload/TurnstileWidget";
 import { WrappedCardExamples } from "@/components/upload/WrappedCardExamples";
 import { SITE } from "@/config/site";
 import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
-  ACCEPTED_IMAGE_TYPES,
   CLASS_YEARS,
-  ERROR_MESSAGES,
-  EXPECTED_WRAPPED_YEAR,
   MAX_GENRE_LENGTH,
-  MAX_IMAGES,
-  MAX_IMAGE_BYTES,
   MAX_LIST_ITEMS,
   MAX_MINUTES,
   MAX_NAME_LENGTH,
-  MAX_TOTAL_IMAGE_BYTES,
-  PARSE_FORM_FIELDS,
   TURNSTILE_ACTIONS,
   type ActionError,
   type ClassYear,
   type FacultyOption,
-  type ParseErrorCode,
-  type ParseSuccess,
-  type ParseWarning,
   type SubmitErrorCode,
   type UploadStatus,
 } from "@/lib/upload-contract";
-import { parseScreenshots, submitWrapped } from "@/server/actions/upload";
+import { submitWrapped } from "@/server/actions/upload";
 
 type UploadFlowProps = {
   status: UploadStatus;
   faculties: FacultyOption[];
   ownCardPath: string | null;
-};
-
-type SelectedImage = {
-  id: string;
-  file: File;
-  previewUrl: string;
 };
 
 type EditableTrack = {
@@ -66,47 +47,16 @@ type Step = 1 | 2 | 3 | 4;
 
 const STEP_LABELS = [
   { step: 1 as const, label: "Seni tanıyalım" },
-  { step: 2 as const, label: "Ekran görüntüleri" },
+  { step: 2 as const, label: "Wrapped’ın" },
   { step: 3 as const, label: "Kontrol et" },
 ] as const;
 
 const STEP_ANNOUNCEMENTS: Record<Step, string> = {
   1: "Adım 1 / 3: Seni tanıyalım",
-  2: "Adım 2 / 3: Ekran görüntüleri",
+  2: "Adım 2 / 3: Wrapped’ın",
   3: "Adım 3 / 3: Kontrol et",
   4: "Tamamlandı: Wrapped’ın eklendi",
 };
-
-const WARNING_COPY: Record<ParseWarning, string> = {
-  old_year: `Görsellerde ${EXPECTED_WRAPPED_YEAR} dışında bir yıl görünüyor. ${EXPECTED_WRAPPED_YEAR} Wrapped kartlarını yüklediğinden emin ol.`,
-  low_confidence:
-    "Bazı yazılar bulanık veya kesik okundu. Aşağıdaki tüm alanları dikkatle kontrol et.",
-  missing_fields:
-    "Bazı alanlar görsellerden okunamadı. İşaretli boş alanları doldurabilir veya istemediğin satırları silebilirsin.",
-};
-
-const RETRYABLE_PARSE_ERRORS: ReadonlySet<ParseErrorCode> = new Set([
-  "vision_failed",
-  "turnstile_failed",
-  "rate_limited",
-  "origin_rejected",
-  "server_misconfigured",
-  "nothing_read",
-]);
-
-const HEIC_FILE_PATTERN = /\.(heic|heif)$/i;
-
-/** iPhone'un HEIC/HEIF biçimi desteklenmez; sunucu da `unsupported_heic` döner. */
-function isHeicFile(file: File): boolean {
-  return /^image\/hei[cf](-sequence)?$/i.test(file.type) || HEIC_FILE_PATTERN.test(file.name);
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
 
 function formatRetryWait(seconds: number): string {
   if (seconds >= 120) {
@@ -152,18 +102,8 @@ export function UploadFlow({
   const [classYear, setClassYear] = useState<ClassYear | "">("");
   const [step1Error, setStep1Error] = useState<string | null>(null);
 
-  // Step 2
-  const [images, setImages] = useState<SelectedImage[]>([]);
-  const [dragActive, setDragActive] = useState(false);
-  const [clientFileError, setClientFileError] = useState<string | null>(null);
-  const [kvkkConsent, setKvkkConsent] = useState(false);
-  const [parseToken, setParseToken] = useState("");
-  const [parseTurnstileReset, setParseTurnstileReset] = useState(0);
-  const [parsing, setParsing] = useState(false);
-  const [parseError, setParseError] = useState<ActionError<ParseErrorCode> | null>(null);
-
   // Step 3
-  const [parseResult, setParseResult] = useState<ParseSuccess | null>(null);
+  const [kvkkConsent, setKvkkConsent] = useState(false);
   const [artists, setArtists] = useState<string[]>([""]);
   const [tracks, setTracks] = useState<EditableTrack[]>([]);
   const [minutesInput, setMinutesInput] = useState("");
@@ -181,16 +121,9 @@ export function UploadFlow({
   } | null>(null);
   const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const prevStepRef = useRef<Step>(1);
   const idCounterRef = useRef(0);
-  const imagesRef = useRef<SelectedImage[]>([]);
-
-  useEffect(() => {
-    imagesRef.current = images;
-  }, [images]);
-
   useEffect(() => {
     if (prevStepRef.current === step) return;
     prevStepRef.current = step;
@@ -202,92 +135,14 @@ export function UploadFlow({
     setStepAnnouncement(STEP_ANNOUNCEMENTS[nextStep]);
   }
 
-  useEffect(
-    () => () => {
-      for (const item of imagesRef.current) {
-        URL.revokeObjectURL(item.previewUrl);
-      }
-    },
-    [],
-  );
-
   const nextId = () => {
     idCounterRef.current += 1;
     return `item-${idCounterRef.current}`;
   };
 
-  const handleParseToken = useCallback((token: string) => {
-    setParseToken(token);
-  }, []);
-
   const handleSubmitToken = useCallback((token: string) => {
     setSubmitToken(token);
   }, []);
-
-  function addFiles(fileList: FileList | File[]) {
-    const incoming = Array.from(fileList);
-    if (incoming.length === 0) return;
-
-    setClientFileError(null);
-    setParseError(null);
-
-    const next: SelectedImage[] = [...images];
-    let totalBytes = next.reduce((sum, item) => sum + item.file.size, 0);
-    let warning: string | null = null;
-
-    for (const file of incoming) {
-      if (next.length >= MAX_IMAGES) {
-        warning = `En fazla ${MAX_IMAGES} ekran görüntüsü ekleyebilirsin.`;
-        break;
-      }
-      if (isHeicFile(file)) {
-        warning = `${file.name}: ${ERROR_MESSAGES.unsupported_heic}`;
-        continue;
-      }
-      if (file.size > MAX_IMAGE_BYTES) {
-        warning = `${file.name} dosyası 8 MB sınırını aşıyor.`;
-        continue;
-      }
-      if (totalBytes + file.size > MAX_TOTAL_IMAGE_BYTES) {
-        warning = "Görsellerin toplam boyutu sınırı aşıyor.";
-        break;
-      }
-      totalBytes += file.size;
-      next.push({
-        id: nextId(),
-        file,
-        previewUrl: URL.createObjectURL(file),
-      });
-    }
-
-    setImages(next);
-    if (warning) setClientFileError(warning);
-  }
-
-  function removeImage(id: string) {
-    setParseError(null);
-    setClientFileError(null);
-    setImages((prev) => {
-      const target = prev.find((item) => item.id === id);
-      if (target) URL.revokeObjectURL(target.previewUrl);
-      return prev.filter((item) => item.id !== id);
-    });
-  }
-
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    if (event.target.files) {
-      addFiles(event.target.files);
-      event.target.value = "";
-    }
-  }
-
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setDragActive(false);
-    if (event.dataTransfer.files) {
-      addFiles(event.dataTransfer.files);
-    }
-  }
 
   function handleStep1Next(event: FormEvent) {
     event.preventDefault();
@@ -299,67 +154,22 @@ export function UploadFlow({
     goToStep(2);
   }
 
-  async function runParse() {
-    if (!kvkkConsent || images.length === 0 || !parseToken || parsing) return;
-
-    setParsing(true);
-    setParseError(null);
-    setClientFileError(null);
-
-    const formData = new FormData();
-    for (const item of images) {
-      formData.append(PARSE_FORM_FIELDS.images, item.file);
-    }
-    formData.append(PARSE_FORM_FIELDS.turnstileToken, parseToken);
-    formData.append(PARSE_FORM_FIELDS.kvkkConsent, "true");
-
-    // Turnstile tokenları tek kullanımlık: her denemeden sonra widget'tan taze token beklenir.
-    setParseToken("");
-
-    try {
-      const result = await parseScreenshots(formData);
-      if (!result.ok) {
-        setParseError(result.error);
-        setParseTurnstileReset((k) => k + 1);
-        return;
-      }
-
-      const data = result.data;
-      setParseResult(data);
-      setArtists(
-        data.parsed.topArtists.length > 0 ? [...data.parsed.topArtists] : [""],
-      );
-      setTracks(
-        data.parsed.topTracks.map((track) => ({
-          id: nextId(),
-          title: track.title,
-          artist: track.artist ?? "",
-          missingArtist: track.artist === null,
-        })),
-      );
-      setMinutesInput(
-        data.parsed.minutes !== null ? String(data.parsed.minutes) : "",
-      );
-      setMissingMinutes(data.parsed.minutes === null);
-      setTopGenre(data.parsed.topGenre ?? "");
-      setSubmitError(null);
-      setSubmitToken("");
-      setSubmitTurnstileReset((k) => k + 1);
-      goToStep(3);
-    } catch {
-      setParseError({
-        code: "vision_failed",
-        message: "Görseller okunurken bağlantı kesildi. Tekrar dene.",
-      });
-      setParseTurnstileReset((k) => k + 1);
-    } finally {
-      setParsing(false);
-    }
+  /** Elle giriş: tüm alanlar boş başlar, öğrenci Wrapped bilgilerini kendisi yazar. */
+  function startManualEntry() {
+    setArtists([""]);
+    setTracks([]);
+    setMinutesInput("");
+    setMissingMinutes(false);
+    setTopGenre("");
+    setSubmitError(null);
+    setSubmitToken("");
+    setSubmitTurnstileReset((k) => k + 1);
+    goToStep(3);
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!parseResult || submitting) return;
+    if (!kvkkConsent || submitting) return;
 
     const trimmedMinutes = minutesInput.trim();
     const numericMinutes =
@@ -372,7 +182,6 @@ export function UploadFlow({
 
     try {
       const result = await submitWrapped({
-        draftToken: parseResult.draftToken,
         turnstileToken,
         facultyId,
         classYear: classYear || null,
@@ -383,6 +192,8 @@ export function UploadFlow({
         minutes: numericMinutes,
         topGenre: topGenre.trim() || null,
         kvkkConsent,
+        entryMethod: "manual",
+        ocrCorrections: 0,
       });
 
       if (!result.ok) {
@@ -412,8 +223,6 @@ export function UploadFlow({
   }
 
   const fieldErrors = submitError?.fieldErrors ?? {};
-  const canParse =
-    kvkkConsent && images.length > 0 && Boolean(parseToken) && !parsing;
 
   const body = redirectingTo ? (
     <div
@@ -448,8 +257,8 @@ export function UploadFlow({
           Wrapped’ın eklendi
         </h1>
         <p className="mt-2 text-sm text-ink/80">
-          Ekran görüntülerin silindi; yalnızca onayladığın özet veriler
-          kaydedildi. Kişisel kartın hazır.
+          Yalnızca onayladığın özet veriler kaydedildi. Kişisel kartın
+          hazır.
         </p>
       </div>
 
@@ -640,7 +449,7 @@ export function UploadFlow({
         </form>
       )}
 
-      {/* ADIM 2: Ekran görüntüleri + KVKK onayı + Turnstile */}
+      {/* ADIM 2: Wrapped bilgilerinin nasıl girileceği */}
       {step === 2 && (
         <div className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-6 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8">
           <div>
@@ -652,247 +461,39 @@ export function UploadFlow({
               tabIndex={-1}
               className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
             >
-              Ekran görüntüleri
+              Wrapped’ın
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-ink/80">
-              Spotify Wrapped ekran görüntülerini ekle (1–{MAX_IMAGES} görsel,
-              JPEG, PNG veya WebP, dosya başı en fazla 8 MB). Bir sonraki adımda
-              okunan tüm verileri düzenleyebileceksin.
+              Spotify Wrapped kartlarındaki en çok dinlediğin sanatçıları,
+              şarkıları ve dinleme dakikanı bir sonraki adımda gireceksin.
+              Ekran görüntülerin cihazından çıkmaz; sunucuya yalnızca formda
+              onayladığın bilgiler gider.
             </p>
           </div>
 
           <WrappedCardExamples />
 
-          <div className="space-y-3">
-            <div
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragActive(true);
-              }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={handleDrop}
-              className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition-colors sm:p-8 ${
-                dragActive
-                  ? "border-blue bg-blue/10"
-                  : "border-ink/40 bg-ink/[0.03] hover:border-ink"
-              }`}
-            >
-              <input
-                ref={fileInputRef}
-                id="wrapped-images-input"
-                type="file"
-                multiple
-                accept={ACCEPTED_IMAGE_TYPES.join(",")}
-                onChange={handleFileChange}
-                className="sr-only"
-              />
-              <p className="headline-wide text-base uppercase text-ink">
-                Görselleri buraya bırak veya seç
-              </p>
-              <p className="mt-1 text-xs text-ink/70">
-                JPEG, PNG veya WebP (HEIC desteklenmez)
-                {` · ${images.length}/${MAX_IMAGES} görsel seçildi`}
-              </p>
-              <button
-                type="button"
-                disabled={images.length >= MAX_IMAGES || parsing}
-                onClick={() => fileInputRef.current?.click()}
-                className="mt-4 inline-flex h-11 items-center rounded-xl border-2 border-ink bg-lime px-5 text-sm font-bold text-ink shadow-[3px_3px_0_#0b0b0b] transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Ekran görüntüsü seç
-              </button>
-            </div>
-
-            <p className="text-xs font-medium text-ink/75">
-              Görseller okunduktan sonra silinir.
-            </p>
-
-            {clientFileError && (
-              <p
-                role="alert"
-                className="rounded-xl border-2 border-orange bg-orange/15 px-4 py-2.5 text-xs font-semibold text-ink"
-              >
-                {clientFileError}
-              </p>
-            )}
-          </div>
-
-          {/* Seçili görsel ön izlemeleri */}
-          {images.length > 0 && (
-            <ul
-              aria-label="Seçilen ekran görüntüleri"
-              className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5"
-            >
-              {images.map((item, index) => {
-                const isErrored = parseError?.imageIndex === index;
-                return (
-                  <li
-                    key={item.id}
-                    className={`relative overflow-hidden rounded-xl border-2 bg-ink ${
-                      isErrored
-                        ? "border-orange ring-2 ring-orange"
-                        : "border-ink"
-                    }`}
-                  >
-                    <div className="aspect-[9/14] w-full overflow-hidden bg-ink">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={item.previewUrl}
-                        alt={`Ekran görüntüsü ${index + 1}: ${item.file.name}`}
-                        className="size-full object-cover"
-                      />
-                    </div>
-                    <span className="absolute left-2 top-2 rounded-md bg-ink/85 px-1.5 py-0.5 text-[11px] font-bold text-lime tabular-nums">
-                      #{index + 1}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={parsing}
-                      aria-label={`${item.file.name} görselini kaldır`}
-                      onClick={() => removeImage(item.id)}
-                      className="absolute right-2 top-2 grid size-7 place-items-center rounded-md bg-ink/85 text-xs font-bold text-paper transition-colors hover:bg-pink hover:text-ink disabled:opacity-50"
-                    >
-                      ✕
-                    </button>
-                    <div className="bg-ink px-2 py-1.5 text-[11px] text-paper">
-                      <p className="truncate font-medium">{item.file.name}</p>
-                      <p className="text-paper/65 tabular-nums">
-                        {formatFileSize(item.file.size)}
-                      </p>
-                      {isErrored && (
-                        <p className="mt-1 font-bold text-orange">
-                          Sorunlu görsel
-                        </p>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-
-          {/* Turnstile doğrulaması */}
-          <div className="space-y-1.5">
-            <TurnstileWidget
-              siteKey={status.turnstileSiteKey}
-              mockExternal={status.mockExternal}
-              action={TURNSTILE_ACTIONS.parse}
-              resetKey={parseTurnstileReset}
-              onToken={handleParseToken}
-            />
-          </div>
-
-          {/* KVKK Açık Rıza Kutusu (sahip kararı: Adım 2'de, yükle düğmesinin üstünde, baştan işaretsiz) */}
-          <div className="rounded-2xl border-2 border-ink bg-lime/25 p-4">
-            <label className="flex cursor-pointer items-start gap-3">
-              <input
-                id="kvkk-consent"
-                name={PARSE_FORM_FIELDS.kvkkConsent}
-                type="checkbox"
-                checked={kvkkConsent}
-                disabled={parsing}
-                onChange={(event) => {
-                  setKvkkConsent(event.target.checked);
-                  if (parseError?.code === "consent_required") {
-                    setParseError(null);
-                  }
-                }}
-                className="mt-0.5 size-5 shrink-0 accent-ink"
-              />
-              <span className="text-xs leading-relaxed text-ink sm:text-sm">
-                Yüklediğim ekran görüntülerinin okunmak için yurt dışındaki bir
-                yapay zekâ hizmetine (Anthropic) gönderilmesini ve okunduktan
-                sonra saklanmamasını,{" "}
-                <Link
-                  href="/kvkk"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-bold text-blue underline underline-offset-4"
-                >
-                  KVKK Aydınlatma Metni
-                </Link>{" "}
-                kapsamında onaylıyorum.
-              </span>
-            </label>
-            {images.length > 0 && !kvkkConsent && (
-              <p className="mt-2 pl-8 text-xs font-medium text-ink/75">
-                Devam etmek için yukarıdaki KVKK onay kutusunu işaretle.
-              </p>
-            )}
-          </div>
-
-          {/* Okuma hatası */}
-          {parseError && (
-            <div
-              role="alert"
-              className="space-y-2 rounded-2xl border-2 border-ink bg-orange/25 p-4 text-sm text-ink"
-            >
-              <p className="font-bold">
-                {parseError.imageIndex !== undefined
-                  ? `Görsel #${parseError.imageIndex + 1}: ${parseError.message}`
-                  : parseError.message}
-              </p>
-              {parseError.code === "rate_limited" &&
-                parseError.retryAfterSeconds !== undefined && (
-                  <p className="text-xs font-medium text-ink/85">
-                    {formatRetryWait(parseError.retryAfterSeconds)}
-                  </p>
-                )}
-              {RETRYABLE_PARSE_ERRORS.has(parseError.code) && (
-                <button
-                  type="button"
-                  disabled={!canParse}
-                  onClick={runParse}
-                  className="inline-flex h-9 items-center rounded-lg border-2 border-ink bg-ink px-3.5 text-xs font-bold text-lime disabled:opacity-50"
-                >
-                  Tekrar dene
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Okuma yükleniyor durumu */}
-          {parsing && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center gap-3 rounded-2xl border-2 border-ink bg-ink px-4 py-3.5 text-sm font-semibold text-paper"
-            >
-              <EqualizerBars
-                count={4}
-                colors={["#c6f432", "#ff4fb6", "#3d2bff", "#ff7a1a"]}
-                className="h-4"
-                barClassName="w-[3px] rounded-full"
-              />
-              <span>
-                Görseller okunuyor… Bu işlem birkaç saniye sürebilir.
-              </span>
-            </div>
-          )}
-
           <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink/10 pt-5">
             <button
               type="button"
-              disabled={parsing}
               onClick={() => goToStep(1)}
-              className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50"
+              className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5"
             >
               ← Geri
             </button>
             <button
               type="button"
-              disabled={!canParse}
-              onClick={runParse}
-              className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#ff4fb6] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+              onClick={startManualEntry}
+              className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#ff4fb6] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff]"
             >
-              {parsing ? "Görseller okunuyor…" : "Görselleri oku"}
+              Elle gireceğim
             </button>
           </div>
         </div>
       )}
 
       {/* ADIM 3: Okunan veriyi kontrol et ve düzenle */}
-      {step === 3 && parseResult && (
+      {step === 3 && (
         <form
           onSubmit={handleSubmit}
           noValidate
@@ -911,47 +512,12 @@ export function UploadFlow({
                 Kontrol et
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-ink/80">
-                Ekran görüntülerinden okunan veriler aşağıda. Yanlış veya eksik
-                gördüğün her yeri doğrudan düzeltebilirsin.
+                Wrapped kartlarındaki bilgileri aşağıya gir. Göndermeden önce
+                her alanı kontrol et; yalnızca burada onayladığın bilgiler
+                kaydedilir.
               </p>
             </div>
-            <span className="rounded-full border-2 border-ink bg-lime/40 px-3 py-1 text-xs font-bold text-ink">
-              Onay için 30 dk süren var
-            </span>
           </div>
-
-          {/* Kısmen reddedilen kopya görseller */}
-          {parseResult.rejectedImages.length > 0 && (
-            <div
-              role="status"
-              className="rounded-2xl border-2 border-ink bg-pink/25 p-4 text-sm text-ink"
-            >
-              <p className="font-bold">Bazı görseller kopya olduğu için atlandı</p>
-              <ul className="mt-1 list-disc pl-5 text-xs text-ink/85">
-                {parseResult.rejectedImages.map((item) => (
-                  <li key={item.index}>
-                    Görsel #{item.index + 1} daha önce yüklenmiş; kalan görseller
-                    okundu.
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Okuma uyarıları */}
-          {parseResult.warnings.length > 0 && (
-            <div
-              role="status"
-              className="space-y-1.5 rounded-2xl border-2 border-ink bg-orange/20 p-4 text-sm text-ink"
-            >
-              <p className="font-bold">Dikkat etmen gerekenler</p>
-              <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink/85">
-                {parseResult.warnings.map((warning) => (
-                  <li key={warning}>{WARNING_COPY[warning]}</li>
-                ))}
-              </ul>
-            </div>
-          )}
 
           {/* Fakülte & Sınıf hızlı düzenleme */}
           <div className="grid gap-4 rounded-2xl border-2 border-ink/15 bg-ink/[0.03] p-4 sm:grid-cols-2">
@@ -1324,18 +890,44 @@ export function UploadFlow({
               resetKey={submitTurnstileReset}
               onToken={handleSubmitToken}
             />
-            <p className="text-xs text-ink/70">
-              Adım 2’de verdiğin{" "}
-              <Link
-                href="/kvkk"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-blue underline underline-offset-4"
-              >
-                KVKK aydınlatma onayı
-              </Link>{" "}
-              bu gönderim için de geçerlidir.
-            </p>
+          </div>
+
+          {/* KVKK onay kutusu (baştan işaretsiz) */}
+          <div className="rounded-2xl border-2 border-ink bg-lime/25 p-4">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                id="kvkk-consent"
+                name="kvkkConsent"
+                type="checkbox"
+                checked={kvkkConsent}
+                disabled={submitting}
+                onChange={(event) => {
+                  setKvkkConsent(event.target.checked);
+                  if (submitError?.code === "consent_required") {
+                    setSubmitError(null);
+                  }
+                }}
+                className="mt-0.5 size-5 shrink-0 accent-ink"
+              />
+              <span className="text-xs leading-relaxed text-ink sm:text-sm">
+                Bu formda onayladığım sanatçı ve şarkı adlarının, dakikanın,
+                türün, fakültemin ve sınıfımın{" "}
+                <Link
+                  href="/kvkk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-blue underline underline-offset-4"
+                >
+                  KVKK Aydınlatma Metni
+                </Link>{" "}
+                kapsamında işlenmesini onaylıyorum.
+              </span>
+            </label>
+            {!kvkkConsent && (
+              <p className="mt-2 pl-8 text-xs font-medium text-ink/75">
+                Göndermek için KVKK onay kutusunu işaretle.
+              </p>
+            )}
           </div>
 
           {/* Gönderim hatası */}
@@ -1360,21 +952,6 @@ export function UploadFlow({
                     Kartını gör →
                   </Link>
                 )}
-              {submitError.code === "draft_expired" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setParseResult(null);
-                    setSubmitError(null);
-                    setParseToken("");
-                    setParseTurnstileReset((k) => k + 1);
-                    goToStep(2);
-                  }}
-                  className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
-                >
-                  Görselleri yeniden yükle
-                </button>
-              )}
             </div>
           )}
 
@@ -1382,18 +959,14 @@ export function UploadFlow({
             <button
               type="button"
               disabled={submitting}
-              onClick={() => {
-                setParseToken("");
-                setParseTurnstileReset((k) => k + 1);
-                goToStep(2);
-              }}
+              onClick={() => goToStep(2)}
               className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50"
             >
-              ← Görsellere dön
+              ← Geri
             </button>
             <button
               type="submit"
-              disabled={submitting || !submitToken}
+              disabled={submitting || !submitToken || !kvkkConsent}
               className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#3d2bff] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#ff4fb6] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {submitting ? "Kaydediliyor…" : "Gönder ve kartımı oluştur"}

@@ -3,9 +3,7 @@ import { vi } from "vitest";
 import type { Db } from "../../src/server/db";
 import { MOCK_TURNSTILE_FAIL_TOKEN, mockTurnstileVerifier } from "../../src/server/turnstile";
 import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
-import { mockVisionClient, type VisionClient } from "../../src/server/vision";
-import type { SubmitContext, UploadContext } from "../../src/server/upload";
-import { asBlob, makeScreenshot } from "../helpers/images";
+import type { SubmitContext } from "../../src/server/upload";
 
 export const TEST_SECRET = "integration-secret-0123456789-abcdefgh";
 export const BASE_NOW = new Date("2026-12-05T12:00:00Z");
@@ -18,15 +16,8 @@ export function stubUploadEnv() {
 }
 
 export async function resetUploadTables(db: Db) {
-  await db.execute(sql`truncate submissions, submission_artists, submission_tracks, image_hashes,
-    artists, tracks, events, drafts, rate_limits`);
-}
-
-export function uploadContext(
-  db: Db,
-  overrides: Partial<UploadContext & { vision: VisionClient }> = {},
-): UploadContext & { vision: VisionClient } {
-  return { db, now: BASE_NOW, ip: "198.51.100.7", turnstile: mockTurnstileVerifier, vision: mockVisionClient, ...overrides };
+  await db.execute(sql`truncate submissions, submission_artists, submission_tracks,
+    artists, tracks, events, rate_limits`);
 }
 
 export function submitContext(db: Db, overrides: Partial<SubmitContext> = {}): SubmitContext {
@@ -36,13 +27,12 @@ export function submitContext(db: Db, overrides: Partial<SubmitContext> = {}): S
   };
 }
 
-export async function screenshots(...seeds: number[]): Promise<Blob[]> {
-  return Promise.all(seeds.map(async (seed) => asBlob(await makeScreenshot(seed))));
-}
-
-export function submitInput(draftToken: string, overrides: Record<string, unknown> = {}) {
+/**
+ * Geçerli bir `SubmitInput`. `seed` farklı içerik (dakika) üretir; aynı seed
+ * aynı içerik parmak izini verir (`duplicate_submission`).
+ */
+export function submitInput(overrides: Record<string, unknown> = {}, seed = 0) {
   return {
-    draftToken,
     turnstileToken: "ok",
     facultyId: "muhendislik-mimarlik",
     classYear: "3",
@@ -51,9 +41,11 @@ export function submitInput(draftToken: string, overrides: Record<string, unknow
       { title: "Gülümse", artist: "Sezen Aksu" },
       { title: "Kuzu Kuzu", artist: "Tarkan" },
     ],
-    minutes: 42_000,
+    minutes: 42_000 + seed,
     topGenre: "Türkçe Pop",
     kvkkConsent: true,
+    entryMethod: "ocr",
+    ocrCorrections: 2,
     ...overrides,
   };
 }

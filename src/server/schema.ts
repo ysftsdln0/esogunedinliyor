@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint,
   boolean,
   check,
   customType,
@@ -17,6 +16,11 @@ import {
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+/**
+ * Gönderim giriş yöntemleri. Şema araç imajında (migration/seed) istemci
+ * sözleşmesinden bağımsız yüklenir; `ENTRY_METHODS` ile eşitliği testte doğrulanır.
+ */
+export const entryMethods = ["ocr", "manual"] as const;
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
 export const faculties = pgTable("faculties", {
@@ -54,10 +58,23 @@ export const submissions = pgTable("submissions", {
   minutes: integer("minutes").notNull(),
   topGenre: text("top_genre"),
   flagged: boolean("flagged").notNull().default(false),
+  /** `ocr` (tarayıcıda okunup kontrol edildi) veya `manual` (tamamen elle). */
+  entryMethod: text("entry_method", { enum: entryMethods }).notNull(),
+  /** OCR'nin doldurduğu alanlardan kullanıcının düzelttiği alan sayısı; `manual` için 0. */
+  ocrCorrections: integer("ocr_corrections").notNull().default(0),
+  /**
+   * İçerik parmak izi: HMAC-SHA256(APP_SECRET, normalize sıralı sanatçılar + şarkılar + dakika).
+   * Aynı içeriğin ikinci kez gönderilmesini engeller; eski satırlarda `NULL` (benzersizliği bozmaz).
+   */
+  contentHash: bytea("content_hash").unique(),
   createdAt: createdAt(),
 }, (table) => [
   check("submissions_minutes_range", sql`${table.minutes} between 0 and 525600`),
   check("submissions_token_hash_length", sql`octet_length(${table.tokenHash}) = 32`),
+  check("submissions_entry_method_values", sql`${table.entryMethod} in ('ocr', 'manual')`),
+  check("submissions_ocr_corrections_range", sql`${table.ocrCorrections} between 0 and 20`),
+  check("submissions_manual_without_corrections", sql`${table.entryMethod} = 'ocr' or ${table.ocrCorrections} = 0`),
+  check("submissions_content_hash_length", sql`${table.contentHash} is null or octet_length(${table.contentHash}) = 32`),
   index("submissions_created_at_idx").on(table.createdAt),
   index("submissions_faculty_id_idx").on(table.facultyId),
 ]);
@@ -80,23 +97,6 @@ export const submissionTracks = pgTable("submission_tracks", {
   check("submission_tracks_rank_range", sql`${table.rank} between 1 and 5`),
 ]);
 
-export const imageHashes = pgTable("image_hashes", {
-  hash: bigint("hash", { mode: "bigint" }).primaryKey(),
-  submissionId: uuid("submission_id").references(() => submissions.id, { onDelete: "cascade" }),
-  createdAt: createdAt(),
-}, (table) => [
-  index("image_hashes_submission_id_idx").on(table.submissionId),
-]);
-
-export const drafts = pgTable("drafts", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  payload: jsonb("payload").$type<JsonValue>().notNull(),
-  hashes: bigint("hashes", { mode: "bigint" }).array().notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-}, (table) => [
-  index("drafts_expires_at_idx").on(table.expiresAt),
-]);
-
 export const rateLimits = pgTable("rate_limits", {
   key: text("key").notNull(),
   windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
@@ -105,6 +105,10 @@ export const rateLimits = pgTable("rate_limits", {
   primaryKey({ columns: [table.key, table.windowStart] }),
 ]);
 
+/**
+ * Veritabanındaki olay türleri. `parse_ok`/`parse_fail` sunucu tarafı görsel
+ * okumasından kalmıştır; artık yazılmaz, eski satırlar 30 günlük saklama ile silinir.
+ */
 export const eventTypes = [
   "parse_ok", "parse_fail", "duplicate_rejected", "rate_limited",
   "turnstile_fail", "submit_ok", "spotify_miss", "flagged", "server_misconfigured",
