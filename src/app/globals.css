@@ -29,6 +29,11 @@
   --animate-tick-pop: tick-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-cover-in: cover-in 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   --animate-vinyl-in: vinyl-in 850ms cubic-bezier(0.22, 1, 0.36, 1) 280ms backwards;
+  --animate-hero-line: hero-line 480ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-hero-rise: hero-rise 440ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-hero-header: hero-header 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-hero-underline: hero-underline 520ms cubic-bezier(0.22, 1, 0.36, 1) 300ms backwards;
+  --animate-hero-burst: hero-burst 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 
   @keyframes marquee {
     from {
@@ -178,6 +183,73 @@
     }
   }
 
+  @keyframes hero-line {
+    from {
+      transform: translate3d(0, 14px, 0) rotate(1deg);
+    }
+    to {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+  }
+
+  @keyframes hero-rise {
+    from {
+      transform: translate3d(0, 12px, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes hero-header {
+    from {
+      transform: translate3d(0, -10px, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes hero-underline {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes hero-burst {
+    from {
+      transform: scale(0.55) rotate(-32deg);
+    }
+    to {
+      transform: scale(1) rotate(0deg);
+    }
+  }
+
+  @keyframes scroll-reveal-up {
+    from {
+      opacity: 0.2;
+      transform: translate3d(0, 22px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes scroll-reveal-left {
+    from {
+      opacity: 0.2;
+      transform: translate3d(-22px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
   @keyframes confetti-fall {
     0% {
       transform: translate3d(0, 0, 0) rotate(0deg) scale(0.4);
@@ -239,6 +311,22 @@ body {
   animation-name: confetti-fall;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   animation-fill-mode: both;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .scroll-reveal {
+      animation: scroll-reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+
+    .scroll-reveal-left {
+      animation: scroll-reveal-left linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
