@@ -15,6 +15,7 @@ import { REVEAL_AT, SITE } from "@/config/site";
 import { minutesToYears } from "@/lib/format";
 import { getCampusStats } from "@/lib/stats";
 import { getOwnCardPath, getUploadStatus } from "@/server/card";
+import { guardedRead } from "@/server/safe-read";
 
 const revealLabel = new Intl.DateTimeFormat("tr-TR", {
   day: "numeric",
@@ -31,22 +32,31 @@ const MARQUEE = [
   "Sen kampüste kaçıncısın?",
 ];
 
+/** Kampüs verisi; okunamazsa `null` (hata yalnızca kodla günlüğe yazılır). */
+async function readCampusStats() {
+  const result = await guardedRead("campus_stats_failed", () => getCampusStats());
+  return result.ok ? result.value : null;
+}
+
 async function HeroDemoBadge() {
-  const stats = await getCampusStats();
-  if (stats.source !== "demo") return null;
+  const stats = await readCampusStats();
+  if (stats?.source !== "demo") return null;
   return <DemoBadge className="text-ink" />;
 }
 
 async function HeroCoverWall() {
-  const stats = await getCampusStats();
+  const stats = await readCampusStats();
+  if (!stats) return <CoverWallFallback />;
   return <CoverWall artists={stats.topArtists} />;
 }
 
 async function HeroUploadCta() {
-  const [status, cardPath] = await Promise.all([
-    getUploadStatus(),
-    getOwnCardPath(),
+  const [statusRead, cardPathRead] = await Promise.all([
+    guardedRead("server_misconfigured", () => getUploadStatus()),
+    guardedRead("card_read_failed", () => getOwnCardPath()),
   ]);
+  const status = statusRead.ok ? statusRead.value : null;
+  const cardPath = cardPathRead.ok ? cardPathRead.value : null;
 
   if (cardPath) {
     return (
@@ -71,7 +81,7 @@ async function HeroUploadCta() {
     );
   }
 
-  if (status.open) {
+  if (status?.open) {
     return (
       <Link
         href="/yukle"
@@ -118,7 +128,14 @@ function UploadCtaFallback() {
 }
 
 async function Participation() {
-  const stats = await getCampusStats();
+  const stats = await readCampusStats();
+  if (!stats) {
+    return (
+      <p role="status" className="text-base font-semibold text-ink">
+        Katılım verisine şu an ulaşılamıyor. Birkaç dakika sonra sayfayı yenile.
+      </p>
+    );
+  }
   const years = minutesToYears(stats.totalMinutes);
 
   return (

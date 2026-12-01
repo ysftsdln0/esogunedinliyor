@@ -5,6 +5,7 @@ import { EqualizerBars, Sparkle, Starburst } from "@/components/story/StoryDecor
 import { UploadFlow } from "@/components/upload/UploadFlow";
 import { SITE } from "@/config/site";
 import { getFaculties, getOwnCardPath, getUploadStatus } from "@/server/card";
+import { guardedRead } from "@/server/safe-read";
 
 export const metadata: Metadata = {
   title: "Wrapped’ını Yükle",
@@ -12,11 +13,38 @@ export const metadata: Metadata = {
 };
 
 async function UploadContent() {
-  const [status, faculties, ownCardPath] = await Promise.all([
-    getUploadStatus(),
-    getFaculties(),
-    getOwnCardPath(),
+  const [statusRead, facultiesRead, ownCardPathRead] = await Promise.all([
+    guardedRead("server_misconfigured", () => getUploadStatus()),
+    guardedRead("upload_page_read_failed", () => getFaculties()),
+    guardedRead("card_read_failed", () => getOwnCardPath()),
   ]);
+
+  if (!statusRead.ok) {
+    return (
+      <section
+        role="alert"
+        aria-label="Yükleme kullanılamıyor"
+        className="rounded-3xl border-2 border-ink bg-paper p-8 text-center text-ink shadow-[6px_6px_0_#0b0b0b]"
+      >
+        <h1 className="headline text-[clamp(2.2rem,8vw,3.75rem)] uppercase">
+          Yükleme şu an kullanılamıyor
+        </h1>
+        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink/80">
+          Sunucu yapılandırmasında bir sorun var. Lütfen daha sonra tekrar dene.
+        </p>
+        <Link
+          href="/"
+          className="mt-6 inline-flex h-12 items-center justify-center rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#ff4fb6]"
+        >
+          Ana sayfaya dön
+        </Link>
+      </section>
+    );
+  }
+  const status = statusRead.value;
+  // Fakülteler okunamazsa form "Fakülte listesi yüklenemedi" uyarısını gösterir.
+  const faculties = facultiesRead.ok ? facultiesRead.value : [];
+  const ownCardPath = ownCardPathRead.ok ? ownCardPathRead.value : null;
 
   if (!status.open) {
     return (
