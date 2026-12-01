@@ -73,6 +73,32 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(parseButton).toBeEnabled();
   });
 
+  test("/yukle yalnızca JPEG/PNG/WebP kabul eder, HEIC dosyasını Türkçe uyarıyla reddeder", async ({ page }) => {
+    await page.goto("/yukle");
+
+    await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await page.getByRole("button", { name: "Devam et" }).click();
+    await expect(page.getByTestId("turnstile-mock")).toBeVisible();
+
+    await expect(page.locator("#wrapped-images-input")).toHaveAttribute(
+      "accept",
+      "image/jpeg,image/png,image/webp",
+    );
+    await expect(page.getByText("JPEG, PNG veya WebP (HEIC desteklenmez)")).toBeVisible();
+
+    await page.locator("#wrapped-images-input").setInputFiles({
+      name: "IMG_0001.HEIC",
+      mimeType: "image/heic",
+      buffer: Buffer.from("not-really-heic"),
+    });
+    await expect(
+      page.getByRole("alert").getByText(
+        "IMG_0001.HEIC: HEIC desteklenmiyor. Ekran görüntüsünü PNG ya da JPEG olarak yükle.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole("list", { name: "Seçilen ekran görüntüleri" })).toHaveCount(0);
+  });
+
   test("/yukle vision okuma hatası yolunu (77 px görsel) Türkçe gösterir", async ({ page }) => {
     await page.goto("/yukle");
 

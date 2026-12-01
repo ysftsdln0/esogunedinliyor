@@ -21,6 +21,7 @@ import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
   ACCEPTED_IMAGE_TYPES,
   CLASS_YEARS,
+  ERROR_MESSAGES,
   EXPECTED_WRAPPED_YEAR,
   MAX_GENRE_LENGTH,
   MAX_IMAGES,
@@ -85,6 +86,13 @@ const RETRYABLE_PARSE_ERRORS: ReadonlySet<ParseErrorCode> = new Set([
   "server_misconfigured",
   "nothing_read",
 ]);
+
+const HEIC_FILE_PATTERN = /\.(heic|heif)$/i;
+
+/** iPhone'un HEIC/HEIF biçimi desteklenmez; sunucu da `unsupported_heic` döner. */
+function isHeicFile(file: File): boolean {
+  return /^image\/hei[cf](-sequence)?$/i.test(file.type) || HEIC_FILE_PATTERN.test(file.name);
+}
 
 function formatFileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) {
@@ -210,6 +218,10 @@ export function UploadFlow({
       if (next.length >= MAX_IMAGES) {
         warning = `En fazla ${MAX_IMAGES} ekran görüntüsü ekleyebilirsin.`;
         break;
+      }
+      if (isHeicFile(file)) {
+        warning = `${file.name}: ${ERROR_MESSAGES.unsupported_heic}`;
+        continue;
       }
       if (file.size > MAX_IMAGE_BYTES) {
         warning = `${file.name} dosyası 8 MB sınırını aşıyor.`;
@@ -616,8 +628,8 @@ export function UploadFlow({
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-ink/80">
               Spotify Wrapped ekran görüntülerini ekle (1–{MAX_IMAGES} görsel,
-              dosya başı en fazla 8 MB). Bir sonraki adımda okunan tüm verileri
-              düzenleyebileceksin.
+              JPEG, PNG veya WebP, dosya başı en fazla 8 MB). Bir sonraki adımda
+              okunan tüm verileri düzenleyebileceksin.
             </p>
           </div>
 
@@ -650,8 +662,8 @@ export function UploadFlow({
                 Görselleri buraya bırak veya seç
               </p>
               <p className="mt-1 text-xs text-ink/70">
-                JPEG, PNG, WebP veya HEIC · {images.length}/{MAX_IMAGES} görsel
-                seçildi
+                JPEG, PNG veya WebP (HEIC desteklenmez)
+                {` · ${images.length}/${MAX_IMAGES} görsel seçildi`}
               </p>
               <button
                 type="button"
