@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import type { CSSProperties, ReactNode } from "react";
 import { lineUp, rise } from "@/components/story/motion";
 
@@ -21,9 +21,9 @@ export function MaskLine({ children, className = "", style }: MaskLineProps) {
       className={`-mb-[0.04em] -mt-[0.14em] block shrink-0 overflow-hidden pb-[0.06em] pt-[0.2em] leading-[0.98]! ${className}`}
       style={style}
     >
-      <motion.span className="block" variants={lineUp}>
+      <m.span className="block" variants={lineUp}>
         {children}
-      </motion.span>
+      </m.span>
     </span>
   );
 }
@@ -37,12 +37,12 @@ export function CardLead({
   className?: string;
 }) {
   return (
-    <motion.p
+    <m.p
       variants={rise}
       className={`text-[3.8cqw] font-medium leading-tight ${className}`}
     >
       {children}
-    </motion.p>
+    </m.p>
   );
 }
 

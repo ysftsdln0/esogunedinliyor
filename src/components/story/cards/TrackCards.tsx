@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { CoverArt } from "@/components/CoverArt";
 import {
   EqualizerBars,
@@ -44,7 +44,7 @@ export function TopTracksCard({ campus }: { campus: CampusStats }) {
         className="absolute right-[6cqw] top-[28cqw] -z-10 size-[5.5cqw]"
       />
 
-      <motion.div
+      <m.div
         variants={stagger(0.05, 0.045)}
         initial="hidden"
         animate="show"
@@ -53,7 +53,7 @@ export function TopTracksCard({ campus }: { campus: CampusStats }) {
         <div className="flex shrink-0 items-center gap-[5.5cqw] border-b-2 border-ink/15 pb-[4cqw]">
           {/* Kapak + arkasından dönerek çıkan vinil plak */}
           <div className="relative shrink-0 pr-[7.5cqw]">
-            <motion.div
+            <m.div
               variants={vinylSlide}
               className="pointer-events-none absolute right-0 top-[2cqw] z-0 size-[22cqw]"
             >
@@ -62,19 +62,19 @@ export function TopTracksCard({ campus }: { campus: CampusStats }) {
                 accentColor="#c6f432"
                 className="size-full"
               />
-            </motion.div>
-            <motion.div variants={scaleIn} className="relative z-10">
+            </m.div>
+            <m.div variants={scaleIn} className="relative z-10">
               <CoverArt
                 name={top.title}
                 imageUrl={top.imageUrl}
                 className="size-[25.5cqw] rounded-[2cqw] border-2 border-ink shadow-[4px_4px_0_#3d2bff]"
                 alt={`${top.title} kapak görseli`}
               />
-            </motion.div>
+            </m.div>
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col">
-            <motion.p
+            <m.p
               variants={rise}
               className="inline-flex items-center gap-[1.8cqw] text-[3.5cqw] font-semibold text-blue"
             >
@@ -85,35 +85,35 @@ export function TopTracksCard({ campus }: { campus: CampusStats }) {
                 barClassName="w-[0.85cqw] rounded-full"
               />
               #1 · Kampüsün şarkısı
-            </motion.p>
+            </m.p>
             <MaskLine
               className="headline mt-[1.2cqw] uppercase"
               style={{ fontSize: fitSize(top.title, 15, 92, "cqw") }}
             >
               {top.title}
             </MaskLine>
-            <motion.p
+            <m.p
               variants={rise}
               className="mt-[1.4cqw] truncate text-[4.5cqw] font-semibold text-ink"
             >
               {top.artist}
-            </motion.p>
-            <motion.p
+            </m.p>
+            <m.p
               variants={rise}
               className="mt-[1cqw] text-[3.4cqw] font-normal text-ink/70 tabular-nums"
             >
               {formatNumber(top.listeners)} kişinin top listesinde
-            </motion.p>
+            </m.p>
           </div>
         </div>
 
         {rest.length > 0 && (
-          <motion.ol
+          <m.ol
             variants={stagger(0.15, 0.038)}
             className="mt-[2cqw] flex min-h-0 flex-1 flex-col justify-between"
           >
             {rest.slice(0, 9).map((track) => (
-              <motion.li
+              <m.li
                 key={track.rank}
                 variants={slideIn}
                 className="flex flex-1 items-center gap-[2.6cqw] border-b border-ink/12 py-[0.75cqw] last:border-b-0"
@@ -132,11 +132,11 @@ export function TopTracksCard({ campus }: { campus: CampusStats }) {
                 <span className="max-w-[28cqw] truncate text-right text-[3.3cqw] font-medium text-ink/70">
                   {track.artist}
                 </span>
-              </motion.li>
+              </m.li>
             ))}
-          </motion.ol>
+          </m.ol>
         )}
-      </motion.div>
+      </m.div>
     </CardShell>
   );
 }

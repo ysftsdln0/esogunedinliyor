@@ -1,10 +1,10 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { CoverArt } from "@/components/CoverArt";
 import { CountUp } from "@/components/story/CountUp";
+import { ConfettiBurst } from "@/components/story/ConfettiBurst";
 import {
-  ConfettiBurst,
   EqualizerBars,
   Sparkle,
   Starburst,
@@ -56,7 +56,7 @@ export function GenreCard({ campus }: { campus: CampusStats }) {
         className="absolute right-[7cqw] top-[19cqw] -z-10 size-[5.5cqw]"
       />
 
-      <motion.div
+      <m.div
         variants={stagger(0.05, 0.045)}
         initial="hidden"
         animate="show"
@@ -66,7 +66,7 @@ export function GenreCard({ campus }: { campus: CampusStats }) {
           Tür dağılımı
         </MaskLine>
 
-        <motion.div
+        <m.div
           variants={slamIn}
           className="mt-[3.6cqw] shrink-0 rounded-[2.8cqw] border-2 border-ink bg-ink p-[4.2cqw] text-lime shadow-[5px_5px_0_#3d2bff]"
         >
@@ -94,21 +94,21 @@ export function GenreCard({ campus }: { campus: CampusStats }) {
             />
           </div>
           <div className="mt-[2.6cqw] h-[2.4cqw] overflow-hidden rounded-full bg-paper/15">
-            <motion.div
+            <m.div
               className="h-full w-full origin-left rounded-full bg-lime"
               initial={{ scaleX: 0 }}
               animate={{ scaleX: 1 }}
               transition={{ ...BAR_SPRING, delay: 0.22 }}
             />
           </div>
-        </motion.div>
+        </m.div>
 
         <ul className="mt-[3cqw] flex min-h-0 flex-1 flex-col justify-between">
           {rest.map((genre, i) => {
             const ratio = genre.share / max;
             const typeSize = Math.round((5.2 + ratio * 3.6) * 10) / 10;
             return (
-              <motion.li
+              <m.li
                 key={genre.name}
                 variants={rise}
                 className="flex flex-1 flex-col justify-center gap-[1.3cqw] border-b border-ink/18 py-[1.1cqw] last:border-b-0"
@@ -130,18 +130,18 @@ export function GenreCard({ campus }: { campus: CampusStats }) {
                   />
                 </div>
                 <div className="h-[1.7cqw] overflow-hidden rounded-full bg-ink/18">
-                  <motion.div
+                  <m.div
                     className="h-full w-full origin-left rounded-full bg-ink"
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: ratio }}
                     transition={{ ...BAR_SPRING, delay: 0.26 + i * 0.05 }}
                   />
                 </div>
-              </motion.li>
+              </m.li>
             );
           })}
         </ul>
-      </motion.div>
+      </m.div>
     </CardShell>
   );
 }
@@ -175,7 +175,7 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
         className="absolute bottom-[10cqw] right-[5cqw] -z-10 size-[5.5cqw]"
       />
 
-      <motion.div
+      <m.div
         variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
@@ -191,7 +191,7 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
               >
                 {winner.shortName}
               </MaskLine>
-              <motion.p
+              <m.p
                 variants={rise}
                 className="mt-[2cqw] flex items-baseline gap-[1.8cqw]"
               >
@@ -205,10 +205,10 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
                 <span className="text-[3.5cqw] font-normal text-paper/80">
                   kişi başı
                 </span>
-              </motion.p>
+              </m.p>
             </div>
 
-            <motion.div
+            <m.div
               variants={popBounce}
               className="flex shrink-0 flex-col items-end gap-[1.2cqw]"
             >
@@ -220,7 +220,7 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
               <span className="max-w-[26cqw] truncate text-[3cqw] font-medium text-paper/85">
                 {winner.topArtist}
               </span>
-            </motion.div>
+            </m.div>
           </div>
         </div>
 
@@ -228,14 +228,14 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
           <p className="mb-[1.5cqw] text-[3.4cqw] font-medium text-paper/75">
             Fakültelerin bir numaraları
           </p>
-          <motion.ol
+          <m.ol
             variants={stagger(0.14, 0.04)}
             className="flex min-h-0 flex-1 flex-col justify-between"
           >
             {ranked.map((faculty, i) => {
               const isWinner = i === 0;
               return (
-                <motion.li
+                <m.li
                   key={faculty.id}
                   variants={rise}
                   className="flex flex-1 items-center gap-[2.4cqw] border-b border-paper/15 py-[1cqw] last:border-b-0"
@@ -278,12 +278,12 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
                       {faculty.topArtist}
                     </span>
                   </div>
-                </motion.li>
+                </m.li>
               );
             })}
-          </motion.ol>
+          </m.ol>
         </div>
-      </motion.div>
+      </m.div>
     </CardShell>
   );
 }
@@ -324,7 +324,7 @@ export function NicheCard({ campus }: { campus: CampusStats }) {
         className="absolute bottom-[10cqw] left-[4cqw] -z-10 size-[5.5cqw]"
       />
 
-      <motion.div
+      <m.div
         variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
@@ -338,16 +338,16 @@ export function NicheCard({ campus }: { campus: CampusStats }) {
           <MaskLine className="headline text-[12cqw] uppercase text-lime">
             listesinde
           </MaskLine>
-          <motion.p
+          <m.p
             variants={rise}
             className="mt-[2cqw] text-[3.8cqw] font-normal leading-snug text-paper/80"
           >
             Kampüste neredeyse kimsenin dinlemediği sanatçılar. Belki biri senin
             gizli hazinendir.
-          </motion.p>
+          </m.p>
         </div>
 
-        <motion.ul
+        <m.ul
           variants={stagger(0.14, 0.045)}
           className="mt-[4cqw] grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-[3cqw]"
         >
@@ -355,7 +355,7 @@ export function NicheCard({ campus }: { campus: CampusStats }) {
             const accent = STICKER_ACCENTS[i % STICKER_ACCENTS.length];
             const tilt = STICKER_TILT[i % STICKER_TILT.length];
             return (
-              <motion.li key={artist.name} variants={popBounce} className="flex items-center">
+              <m.li key={artist.name} variants={popBounce} className="flex items-center">
                 <div
                   style={{
                     transform: `rotate(${tilt}deg)`,
@@ -384,11 +384,11 @@ export function NicheCard({ campus }: { campus: CampusStats }) {
                     </div>
                   </div>
                 </div>
-              </motion.li>
+              </m.li>
             );
           })}
-        </motion.ul>
-      </motion.div>
+        </m.ul>
+      </m.div>
     </CardShell>
   );
 }

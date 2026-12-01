@@ -1,13 +1,10 @@
-"use client";
-
-import { motion, MotionConfig } from "motion/react";
+import type { CSSProperties } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import {
   EqualizerBars,
   Sparkle,
   VinylDisc,
 } from "@/components/story/StoryDecor";
-import { SPRING_BOUNCE, SPRING_POP } from "@/components/story/motion";
 import type { RankedArtist } from "@/lib/types";
 
 type CoverWallProps = {
@@ -33,40 +30,32 @@ export function CoverWall({ artists }: CoverWallProps) {
   const [first, ...rest] = tiles;
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div
-        className="relative grid w-full max-w-[490px] grid-cols-3 gap-3.5 lg:ml-auto"
-        aria-label="Kampüsün en çok dinlenen sanatçıları"
-      >
-        {/* Köşe parıltısı */}
-        <Sparkle
-          color="#3d2bff"
-          delay="180ms"
-          className="absolute -right-5 -top-6 z-20 size-7 sm:size-8"
-        />
-        <Sparkle
-          color="#ff4fb6"
-          delay="620ms"
-          className="absolute -bottom-5 -left-5 z-20 size-6"
-        />
+    <div
+      className="relative grid w-full max-w-[490px] grid-cols-3 gap-3.5 lg:ml-auto"
+      aria-label="Kampüsün en çok dinlenen sanatçıları"
+    >
+      {/* Köşe parıltısı */}
+      <Sparkle
+        color="#3d2bff"
+        delay="180ms"
+        className="absolute -right-5 -top-6 z-20 size-7 sm:size-8"
+      />
+      <Sparkle
+        color="#ff4fb6"
+        delay="620ms"
+        className="absolute -bottom-5 -left-5 z-20 size-6"
+      />
 
-        {/* #1 Sanatçı — arkasından dönerek çıkan vinil plakla */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.82, rotate: -4, y: 24 }}
-          animate={{ opacity: 1, scale: 1, rotate: -1.2, y: 0 }}
-          whileHover={{ scale: 1.03, rotate: 0 }}
-          transition={{ ...SPRING_BOUNCE, delay: 0.16 }}
-          className="group relative col-span-2 row-span-2"
-        >
+      {/* #1 Sanatçı — arkasından dönerek çıkan vinil plakla */}
+      <div
+        style={{ animationDelay: "100ms" }}
+        className="col-span-2 row-span-2 animate-cover-in"
+      >
+        <div className="group relative size-full -rotate-[1.2deg] transition-[transform,rotate,scale] duration-200 ease-out hover:rotate-0 hover:scale-[1.03]">
           {/* Plak arkadan taşar */}
-          <motion.div
-            initial={{ x: -28, opacity: 0, rotate: -70 }}
-            animate={{ x: 0, opacity: 1, rotate: 0 }}
-            transition={{ duration: 0.85, delay: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            className="pointer-events-none absolute -right-[14%] -top-[10%] z-0 w-[44%] aspect-square"
-          >
+          <div className="pointer-events-none absolute -right-[14%] -top-[10%] z-0 aspect-square w-[44%] animate-vinyl-in">
             <VinylDisc labelColor="#ff4fb6" accentColor="#c6f432" className="size-full" />
-          </motion.div>
+          </div>
 
           <div className="relative z-10 size-full overflow-hidden rounded-2xl border-2 border-ink bg-ink shadow-[6px_6px_0_#0b0b0b] transition-shadow duration-200 group-hover:shadow-[9px_9px_0_#3d2bff]">
             <CoverArt
@@ -90,19 +79,21 @@ export function CoverWall({ artists }: CoverWallProps) {
               </span>
             </div>
           </div>
-        </motion.div>
+        </div>
+      </div>
 
-        {rest.map((artist, i) => {
-          const tilt = TILE_TILTS[i % TILE_TILTS.length];
-          const shadowColor = TILE_ACCENTS[i % TILE_ACCENTS.length];
-          return (
-            <motion.div
-              key={artist.rank}
-              initial={{ opacity: 0, scale: 0.72, rotate: tilt * 2.2, y: 18 }}
-              animate={{ opacity: 1, scale: 1, rotate: tilt, y: 0 }}
-              whileHover={{ scale: 1.07, rotate: 0, zIndex: 20 }}
-              transition={{ ...SPRING_POP, delay: 0.24 + i * 0.065 }}
-              className="group relative"
+      {rest.map((artist, i) => {
+        const tilt = TILE_TILTS[i % TILE_TILTS.length];
+        const shadowColor = TILE_ACCENTS[i % TILE_ACCENTS.length];
+        return (
+          <div
+            key={artist.rank}
+            style={{ animationDelay: `${160 + i * 55}ms` }}
+            className="animate-cover-in hover:z-20"
+          >
+            <div
+              style={{ "--tile-tilt": `${tilt}deg` } as CSSProperties}
+              className="group relative size-full rotate-(--tile-tilt) transition-[transform,rotate,scale] duration-200 ease-out hover:rotate-0 hover:scale-[1.07]"
             >
               <div
                 style={{
@@ -121,11 +112,11 @@ export function CoverWall({ artists }: CoverWallProps) {
                   #{artist.rank}
                 </span>
               </div>
-            </motion.div>
-          );
-        })}
-      </div>
-    </MotionConfig>
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
