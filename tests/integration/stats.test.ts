@@ -26,6 +26,10 @@ function submission(index: number, facultyId: string, flagged = false) {
 }
 
 describe("Postgres migration", () => {
+  beforeAll(async () => {
+    await clearStatsFixtures(db);
+  });
+
   it("installs pg_trgm and seeds ESOGÜ faculties", async () => {
     const [row] = await db.execute<{ similarity: number }>(sql`select similarity('isik', 'isik')`);
     expect(row.similarity).toBe(1);

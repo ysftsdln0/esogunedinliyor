@@ -99,6 +99,7 @@ describe("0004 text submissions migration", () => {
   });
 
   it("enforces the new submission constraints", async () => {
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS });
     const insert = (values: { token: string; method: string; corrections: number; hash: string | null }) => client`
       insert into submissions (token_hash, faculty_id, minutes, entry_method, ocr_corrections, content_hash)
       values (${Buffer.from(values.token, "hex")}, 'fen', 10, ${values.method}, ${values.corrections},
