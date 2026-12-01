@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionValue, verifySessionValue } from "../../src/server/admin-auth";
 import { trigramSimilarity } from "../../src/server/canonical";
 import { UNKNOWN_CLIENT_IP, getClientIp } from "../../src/server/client-ip";
-import { ConfigError, getAppSecret, isMockExternalEnabled } from "../../src/server/config";
+import { ConfigError, getAppSecret, getNow, isMockExternalEnabled } from "../../src/server/config";
 import { hashPassword, isValidPasswordHash, verifyPassword } from "../../src/server/password";
 import { rateLimitKey } from "../../src/server/rate-limit";
 import { isSameOriginRequest } from "../../src/server/request-guard";
@@ -25,6 +25,19 @@ describe("configuration", () => {
   it("requires a long APP_SECRET", () => {
     vi.stubEnv("APP_SECRET", "short");
     expect(() => getAppSecret()).toThrow(ConfigError);
+  });
+
+  it("honors NOW_OVERRIDE only when MOCK_EXTERNAL=1 outside production", () => {
+    vi.stubEnv("NOW_OVERRIDE", "2026-12-13T12:00:00Z");
+    vi.stubEnv("MOCK_EXTERNAL", "");
+    expect(getNow().toISOString()).not.toBe("2026-12-13T12:00:00.000Z");
+
+    vi.stubEnv("MOCK_EXTERNAL", "1");
+    vi.stubEnv("NODE_ENV", "test");
+    expect(getNow().toISOString()).toBe("2026-12-13T12:00:00.000Z");
+
+    vi.stubEnv("NODE_ENV", "production");
+    expect(() => getNow()).toThrow(ConfigError);
   });
 
   it("refuses MOCK_EXTERNAL in production and fails closed for every client", () => {

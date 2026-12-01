@@ -20,6 +20,7 @@ run "TypeScript" ./node_modules/.bin/tsc --noEmit
 run "ESLint" npm run lint -- --max-warnings=0
 run "Vitest (unit + integration)" npm test
 run "Next build" npm run build
+run "Playwright E2E" npm run test:e2e
 
 printf '\nGates — %s/%s passed\n' "$((${#results[@]} - failures))" "${#results[@]}"
 printf '%s\n' "${results[@]}"

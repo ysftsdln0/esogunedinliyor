@@ -36,6 +36,21 @@ export function isMockExternalEnabled(): boolean {
   return true;
 }
 
+/**
+ * Sunucu "şimdi" saati. Yalnızca `MOCK_EXTERNAL=1` ve `NODE_ENV !== "production"`
+ * iken `NOW_OVERRIDE` (ISO 8601) okunur; aksi hâlde gerçek saat döner.
+ */
+export function getNow(): Date {
+  if (isMockExternalEnabled()) {
+    const override = read("NOW_OVERRIDE");
+    if (override) {
+      const parsed = Date.parse(override);
+      if (!Number.isNaN(parsed)) return new Date(parsed);
+    }
+  }
+  return new Date();
+}
+
 /** Nginx gibi güvenilen bir vekil `X-Real-IP` başlığını yazıyorsa `true`. */
 export function trustProxy(): boolean {
   return process.env.TRUST_PROXY === "1";

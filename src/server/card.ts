@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import type { PersonalStats } from "../lib/types";
 import type { FacultyOption, UploadStatus } from "../lib/upload-contract";
-import { getKvkkController, getTurnstileConfig, isMockExternalEnabled } from "./config";
+import { getKvkkController, getNow, getTurnstileConfig, isMockExternalEnabled } from "./config";
 import { CARD_COOKIE } from "./cookies";
 import { isWellFormedToken } from "./crypto";
 import { getDb } from "./db";
@@ -38,7 +38,7 @@ export async function getFaculties(): Promise<FacultyOption[]> {
 export async function getCardByToken(token: string): Promise<PersonalStats | null> {
   await connection();
   if (!process.env.DATABASE_URL || !isWellFormedToken(token)) return null;
-  return lookupCard(getDb(), token, new Date());
+  return lookupCard(getDb(), token, getNow());
 }
 
 async function ownToken(): Promise<string | null> {
@@ -61,5 +61,5 @@ export async function getViewerPersonalStats(): Promise<PersonalStats | null> {
   if (!token) return null;
   const db = getDb();
   const submissionId = await findSubmissionIdByToken(db, token);
-  return submissionId ? computePersonalStats(db, submissionId, new Date()) : null;
+  return submissionId ? computePersonalStats(db, submissionId, getNow()) : null;
 }

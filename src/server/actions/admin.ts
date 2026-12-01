@@ -10,13 +10,13 @@ import {
 import { getDashboard, setSubmissionFlagged } from "../admin";
 import { attemptLogin, verifySessionValue } from "../admin-auth";
 import { getClientIp } from "../client-ip";
-import { ConfigError } from "../config";
+import { ConfigError, getNow } from "../config";
 import { ADMIN_COOKIE, adminCookieOptions } from "../cookies";
 import { getDb } from "../db";
 import { isSameOriginRequest } from "../request-guard";
 
 async function hasSession(): Promise<boolean> {
-  return verifySessionValue((await cookies()).get(ADMIN_COOKIE)?.value, new Date());
+  return verifySessionValue((await cookies()).get(ADMIN_COOKIE)?.value, getNow());
 }
 
 function logFailure(action: string, error: unknown): void {
@@ -32,7 +32,7 @@ export async function loginAdmin(_previous: LoginResult, formData: FormData): Pr
   let outcome;
   try {
     outcome = await attemptLogin(
-      { db: getDb(), now: new Date(), ip: getClientIp(requestHeaders) },
+      { db: getDb(), now: getNow(), ip: getClientIp(requestHeaders) },
       typeof password === "string" ? password : "",
     );
   } catch (error) {
@@ -77,7 +77,7 @@ export async function fetchDashboard(): Promise<DashboardResult> {
   if (!isSameOriginRequest(await headers())) return actionError("origin_rejected");
   try {
     if (!(await hasSession())) return actionError("unauthorized");
-    return { ok: true, data: await getDashboard(getDb(), new Date()) };
+    return { ok: true, data: await getDashboard(getDb(), getNow()) };
   } catch (error) {
     logFailure("panel verisi", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");

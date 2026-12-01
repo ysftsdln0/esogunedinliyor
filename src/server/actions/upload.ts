@@ -6,7 +6,7 @@ import {
   type ParseResult, type SubmitResult,
 } from "../../lib/upload-contract";
 import { getClientIp } from "../client-ip";
-import { ConfigError } from "../config";
+import { ConfigError, getNow } from "../config";
 import { CARD_COOKIE, cardCookieOptions } from "../cookies";
 import { getDb } from "../db";
 import { isSameOriginRequest } from "../request-guard";
@@ -32,7 +32,7 @@ export async function parseScreenshots(formData: FormData): Promise<ParseResult>
   try {
     return await parseScreenshotsCore({
       db: getDb(),
-      now: new Date(),
+      now: getNow(),
       ip: getClientIp(requestHeaders),
       turnstile: getTurnstileVerifier(),
       vision: getVisionClient(),
@@ -59,7 +59,7 @@ export async function submitWrapped(input: unknown): Promise<SubmitResult> {
   try {
     const { result, issuedToken } = await submitWrappedCore({
       db: getDb(),
-      now: new Date(),
+      now: getNow(),
       ip: getClientIp(requestHeaders),
       turnstile: getTurnstileVerifier(),
       catalog: getMusicCatalog(),

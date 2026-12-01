@@ -13,6 +13,7 @@
     "admin:hash": "tsx scripts/hash-admin-password.ts",
     "test:unit": "vitest run tests/unit",
     "test:int": "bash scripts/test-int.sh",
+    "test:e2e": "bash scripts/test-e2e.sh",
     "test": "npm run test:unit && npm run test:int"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@faker-js/faker": "^10.6.0",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.4",
     "@types/react": "^19",
