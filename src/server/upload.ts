@@ -65,6 +65,7 @@ export function verifyDraftToken(token: string): string | null {
 export interface ParseInput {
   images: unknown[];
   turnstileToken: string;
+  kvkkConsent: boolean;
 }
 
 function warningsFor(parsed: ParsedWrapped): ParseWarning[] {
@@ -96,6 +97,7 @@ export async function parseScreenshotsCore(
 ): Promise<ParseResult> {
   const { db, now } = context;
   if (!getKvkkController()) return actionError("upload_closed");
+  if (input.kvkkConsent !== true) return actionError("consent_required");
 
   const turnstile = await context.turnstile.verify(input.turnstileToken);
   if (!turnstile.ok) {

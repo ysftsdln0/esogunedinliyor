@@ -47,6 +47,8 @@ export const PARSE_FORM_FIELDS = {
   images: "images",
   /** Cloudflare Turnstile yanıt tokenı. */
   turnstileToken: "turnstileToken",
+  /** KVKK açık rıza onayı (`"true"`). Görseller yurt dışındaki Anthropic API'ye gönderilmeden önce zorunludur. */
+  kvkkConsent: "kvkkConsent",
 } as const;
 
 /** Sınıf seçenekleri; değer DB'ye yazılır, etiket arayüzde gösterilir. */
@@ -116,7 +118,7 @@ export type ActionResult<T, C extends ErrorCode = ErrorCode> =
 // ---------------------------------------------------------------------------
 
 export type ParseErrorCode =
-  | "upload_closed" | "server_misconfigured" | "origin_rejected" | "turnstile_failed" | "rate_limited"
+  | "upload_closed" | "server_misconfigured" | "origin_rejected" | "consent_required" | "turnstile_failed" | "rate_limited"
   | "no_images" | "too_many_images" | "image_too_large" | "total_too_large" | "unsupported_image"
   | "image_unreadable" | "duplicate_image" | "vision_failed" | "nothing_read";
 
@@ -207,11 +209,19 @@ export type SubmitResult = ActionResult<SubmitSuccess, SubmitErrorCode>;
 // Yükleme durumu
 // ---------------------------------------------------------------------------
 
+export interface FacultyOption {
+  id: string;
+  name: string;
+  shortName: string;
+}
+
 export interface UploadStatus {
   /** KVKK veri sorumlusu bilgisi tanımlı değilse `false`; form "Yükleme henüz açılmadı" gösterir. */
   open: boolean;
   /** Cloudflare Turnstile site anahtarı (gizli değil); yoksa `null`. */
   turnstileSiteKey: string | null;
+  /** Yalnızca geliştirme/e2e'de `MOCK_EXTERNAL=1` iken `true`; sahte Turnstile widget'ı gösterir. */
+  mockExternal: boolean;
   /** `/kvkk` sayfası için veri sorumlusu bilgisi; kapalıysa `null`. */
   controller: { name: string; contact: string } | null;
 }

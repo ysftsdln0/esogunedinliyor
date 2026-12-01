@@ -20,13 +20,15 @@ function logFailure(action: string, error: unknown): void {
 }
 
 /**
- * Adım 2 → 3. FormData: `images` (1–5 dosya), `turnstileToken`.
+ * Adım 2 → 3. FormData: `images` (1–5 dosya), `turnstileToken`, `kvkkConsent`.
  * Görseller yalnızca bellekte işlenir; diske veya veritabanına yazılmaz.
  */
 export async function parseScreenshots(formData: FormData): Promise<ParseResult> {
   const requestHeaders = await headers();
   if (!isSameOriginRequest(requestHeaders)) return actionError("origin_rejected");
   const token = formData.get(PARSE_FORM_FIELDS.turnstileToken);
+  const consent = formData.get(PARSE_FORM_FIELDS.kvkkConsent);
+  const kvkkConsent = consent === "true" || consent === "on" || consent === "1";
   try {
     return await parseScreenshotsCore({
       db: getDb(),
@@ -37,6 +39,7 @@ export async function parseScreenshots(formData: FormData): Promise<ParseResult>
     }, {
       images: formData.getAll(PARSE_FORM_FIELDS.images),
       turnstileToken: typeof token === "string" ? token : "",
+      kvkkConsent,
     });
   } catch (error) {
     logFailure("okuma", error);

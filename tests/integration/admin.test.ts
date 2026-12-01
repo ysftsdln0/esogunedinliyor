@@ -79,7 +79,7 @@ async function seedSubmissions(count: number, base = BASE_NOW) {
     const now = new Date(base.getTime() - index * 3_600_000);
     const ip = `198.51.100.${index + 1}`;
     const parsed = await parseScreenshotsCore(uploadContext(db, { now, ip }), {
-      images: await screenshots(900 + index), turnstileToken: "ok",
+      images: await screenshots(900 + index), turnstileToken: "ok", kvkkConsent: true,
     });
     if (!parsed.ok) throw new Error(parsed.error.code);
     const { issuedToken } = await submitWrappedCore(submitContext(db, { now, ip }), submitInput(parsed.data.draftToken, {

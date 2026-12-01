@@ -31,7 +31,9 @@ async function eventCounts() {
 }
 
 async function parseOk(seeds: number[], overrides: Parameters<typeof uploadContext>[1] = {}): Promise<ParseSuccess> {
-  const result = await parseScreenshotsCore(uploadContext(db, overrides), { images: await screenshots(...seeds), turnstileToken: "ok" });
+  const result = await parseScreenshotsCore(uploadContext(db, overrides), {
+    images: await screenshots(...seeds), turnstileToken: "ok", kvkkConsent: true,
+  });
   if (!result.ok) throw new Error(`parse failed: ${result.error.code}`);
   return result.data;
 }
@@ -127,7 +129,7 @@ describe("duplicate images", () => {
     const parsed = await parseOk([201]);
     await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken));
 
-    const again = await parseScreenshotsCore(uploadContext(db), { images: await screenshots(201), turnstileToken: "ok" });
+    const again = await parseScreenshotsCore(uploadContext(db), { images: await screenshots(201), turnstileToken: "ok", kvkkConsent: true });
     expect(again).toMatchObject({ ok: false, error: { code: "duplicate_image" } });
 
     const mixed = await parseOk([202, 201]);
@@ -152,16 +154,16 @@ describe("rate limits", () => {
   it("allows 10 parses per IP per hour", async () => {
     const images = await screenshots(301);
     for (let attempt = 0; attempt < 10; attempt += 1) {
-      const result = await parseScreenshotsCore(uploadContext(db), { images, turnstileToken: "ok" });
+      const result = await parseScreenshotsCore(uploadContext(db), { images, turnstileToken: "ok", kvkkConsent: true });
       expect(result.ok).toBe(true);
     }
-    const blocked = await parseScreenshotsCore(uploadContext(db), { images, turnstileToken: "ok" });
+    const blocked = await parseScreenshotsCore(uploadContext(db), { images, turnstileToken: "ok", kvkkConsent: true });
     expect(blocked).toMatchObject({ ok: false, error: { code: "rate_limited", retryAfterSeconds: 3600 } });
     expect(await eventCounts()).toMatchObject({ rate_limited: 1, parse_ok: 10 });
 
-    expect((await parseScreenshotsCore(uploadContext(db, { ip: "198.51.100.99" }), { images, turnstileToken: "ok" })).ok).toBe(true);
+    expect((await parseScreenshotsCore(uploadContext(db, { ip: "198.51.100.99" }), { images, turnstileToken: "ok", kvkkConsent: true })).ok).toBe(true);
     const nextHour = new Date(BASE_NOW.getTime() + 3_600_000);
-    expect((await parseScreenshotsCore(uploadContext(db, { now: nextHour }), { images, turnstileToken: "ok" })).ok).toBe(true);
+    expect((await parseScreenshotsCore(uploadContext(db, { now: nextHour }), { images, turnstileToken: "ok", kvkkConsent: true })).ok).toBe(true);
 
     const keys = await db.select({ key: rateLimits.key }).from(rateLimits);
     expect(keys.every(({ key }) => !key.includes("198.51.100"))).toBe(true);
@@ -183,7 +185,7 @@ describe("refusals", () => {
   it("fails turnstile before consuming rate limit or reading images", async () => {
     const vision: VisionClient = { read: vi.fn() };
     const result = await parseScreenshotsCore(uploadContext(db, { vision }), {
-      images: await screenshots(401), turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN,
+      images: await screenshots(401), turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN, kvkkConsent: true,
     });
     expect(result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
     expect(vision.read).not.toHaveBeenCalled();
@@ -197,7 +199,15 @@ describe("refusals", () => {
     expect(await eventCounts()).toMatchObject({ turnstile_fail: 3 });
   });
 
-  it("requires KVKK consent", async () => {
+  it("requires KVKK consent before parse and at submit", async () => {
+    const vision: VisionClient = { read: vi.fn() };
+    const refusedParse = await parseScreenshotsCore(uploadContext(db, { vision }), {
+      images: await screenshots(410), turnstileToken: "ok", kvkkConsent: false,
+    });
+    expect(refusedParse).toMatchObject({ ok: false, error: { code: "consent_required" } });
+    expect(vision.read).not.toHaveBeenCalled();
+    expect(await db.select().from(rateLimits)).toHaveLength(0);
+
     const parsed = await parseOk([411]);
     const { result } = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken, { kvkkConsent: false }));
     expect(result).toMatchObject({ ok: false, error: { code: "consent_required" } });
@@ -209,7 +219,7 @@ describe("refusals", () => {
   it("keeps upload closed while the KVKK controller is not configured", async () => {
     const parsed = await parseOk([421]);
     vi.stubEnv("KVKK_CONTACT", "");
-    expect(await parseScreenshotsCore(uploadContext(db), { images: await screenshots(422), turnstileToken: "ok" }))
+    expect(await parseScreenshotsCore(uploadContext(db), { images: await screenshots(422), turnstileToken: "ok", kvkkConsent: true }))
       .toMatchObject({ ok: false, error: { code: "upload_closed", message: "Yükleme henüz açılmadı." } });
     expect((await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken))).result)
       .toMatchObject({ ok: false, error: { code: "upload_closed" } });
@@ -266,17 +276,17 @@ describe("refusals", () => {
 
   it("reports vision failures and unreadable screenshots", async () => {
     const failing: VisionClient = { read: async () => { throw new VisionError("timeout"); } };
-    expect(await parseScreenshotsCore(uploadContext(db, { vision: failing }), { images: await screenshots(461), turnstileToken: "ok" }))
+    expect(await parseScreenshotsCore(uploadContext(db, { vision: failing }), { images: await screenshots(461), turnstileToken: "ok", kvkkConsent: true }))
       .toMatchObject({ ok: false, error: { code: "vision_failed" } });
 
     const empty: VisionClient = {
       read: async () => ({ cards: ["unknown"], topArtists: [], topTracks: [], minutes: null, topGenre: null, year: null, confidence: "low" }),
     };
-    expect(await parseScreenshotsCore(uploadContext(db, { vision: empty }), { images: await screenshots(462), turnstileToken: "ok" }))
+    expect(await parseScreenshotsCore(uploadContext(db, { vision: empty }), { images: await screenshots(462), turnstileToken: "ok", kvkkConsent: true }))
       .toMatchObject({ ok: false, error: { code: "nothing_read" } });
 
     const corrupt = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])]);
-    expect(await parseScreenshotsCore(uploadContext(db), { images: [corrupt], turnstileToken: "ok" }))
+    expect(await parseScreenshotsCore(uploadContext(db), { images: [corrupt], turnstileToken: "ok", kvkkConsent: true }))
       .toMatchObject({ ok: false, error: { code: "image_unreadable", imageIndex: 0 } });
 
     const failEvents = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "parse_fail"));
