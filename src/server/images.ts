@@ -17,7 +17,7 @@ export type ImageKind = "jpeg" | "png" | "webp" | "heif";
 
 export type ImageValidationError =
   | { code: "no_images" | "too_many_images" | "total_too_large" }
-  | { code: "image_too_large" | "unsupported_image" | "image_unreadable"; imageIndex: number };
+  | { code: "image_too_large" | "unsupported_image" | "unsupported_heic" | "image_unreadable"; imageIndex: number };
 
 export interface NormalizedImage {
   /** EXIF'siz, en uzun kenarı ≤ 1600 px JPEG. Yalnızca bellekte tutulur. */
@@ -30,7 +30,11 @@ export interface NormalizedImage {
 
 const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"]);
 
-/** Dosya uzantısı veya istemcinin bildirdiği MIME türü yerine ilk baytlara bakar. */
+/**
+ * Dosya uzantısı veya istemcinin bildirdiği MIME türü yerine ilk baytlara bakar.
+ * HEIC/HEIF yalnızca ayrı bir hata mesajı verebilmek için tanınır; kurulu sharp
+ * HEVC çözücüsü içermediğinden kabul edilmez.
+ */
 export function detectImageKind(bytes: Uint8Array): ImageKind | null {
   const ascii = (start: number, end: number) => Buffer.from(bytes.subarray(start, end)).toString("latin1");
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpeg";
@@ -42,9 +46,13 @@ export function detectImageKind(bytes: Uint8Array): ImageKind | null {
 
 const uploadList = z.array(z.instanceof(Blob));
 
+/** Kabul edilen türler: JPEG, PNG, WebP. */
+const ACCEPTED_KINDS: ReadonlySet<ImageKind> = new Set(["jpeg", "png", "webp"]);
+
 /**
  * Sayı ve boyut sınırlarını, ardından sihirli baytları doğrular. İçerik
  * okunmadan önce boyut kontrol edilir; sınırı aşan dosya belleğe alınmaz.
+ * HEIC/HEIF `unsupported_heic` ile reddedilir.
  */
 export async function readUploads(
   entries: unknown[],
@@ -63,7 +71,9 @@ export async function readUploads(
   const images: Buffer[] = [];
   for (const [index, blob] of blobs.entries()) {
     const bytes = Buffer.from(await blob.arrayBuffer());
-    if (!detectImageKind(bytes)) return { ok: false, error: { code: "unsupported_image", imageIndex: index } };
+    const kind = detectImageKind(bytes);
+    if (kind === "heif") return { ok: false, error: { code: "unsupported_heic", imageIndex: index } };
+    if (!kind || !ACCEPTED_KINDS.has(kind)) return { ok: false, error: { code: "unsupported_image", imageIndex: index } };
     images.push(bytes);
   }
   return { ok: true, images };

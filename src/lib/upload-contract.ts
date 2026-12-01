@@ -26,8 +26,11 @@ export const MAX_IMAGES = 5;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** Bir okuma isteğindeki tüm görsellerin toplam üst sınırı (bayt). */
 export const MAX_TOTAL_IMAGE_BYTES = MAX_IMAGES * MAX_IMAGE_BYTES;
-/** `<input accept>` için kabul edilen türler. Asıl kontrol sunucuda sihirli baytlarla yapılır. */
-export const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] as const;
+/**
+ * `<input accept>` için kabul edilen türler. Asıl kontrol sunucuda sihirli baytlarla yapılır.
+ * HEIC/HEIF desteklenmez; gönderilirse `unsupported_heic` döner.
+ */
+export const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 /** Draft (okuma sonucu) geçerlilik süresi. */
 export const DRAFT_TTL_MINUTES = 30;
 /** Ad alanları için en fazla karakter. */
@@ -76,7 +79,8 @@ export const ERROR_MESSAGES = {
   too_many_images: `En fazla ${MAX_IMAGES} ekran görüntüsü yükleyebilirsin.`,
   image_too_large: "Bir görsel 8 MB sınırını aşıyor.",
   total_too_large: "Görsellerin toplam boyutu çok büyük.",
-  unsupported_image: "Bu dosya desteklenen bir görsel değil (JPEG, PNG, WebP veya HEIC).",
+  unsupported_image: "Bu dosya desteklenen bir görsel değil (JPEG, PNG veya WebP).",
+  unsupported_heic: "HEIC desteklenmiyor. Ekran görüntüsünü PNG ya da JPEG olarak yükle.",
   image_unreadable: "Görsel açılamadı. Ekran görüntüsünü JPEG veya PNG olarak kaydedip tekrar dene.",
   duplicate_image: "Bu ekran görüntüsü daha önce yüklenmiş.",
   vision_failed: "Görseller şu an okunamadı. Birkaç saniye sonra tekrar dene.",
@@ -118,7 +122,7 @@ export type ActionResult<T, C extends ErrorCode = ErrorCode> =
 export type ParseErrorCode =
   | "upload_closed" | "server_misconfigured" | "origin_rejected" | "turnstile_failed" | "rate_limited"
   | "no_images" | "too_many_images" | "image_too_large" | "total_too_large" | "unsupported_image"
-  | "image_unreadable" | "duplicate_image" | "vision_failed" | "nothing_read";
+  | "unsupported_heic" | "image_unreadable" | "duplicate_image" | "vision_failed" | "nothing_read";
 
 export interface ParsedTrack {
   title: string;
