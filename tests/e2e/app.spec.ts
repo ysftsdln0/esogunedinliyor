@@ -287,6 +287,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       const response = await page.goto(`/sen/${token}`);
       expect(response?.status()).toBe(404);
       await expect(page.getByRole("heading", { name: "Bu kart bulunamadı" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Kampüs hikâyesi" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "KVKK Aydınlatma Metni" })).toBeVisible();
     });
   }
 
