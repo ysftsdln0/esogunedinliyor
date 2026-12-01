@@ -5,27 +5,23 @@ import {
   PARSE_FORM_FIELDS, actionError,
   type ParseResult, type SubmitResult,
 } from "../../lib/upload-contract";
-import { getClientIp } from "../client-ip";
 import { ConfigError, getNow } from "../config";
 import { CARD_COOKIE, cardCookieOptions } from "../cookies";
 import { getDb } from "../db";
-import { isSameOriginRequest } from "../request-guard";
+import { logError } from "../log";
+import { guardRequest } from "../request-guard";
 import { getMusicCatalog } from "../spotify";
 import { getTurnstileVerifier } from "../turnstile";
 import { parseScreenshotsCore, submitWrappedCore } from "../upload";
 import { getVisionClient } from "../vision";
-
-function logFailure(action: string, error: unknown): void {
-  console.error(`[yükleme] ${action} başarısız:`, error instanceof Error ? error.message : "bilinmeyen hata");
-}
 
 /**
  * Adım 2 → 3. FormData: `images` (1–5 dosya), `turnstileToken`, `kvkkConsent`.
  * Görseller yalnızca bellekte işlenir; diske veya veritabanına yazılmaz.
  */
 export async function parseScreenshots(formData: FormData): Promise<ParseResult> {
-  const requestHeaders = await headers();
-  if (!isSameOriginRequest(requestHeaders)) return actionError("origin_rejected");
+  const guard = await guardRequest(await headers());
+  if (!guard.ok) return actionError(guard.code);
   const token = formData.get(PARSE_FORM_FIELDS.turnstileToken);
   const consent = formData.get(PARSE_FORM_FIELDS.kvkkConsent);
   const kvkkConsent = consent === "true" || consent === "on" || consent === "1";
@@ -33,7 +29,7 @@ export async function parseScreenshots(formData: FormData): Promise<ParseResult>
     return await parseScreenshotsCore({
       db: getDb(),
       now: getNow(),
-      ip: getClientIp(requestHeaders),
+      ip: guard.ip,
       turnstile: getTurnstileVerifier(),
       vision: getVisionClient(),
     }, {
@@ -42,7 +38,7 @@ export async function parseScreenshots(formData: FormData): Promise<ParseResult>
       kvkkConsent,
     });
   } catch (error) {
-    logFailure("okuma", error);
+    logError("parse_failed", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");
     return actionError("vision_failed");
   }
@@ -53,14 +49,14 @@ export async function parseScreenshots(formData: FormData): Promise<ParseResult>
  * Bu cihazda geçerli bir kart çerezi varsa `already_submitted` + `cardPath` döner.
  */
 export async function submitWrapped(input: unknown): Promise<SubmitResult> {
-  const requestHeaders = await headers();
-  if (!isSameOriginRequest(requestHeaders)) return actionError("origin_rejected");
+  const guard = await guardRequest(await headers());
+  if (!guard.ok) return actionError(guard.code);
   const cookieStore = await cookies();
   try {
     const { result, issuedToken } = await submitWrappedCore({
       db: getDb(),
       now: getNow(),
-      ip: getClientIp(requestHeaders),
+      ip: guard.ip,
       turnstile: getTurnstileVerifier(),
       catalog: getMusicCatalog(),
       existingCardToken: cookieStore.get(CARD_COOKIE)?.value ?? null,
@@ -68,7 +64,7 @@ export async function submitWrapped(input: unknown): Promise<SubmitResult> {
     if (issuedToken) cookieStore.set(CARD_COOKIE, issuedToken, cardCookieOptions);
     return result;
   } catch (error) {
-    logFailure("gönderim", error);
+    logError("submit_failed", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");
     return actionError("submit_failed");
   }

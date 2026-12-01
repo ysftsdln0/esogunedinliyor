@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionValue, verifySessionValue } from "../../src/server/admin-auth";
-import { trigramSimilarity } from "../../src/server/canonical";
+import { acceptTrack, trigramSimilarity } from "../../src/server/canonical";
 import { UNKNOWN_CLIENT_IP, getClientIp } from "../../src/server/client-ip";
-import { ConfigError, getAppSecret, getNow, isMockExternalEnabled } from "../../src/server/config";
+import { ConfigError, getAppOrigin, getAppSecret, getNow, isMockExternalEnabled } from "../../src/server/config";
 import { hashPassword, isValidPasswordHash, verifyPassword } from "../../src/server/password";
 import { rateLimitKey } from "../../src/server/rate-limit";
 import { isSameOriginRequest } from "../../src/server/request-guard";
-import { createSpotifyCatalog, getMusicCatalog, mockCatalog } from "../../src/server/spotify";
+import { createSpotifyCatalog, getMusicCatalog, mockCatalog, safeArtworkUrl } from "../../src/server/spotify";
 import { createTurnstileVerifier, getTurnstileVerifier, mockTurnstileVerifier } from "../../src/server/turnstile";
 import { outlierReasons, verifyDraftToken } from "../../src/server/upload";
 import { getVisionClient, mockVisionClient, sanitizeVisionOutput } from "../../src/server/vision";
@@ -111,6 +111,67 @@ describe("origin check", () => {
   });
 });
 
+describe("production fail-closed proxy and origin", () => {
+  const reasonOf = (run: () => unknown) => {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof ConfigError ? error.reason : "other";
+    }
+    return null;
+  };
+  const sameOrigin = (origin: string, extra: Record<string, string> = {}) =>
+    isSameOriginRequest(new Headers({ host: "wrapped.example", origin, ...extra }));
+
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("TRUST_PROXY", "1");
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example");
+  });
+
+  it("requires APP_ORIGIN to be an absolute https origin", () => {
+    expect(getAppOrigin()).toBe("https://wrapped.example");
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example/");
+    expect(getAppOrigin()).toBe("https://wrapped.example");
+    for (const value of ["", "http://wrapped.example", "wrapped.example", "https://wrapped.example/panel",
+      "https://wrapped.example?x=1", "https://user:pw@wrapped.example"]) {
+      vi.stubEnv("APP_ORIGIN", value);
+      expect(reasonOf(() => getAppOrigin())).toBe("app_origin");
+      expect(reasonOf(() => sameOrigin("https://wrapped.example"))).toBe("app_origin");
+    }
+  });
+
+  it("compares the full origin against APP_ORIGIN only, never Host or X-Forwarded-Host", () => {
+    expect(sameOrigin("https://wrapped.example")).toBe(true);
+    expect(sameOrigin("http://wrapped.example")).toBe(false);
+    expect(sameOrigin("https://wrapped.example:8443")).toBe(false);
+    expect(isSameOriginRequest(new Headers({
+      host: "evil.test", "x-forwarded-host": "evil.test", origin: "https://evil.test",
+    }))).toBe(false);
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example:8443");
+    expect(sameOrigin("https://wrapped.example:8443")).toBe(true);
+    expect(sameOrigin("https://wrapped.example")).toBe(false);
+  });
+
+  it("requires TRUST_PROXY=1 and a valid X-Real-IP instead of a shared bucket", () => {
+    expect(getClientIp(new Headers({ "x-real-ip": "203.0.113.9" }))).toBe("203.0.113.9");
+    expect(reasonOf(() => getClientIp(new Headers({ "x-forwarded-for": "1.2.3.4" })))).toBe("client_ip");
+    expect(reasonOf(() => getClientIp(new Headers({ "x-real-ip": "not-an-ip" })))).toBe("client_ip");
+    vi.stubEnv("TRUST_PROXY", "");
+    expect(reasonOf(() => getClientIp(new Headers({ "x-real-ip": "203.0.113.9" })))).toBe("trust_proxy");
+  });
+
+  it("keeps development workable without proxy settings", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("TRUST_PROXY", "");
+    vi.stubEnv("APP_ORIGIN", "");
+    expect(getClientIp(new Headers())).toBe(UNKNOWN_CLIENT_IP);
+    expect(isSameOriginRequest(new Headers({ host: "localhost:3000", origin: "http://localhost:3000" }))).toBe(true);
+    vi.stubEnv("APP_ORIGIN", "http://localhost:3000");
+    expect(getAppOrigin()).toBe("http://localhost:3000");
+  });
+});
+
 describe("admin password and session", () => {
   it("hashes with scrypt and verifies in constant time", async () => {
     const hash = await hashPassword("doğru-parola-123", 1024);
@@ -152,20 +213,58 @@ describe("draft token", () => {
 });
 
 describe("turnstile", () => {
+  const respond = (body: unknown, status = 200) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
+
   it("accepts success, rejects failure and fails closed on network errors", async () => {
-    const respond = (body: unknown, status = 200) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
     const ok = respond({ success: true });
-    expect(await createTurnstileVerifier("secret", ok).verify("token")).toEqual({ ok: true });
+    expect(await createTurnstileVerifier("secret", { fetchImpl: ok }).verify("token", "parse")).toEqual({ ok: true });
     const sent = ok.mock.calls[0][1]?.body;
     expect(sent instanceof URLSearchParams && sent.get("remoteip")).toBe(null);
 
-    expect(await createTurnstileVerifier("secret", respond({ success: false })).verify("token"))
+    expect(await createTurnstileVerifier("secret", { fetchImpl: respond({ success: false }) }).verify("token", "parse"))
       .toEqual({ ok: false, reason: "rejected" });
-    expect(await createTurnstileVerifier("secret", respond({}, 500)).verify("token"))
+    expect(await createTurnstileVerifier("secret", { fetchImpl: respond({}, 500) }).verify("token", "parse"))
       .toEqual({ ok: false, reason: "unavailable" });
     const offline = vi.fn<typeof fetch>(async () => { throw new TypeError("fetch failed"); });
-    expect(await createTurnstileVerifier("secret", offline).verify("token")).toEqual({ ok: false, reason: "unavailable" });
-    expect(await createTurnstileVerifier("secret", ok).verify("")).toEqual({ ok: false, reason: "missing" });
+    expect(await createTurnstileVerifier("secret", { fetchImpl: offline }).verify("token", "parse"))
+      .toEqual({ ok: false, reason: "unavailable" });
+    expect(await createTurnstileVerifier("secret", { fetchImpl: ok }).verify("", "parse")).toEqual({ ok: false, reason: "missing" });
+  });
+
+  it("validates hostname and action from Siteverify", async () => {
+    const strict = (body: unknown) => createTurnstileVerifier("secret", {
+      fetchImpl: respond(body), expectedHostname: "wrapped.example", strictAction: true,
+    });
+    expect(await strict({ success: true, hostname: "wrapped.example", action: "parse" }).verify("t", "parse")).toEqual({ ok: true });
+    expect(await strict({ success: true, hostname: "wrapped.example", action: "submit" }).verify("t", "submit")).toEqual({ ok: true });
+    const mismatch = { ok: false, reason: "mismatch" };
+    expect(await strict({ success: true, hostname: "evil.test", action: "parse" }).verify("t", "parse")).toEqual(mismatch);
+    expect(await strict({ success: true, action: "parse" }).verify("t", "parse")).toEqual(mismatch);
+    expect(await strict({ success: true, hostname: "wrapped.example", action: "submit" }).verify("t", "parse")).toEqual(mismatch);
+    expect(await strict({ success: true, hostname: "wrapped.example", action: "" }).verify("t", "parse")).toEqual(mismatch);
+    expect(await strict({ success: true, hostname: "wrapped.example" }).verify("t", "parse")).toEqual(mismatch);
+
+    const lenient = (body: unknown) => createTurnstileVerifier("secret", { fetchImpl: respond(body) });
+    expect(await lenient({ success: true, hostname: "example.com", action: "" }).verify("t", "parse")).toEqual({ ok: true });
+    expect(await lenient({ success: true, hostname: "example.com", action: "submit" }).verify("t", "parse")).toEqual(mismatch);
+  });
+
+  it("checks the APP_ORIGIN hostname and exact action in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("MOCK_EXTERNAL", "");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
+    vi.stubEnv("APP_ORIGIN", "https://wrapped.example");
+    const fetchMock = respond({ success: true, hostname: "staging.wrapped.example", action: "parse" });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await getTurnstileVerifier().verify("t", "parse")).toEqual({ ok: false, reason: "mismatch" });
+      fetchMock.mockImplementation(async () => Response.json({ success: true, hostname: "wrapped.example", action: "parse" }));
+      expect(await getTurnstileVerifier().verify("t", "parse")).toEqual({ ok: true });
+      vi.stubEnv("APP_ORIGIN", "");
+      expect(() => getTurnstileVerifier()).toThrow(ConfigError);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -189,6 +288,42 @@ describe("spotify catalog", () => {
     });
     expect(await catalog.searchTrack("Yok Böyle Şarkı", "Sezen Aksu")).toEqual({ status: "not_found" });
     expect(tokenRequests).toBe(1);
+  });
+
+  it("returns the primary artist and accepts artwork only from https://i.scdn.co/", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://accounts.spotify.com")) return Response.json({ access_token: "tok", expires_in: 3600 });
+      if (url.includes("type=artist")) {
+        return Response.json({ artists: { items: [{ id: "a1", name: "Tarkan", images: [
+          { url: "http://i.scdn.co/image/plain" }, { url: "https://i.scdn.co.evil.test/image/x" }, { url: "javascript:alert(1)" },
+        ] }] } });
+      }
+      return Response.json({ tracks: { items: [{
+        id: "t1", name: "Kuzu Kuzu", artists: [{ name: "Tarkan" }, { name: "Konuk" }],
+        album: { images: [{ url: "https://evil.test/cover.jpg" }, { url: "https://i.scdn.co/image/t1" }] },
+      }] } });
+    });
+    const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, now: () => now.getTime() });
+    expect(await catalog.searchArtist("Tarkan")).toEqual({
+      status: "found", item: { spotifyId: "a1", name: "Tarkan", imageUrl: null },
+    });
+    expect(await catalog.searchTrack("Kuzu Kuzu", "Tarkan")).toEqual({
+      status: "found", item: { spotifyId: "t1", title: "Kuzu Kuzu", primaryArtist: "Tarkan", imageUrl: "https://i.scdn.co/image/t1" },
+    });
+    expect(safeArtworkUrl([{ url: "https://user:pw@i.scdn.co/image/x" }])).toBeNull();
+  });
+
+  it("accepts a track only when title and primary artist both match the user's input", () => {
+    const found = (title: string, primaryArtist: string | null) => ({
+      status: "found" as const, item: { spotifyId: "t1", title, primaryArtist, imageUrl: "https://i.scdn.co/image/t1" },
+    });
+    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "Sezen Aksu")).status).toBe("found");
+    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "SEZEN AKSU")).status).toBe("found");
+    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "Tarkan"))).toEqual({ status: "not_found" });
+    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", null))).toEqual({ status: "not_found" });
+    expect(acceptTrack("gulumse", "sezen aksu", found("Kuzu Kuzu", "Sezen Aksu"))).toEqual({ status: "not_found" });
+    expect(acceptTrack("gulumse", "sezen aksu", { status: "unavailable" })).toEqual({ status: "unavailable" });
   });
 
   it("reports unavailable instead of throwing on network failure", async () => {

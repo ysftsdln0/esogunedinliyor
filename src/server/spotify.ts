@@ -13,6 +13,8 @@ export interface CatalogArtist {
 export interface CatalogTrack {
   spotifyId: string;
   title: string;
+  /** Spotify'daki birincil (ilk) sanatçı; eşleşme kontrolü için. */
+  primaryArtist: string | null;
   imageUrl: string | null;
 }
 
@@ -34,7 +36,22 @@ const TIMEOUT_MS = 4_000;
 const TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 const tokenResponse = z.object({ access_token: z.string().min(1), expires_in: z.number().positive() });
-const image = z.object({ url: z.string().url() });
+const image = z.object({ url: z.string() });
+
+/** Yalnızca Spotify görsel CDN'inden (`https://i.scdn.co/`) gelen kapaklar kabul edilir. */
+export const ARTWORK_ORIGIN = "https://i.scdn.co";
+
+export function safeArtworkUrl(images: readonly { url: string }[]): string | null {
+  for (const { url } of images) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.origin === ARTWORK_ORIGIN && !parsed.username && !parsed.password) return parsed.href;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
 const artistSearch = z.object({
   artists: z.object({
     items: z.array(z.object({ id: z.string(), name: z.string(), images: z.array(image).default([]) }).nullable()),
@@ -45,6 +62,7 @@ const trackSearch = z.object({
     items: z.array(z.object({
       id: z.string(),
       name: z.string(),
+      artists: z.array(z.object({ name: z.string() })).default([]),
       album: z.object({ images: z.array(image).default([]) }).optional(),
     }).nullable()),
   }),
@@ -117,7 +135,7 @@ export function createSpotifyCatalog(
         if (!parsed.success) return { status: "unavailable" };
         const [item] = parsed.data.artists.items;
         if (!item) return { status: "not_found" };
-        return { status: "found", item: { spotifyId: item.id, name: item.name, imageUrl: item.images[0]?.url ?? null } };
+        return { status: "found", item: { spotifyId: item.id, name: item.name, imageUrl: safeArtworkUrl(item.images) } };
       } catch {
         return { status: "unavailable" };
       }
@@ -132,7 +150,12 @@ export function createSpotifyCatalog(
         if (!item) return { status: "not_found" };
         return {
           status: "found",
-          item: { spotifyId: item.id, title: item.name, imageUrl: item.album?.images[0]?.url ?? null },
+          item: {
+            spotifyId: item.id,
+            title: item.name,
+            primaryArtist: item.artists[0]?.name ?? null,
+            imageUrl: safeArtworkUrl(item.album?.images ?? []),
+          },
         };
       } catch {
         return { status: "unavailable" };
@@ -157,7 +180,10 @@ export const mockCatalog: MusicCatalog = {
     return { status: "found", item: { spotifyId: mockId("artist", name), name: name.trim(), imageUrl: null } };
   },
   async searchTrack(title, artist) {
-    return { status: "found", item: { spotifyId: mockId("track", `${title}\0${artist}`), title: title.trim(), imageUrl: null } };
+    return {
+      status: "found",
+      item: { spotifyId: mockId("track", `${title}\0${artist}`), title: title.trim(), primaryArtist: artist.trim(), imageUrl: null },
+    };
   },
 };
 

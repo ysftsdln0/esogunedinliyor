@@ -8,6 +8,20 @@
       "when": 1796126219876,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796128489227,
+      "tag": "0001_drafts_expires_at_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796128623652,
+      "tag": "0002_server_misconfigured_event",
+      "breakpoints": true
     }
   ]
 }

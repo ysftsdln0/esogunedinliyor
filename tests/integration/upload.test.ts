@@ -6,7 +6,9 @@ import { sha256 } from "../../src/server/crypto";
 import {
   artists, drafts, events, imageHashes, rateLimits, submissionArtists, submissionTracks, submissions, tracks,
 } from "../../src/server/schema";
+import type { MusicCatalog } from "../../src/server/spotify";
 import { cardPathFor, parseScreenshotsCore, submitWrappedCore } from "../../src/server/upload";
+import { mockTurnstileVerifier } from "../../src/server/turnstile";
 import { VisionError, type VisionClient } from "../../src/server/vision";
 import type { ParseSuccess } from "../../src/lib/upload-contract";
 import { connectTestDb } from "./database";
@@ -73,6 +75,24 @@ describe("parse → submit happy path", () => {
 
     const [submitEvent] = await db.select().from(events).where(eq(events.type, "submit_ok"));
     expect(submitEvent.meta).toEqual({ spotifyLookups: 7, spotifyMisses: 0, flagged: false });
+  });
+
+  it("still returns the card link when the personal stats read fails after commit", async () => {
+    const parsed = await parseOk([105]);
+    const failingStats = vi.fn(async () => { throw new Error("connection terminated unexpectedly"); });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, issuedToken } = await submitWrappedCore(
+      submitContext(db, { personalStats: failingStats }),
+      submitInput(parsed.draftToken),
+    );
+    logged.mockRestore();
+
+    expect(failingStats).toHaveBeenCalledOnce();
+    if (!issuedToken) throw new Error("token was not issued");
+    expect(result).toEqual({ ok: true, data: { cardPath: cardPathFor(issuedToken), personal: null } });
+    expect(await findSubmissionIdByToken(db, issuedToken)).not.toBeNull();
+    expect(await lookupCard(db, issuedToken, BASE_NOW)).toMatchObject({ source: "live", minutes: 42_000 });
+    expect(await db.select().from(drafts)).toHaveLength(0);
   });
 
   it("serves the personal card by token and rejects unknown or malformed tokens", async () => {
@@ -155,6 +175,32 @@ describe("parse → submit happy path", () => {
     expect(artist).toMatchObject({ name: "Yerel Grup", nameNorm: "yerel grup", spotifyId: null });
   });
 
+  it("does not attach a Spotify track whose primary artist differs from the user's artist", async () => {
+    const parsed = await parseOk([135]);
+    const catalog: MusicCatalog = {
+      async searchArtist(name) {
+        return { status: "found", item: { spotifyId: "artist-yerel", name, imageUrl: "https://i.scdn.co/image/artist" } };
+      },
+      async searchTrack(title, artist) {
+        return title === "Demo"
+          ? { status: "found", item: { spotifyId: "track-cover", title: "Demo", primaryArtist: "Başka Sanatçı", imageUrl: "https://i.scdn.co/image/wrong" } }
+          : { status: "found", item: { spotifyId: "track-ok", title, primaryArtist: artist, imageUrl: "https://i.scdn.co/image/ok" } };
+      },
+    };
+    const { result } = await submitWrappedCore(submitContext(db, { catalog }), submitInput(parsed.draftToken, {
+      topArtists: ["Yerel Grup"],
+      topTracks: [{ title: "Demo", artist: "Yerel Grup" }, { title: "Prova", artist: "Yerel Grup" }],
+    }));
+    expect(result.ok).toBe(true);
+    const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId, imageUrl: tracks.imageUrl }).from(tracks);
+    expect(rows.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
+      { title: "Demo", spotifyId: null, imageUrl: null },
+      { title: "Prova", spotifyId: "track-ok", imageUrl: "https://i.scdn.co/image/ok" },
+    ]);
+    const misses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
+    expect(misses.map(({ meta }) => meta)).toEqual([{ kind: "track", reason: "mismatch" }]);
+  });
+
   it("flags outliers but still returns the personal card", async () => {
     const parsed = await parseOk([141]);
     const { result } = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken, { minutes: 400_000 }));
@@ -224,14 +270,15 @@ describe("rate limits", () => {
 });
 
 describe("refusals", () => {
-  it("fails turnstile before consuming rate limit or reading images", async () => {
+  it("rejects failed turnstile without reading images and counts it toward the parse limit", async () => {
     const vision: VisionClient = { read: vi.fn() };
+    const images = await screenshots(401);
     const result = await parseScreenshotsCore(uploadContext(db, { vision }), {
-      images: await screenshots(401), turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN, kvkkConsent: true,
+      images, turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN, kvkkConsent: true,
     });
     expect(result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
     expect(vision.read).not.toHaveBeenCalled();
-    expect(await db.select().from(rateLimits)).toHaveLength(0);
+    expect(await db.select().from(rateLimits)).toHaveLength(1);
 
     const parsed = await parseOk([402]);
     const submit = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken, { turnstileToken: "" }));
@@ -239,6 +286,27 @@ describe("refusals", () => {
     const rejected = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken, { turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN }));
     expect(rejected.result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
     expect(await eventCounts()).toMatchObject({ turnstile_fail: 3 });
+
+    // 1 başarısız okuma + 1 başarılı okuma + 2 başarısız gönderim = 4; kalan 6 başarısız deneme kotayı doldurur.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const failed = await parseScreenshotsCore(uploadContext(db, { vision }), { images, turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN, kvkkConsent: true });
+      expect(failed).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
+    }
+    const turnstile = { verify: vi.fn(mockTurnstileVerifier.verify) };
+    const blocked = await parseScreenshotsCore(uploadContext(db, { vision, turnstile }), { images, turnstileToken: "ok", kvkkConsent: true });
+    expect(blocked).toMatchObject({ ok: false, error: { code: "rate_limited" } });
+    expect(turnstile.verify).not.toHaveBeenCalled();
+    expect(vision.read).not.toHaveBeenCalled();
+    const blockedSubmit = await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken, { turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN }));
+    expect(blockedSubmit.result).toMatchObject({ ok: false, error: { code: "rate_limited" } });
+    expect(await eventCounts()).toMatchObject({ turnstile_fail: 10, rate_limited: 2 });
+  });
+
+  it("passes the parse and submit actions to turnstile", async () => {
+    const turnstile = { verify: vi.fn(mockTurnstileVerifier.verify) };
+    const parsed = await parseOk([403], { turnstile });
+    await submitWrappedCore(submitContext(db, { turnstile }), submitInput(parsed.draftToken));
+    expect(turnstile.verify.mock.calls).toEqual([["ok", "parse"], ["ok", "submit"]]);
   });
 
   it("requires KVKK consent before parse and at submit", async () => {
@@ -269,15 +337,37 @@ describe("refusals", () => {
 
   it("expires drafts after 30 minutes and rejects forged draft tokens", async () => {
     const parsed = await parseOk([431]);
-    const late = new Date(BASE_NOW.getTime() + 30 * 60_000 + 1);
-    expect((await submitWrappedCore(submitContext(db, { now: late }), submitInput(parsed.draftToken))).result)
-      .toMatchObject({ ok: false, error: { code: "draft_expired" } });
-
     const [id] = parsed.draftToken.split(".");
     const forged = `${id}.${Buffer.alloc(32).toString("base64url")}`;
     expect((await submitWrappedCore(submitContext(db), submitInput(forged))).result)
       .toMatchObject({ ok: false, error: { code: "draft_expired" } });
-    expect((await submitWrappedCore(submitContext(db), submitInput(parsed.draftToken))).result.ok).toBe(true);
+    expect(await db.select().from(drafts)).toHaveLength(1);
+
+    const late = new Date(BASE_NOW.getTime() + 30 * 60_000 + 1);
+    expect((await submitWrappedCore(submitContext(db, { now: late }), submitInput(parsed.draftToken))).result)
+      .toMatchObject({ ok: false, error: { code: "draft_expired" } });
+    expect(await db.select().from(drafts)).toHaveLength(0);
+
+    const valid = await parseOk([432]);
+    expect((await submitWrappedCore(submitContext(db), submitInput(valid.draftToken))).result.ok).toBe(true);
+  });
+
+  it("deletes expired drafts at the start of a later parse, even a failed one", async () => {
+    await parseOk([435]);
+    const fresh = new Date(BASE_NOW.getTime() + 20 * 60_000);
+    await parseOk([436], { now: fresh });
+    expect(await db.select().from(drafts)).toHaveLength(2);
+
+    const late = new Date(BASE_NOW.getTime() + 31 * 60_000);
+    const failed = await parseScreenshotsCore(uploadContext(db, { now: late }), { images: [], turnstileToken: "ok", kvkkConsent: true });
+    expect(failed).toMatchObject({ ok: false, error: { code: "no_images" } });
+    const remaining = await db.select({ expiresAt: drafts.expiresAt }).from(drafts);
+    expect(remaining.map(({ expiresAt }) => expiresAt.getTime())).toEqual([fresh.getTime() + 30 * 60_000]);
+
+    const muchLater = new Date(BASE_NOW.getTime() + 2 * 3_600_000);
+    const rejected = await submitWrappedCore(submitContext(db, { now: muchLater }), { draftToken: "x" });
+    expect(rejected.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(await db.select().from(drafts)).toHaveLength(0);
   });
 
   it("returns the existing card when this device already submitted", async () => {

@@ -26,8 +26,11 @@ export const MAX_IMAGES = 5;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** Bir okuma isteğindeki tüm görsellerin toplam üst sınırı (bayt). */
 export const MAX_TOTAL_IMAGE_BYTES = MAX_IMAGES * MAX_IMAGE_BYTES;
-/** `<input accept>` için kabul edilen türler. Asıl kontrol sunucuda sihirli baytlarla yapılır. */
-export const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] as const;
+/**
+ * `<input accept>` için kabul edilen türler. Asıl kontrol sunucuda sihirli baytlarla yapılır.
+ * HEIC/HEIF desteklenmez; gönderilirse `unsupported_heic` döner.
+ */
+export const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 /** Draft (okuma sonucu) geçerlilik süresi. */
 export const DRAFT_TTL_MINUTES = 30;
 /** Ad alanları için en fazla karakter. */
@@ -45,11 +48,23 @@ export const EXPECTED_WRAPPED_YEAR = 2026;
 export const PARSE_FORM_FIELDS = {
   /** Birden fazla `File`; aynı ad tekrar eder. */
   images: "images",
-  /** Cloudflare Turnstile yanıt tokenı. */
+  /** Cloudflare Turnstile yanıt tokenı (widget `action`: `TURNSTILE_ACTIONS.parse`). */
   turnstileToken: "turnstileToken",
   /** KVKK açık rıza onayı (`"true"`). Görseller yurt dışındaki Anthropic API'ye gönderilmeden önce zorunludur. */
   kvkkConsent: "kvkkConsent",
 } as const;
+
+/**
+ * Cloudflare Turnstile widget'ına verilecek `action` (`data-action` / `action`
+ * seçeneği). Sunucu Siteverify yanıtındaki `action`'ı bununla karşılaştırır;
+ * okuma widget'ı `parse`, gönderim widget'ı `submit` kullanmalıdır. Üretimde
+ * yanıttaki `hostname` de `APP_ORIGIN` hostu ile eşleşmelidir.
+ *
+ * Başarısız doğrulamalar (okuma ve gönderimde) okuma hız sınırından düşer
+ * (`rate_limited`, 10/saat/IP).
+ */
+export const TURNSTILE_ACTIONS = { parse: "parse", submit: "submit" } as const;
+export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[keyof typeof TURNSTILE_ACTIONS];
 
 /** Sınıf seçenekleri; değer DB'ye yazılır, etiket arayüzde gösterilir. */
 export const CLASS_YEARS = [
@@ -78,7 +93,8 @@ export const ERROR_MESSAGES = {
   too_many_images: `En fazla ${MAX_IMAGES} ekran görüntüsü yükleyebilirsin.`,
   image_too_large: "Bir görsel 8 MB sınırını aşıyor.",
   total_too_large: "Görsellerin toplam boyutu çok büyük.",
-  unsupported_image: "Bu dosya desteklenen bir görsel değil (JPEG, PNG, WebP veya HEIC).",
+  unsupported_image: "Bu dosya desteklenen bir görsel değil (JPEG, PNG veya WebP).",
+  unsupported_heic: "HEIC desteklenmiyor. Ekran görüntüsünü PNG ya da JPEG olarak yükle.",
   image_unreadable: "Görsel açılamadı. Ekran görüntüsünü JPEG veya PNG olarak kaydedip tekrar dene.",
   duplicate_image: "Bu ekran görüntüsü daha önce yüklenmiş.",
   vision_failed: "Görseller şu an okunamadı. Birkaç saniye sonra tekrar dene.",
@@ -120,7 +136,7 @@ export type ActionResult<T, C extends ErrorCode = ErrorCode> =
 export type ParseErrorCode =
   | "upload_closed" | "server_misconfigured" | "origin_rejected" | "consent_required" | "turnstile_failed" | "rate_limited"
   | "no_images" | "too_many_images" | "image_too_large" | "total_too_large" | "unsupported_image"
-  | "image_unreadable" | "duplicate_image" | "vision_failed" | "nothing_read";
+  | "unsupported_heic" | "image_unreadable" | "duplicate_image" | "vision_failed" | "nothing_read";
 
 export interface ParsedTrack {
   title: string;
@@ -181,6 +197,7 @@ export type SubmitErrorCode =
 /** Kullanıcının onay ekranında düzenlediği son hâl. */
 export interface SubmitInput {
   draftToken: string;
+  /** Widget `action`: `TURNSTILE_ACTIONS.submit`. */
   turnstileToken: string;
   /** `faculties.id` (ör. `muhendislik-mimarlik`). */
   facultyId: string;
@@ -199,8 +216,13 @@ export interface SubmitInput {
 export interface SubmitSuccess {
   /** Kişisel kart yolu (`/sen/<token>`); "kartının linki" olarak gösterilir. */
   cardPath: string;
-  /** Kişisel kart verisi (Faz 1 `PersonalStats` şekli). */
-  personal: PersonalStats;
+  /**
+   * Kişisel kart verisi (Faz 1 `PersonalStats` şekli). Gönderim kaydedildikten
+   * sonra kart hesaplanamazsa `null` olur; gönderim yine başarılıdır ve kart
+   * çerezi yazılmıştır. Bu durumda arayüz `cardPath`'e yönlendirmelidir
+   * (`/sen/<token>` kartı kendisi hesaplar).
+   */
+  personal: PersonalStats | null;
 }
 
 export type SubmitResult = ActionResult<SubmitSuccess, SubmitErrorCode>;

@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { MAX_IMAGE_BYTES } from "../../src/lib/upload-contract";
+import { ACCEPTED_IMAGE_TYPES, ERROR_MESSAGES, MAX_IMAGE_BYTES } from "../../src/lib/upload-contract";
 import {
   DUPLICATE_MAX_DISTANCE, computeDHash, detectImageKind, hammingDistance, normalizeImage, readUploads,
 } from "../../src/server/images";
@@ -64,6 +64,19 @@ describe("readUploads", () => {
       .toEqual({ ok: false, error: { code: "unsupported_image", imageIndex: 1 } });
     expect(await readUploads(["not a file"])).toMatchObject({ ok: false, error: { code: "unsupported_image" } });
     expect(await readUploads([png])).toMatchObject({ ok: true });
+  });
+
+  it("rejects HEIC/HEIF with its own error code and accepts JPEG, PNG and WebP", async () => {
+    const heif = (brand: string) => asBlob(Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from(`ftyp${brand}`), Buffer.alloc(16)]));
+    const png = asBlob(await makeScreenshot(2, { width: 40, height: 80 }));
+    for (const brand of ["heic", "heix", "mif1"]) {
+      expect(await readUploads([png, heif(brand)])).toEqual({ ok: false, error: { code: "unsupported_heic", imageIndex: 1 } });
+    }
+    const formats = await Promise.all((["jpeg", "png", "webp"] as const)
+      .map(async (format) => asBlob(await makeScreenshot(2, { width: 40, height: 80, format }))));
+    expect(await readUploads(formats)).toMatchObject({ ok: true });
+    expect(ACCEPTED_IMAGE_TYPES).toEqual(["image/jpeg", "image/png", "image/webp"]);
+    expect(ERROR_MESSAGES.unsupported_heic).toBe("HEIC desteklenmiyor. Ekran görüntüsünü PNG ya da JPEG olarak yükle.");
   });
 });
 

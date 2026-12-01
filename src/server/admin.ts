@@ -6,6 +6,7 @@ import type {
   Dashboard, DashboardClassYear, DashboardFaculty, HourlyBucket, PipelineHealth, RecentSubmission,
 } from "../lib/upload-contract";
 import type { Db } from "./db";
+import { deleteExpiredDrafts } from "./drafts";
 import { recordEvent } from "./events";
 import { artists, events, faculties, submissionArtists, submissions } from "./schema";
 import { compareRank, readArtistCounts, readTrackCounts } from "./stats";
@@ -131,6 +132,7 @@ async function readRecent(db: Db, now: Date): Promise<RecentSubmission[]> {
  * sonra çağrılmalıdır (`getAdminDashboard` / `fetchDashboard`).
  */
 export async function getDashboard(db: Db, now: Date): Promise<Dashboard> {
+  await deleteExpiredDrafts(db, now);
   const [counters, hourly, facultyRows, classYears, artistRows, trackRows, pipeline, recent] = await Promise.all([
     readCounters(db, now),
     readHourly(db, now),

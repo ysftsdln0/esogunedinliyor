@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -16,7 +17,7 @@ import { EqualizerBars } from "@/components/story/StoryDecor";
 import { TurnstileWidget } from "@/components/upload/TurnstileWidget";
 import { WrappedCardExamples } from "@/components/upload/WrappedCardExamples";
 import { SITE } from "@/config/site";
-import type { CampusStats } from "@/lib/types";
+import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
   ACCEPTED_IMAGE_TYPES,
   CLASS_YEARS,
@@ -36,7 +37,6 @@ import {
   type ParseSuccess,
   type ParseWarning,
   type SubmitErrorCode,
-  type SubmitSuccess,
   type UploadStatus,
 } from "@/lib/upload-contract";
 import { parseScreenshots, submitWrapped } from "@/server/actions/upload";
@@ -127,6 +127,7 @@ export function UploadFlow({
   faculties,
   ownCardPath,
 }: UploadFlowProps) {
+  const router = useRouter();
   const [step, setStep] = useState<Step>(1);
 
   // Step 1
@@ -157,7 +158,11 @@ export function UploadFlow({
   const [submitError, setSubmitError] = useState<ActionError<SubmitErrorCode> | null>(null);
 
   // Step 4 (success)
-  const [submitted, setSubmitted] = useState<SubmitSuccess | null>(null);
+  const [submitted, setSubmitted] = useState<{
+    cardPath: string;
+    personal: PersonalStats;
+  } | null>(null);
+  const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const idCounterRef = useRef(0);
@@ -346,7 +351,14 @@ export function UploadFlow({
         return;
       }
 
-      setSubmitted(result.data);
+      const { cardPath, personal } = result.data;
+      if (personal === null) {
+        // Gönderim kaydedildi ama kart burada hesaplanamadı; kart sayfası kendisi hesaplar.
+        setRedirectingTo(cardPath);
+        router.push(cardPath);
+        return;
+      }
+      setSubmitted({ cardPath, personal });
       setStep(4);
     } catch {
       setSubmitError({
@@ -362,6 +374,29 @@ export function UploadFlow({
   const fieldErrors = submitError?.fieldErrors ?? {};
   const canParse =
     kvkkConsent && images.length > 0 && Boolean(parseToken) && !parsing;
+
+  if (redirectingTo) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="space-y-3 rounded-2xl border-2 border-ink bg-paper p-5 text-ink shadow-[4px_4px_0_#0b0b0b]"
+      >
+        <p className="text-xs font-bold uppercase tracking-wider text-blue">
+          Tamamlandı
+        </p>
+        <p className="text-sm font-semibold">
+          Wrapped’ın kaydedildi. Kişisel kartına yönlendiriliyorsun…
+        </p>
+        <Link
+          href={redirectingTo}
+          className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
+        >
+          Kartını gör →
+        </Link>
+      </div>
+    );
+  }
 
   if (step === 4 && submitted) {
     return (

@@ -1,17 +1,20 @@
 import "server-only";
 
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   CLASS_YEARS, DRAFT_TTL_MINUTES, EXPECTED_WRAPPED_YEAR, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES,
-  MAX_NAME_LENGTH, actionError,
+  MAX_NAME_LENGTH, TURNSTILE_ACTIONS, actionError,
   type ParseResult, type ParseWarning, type ParsedWrapped, type SubmitResult,
 } from "../lib/upload-contract";
+import type { PersonalStats } from "../lib/types";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { getKvkkController } from "./config";
 import { hmac, randomToken, safeEqual, sha256 } from "./crypto";
 import type { Db } from "./db";
+import { deleteExpiredDrafts } from "./drafts";
 import { recordEvent } from "./events";
+import { logError } from "./log";
 import { findDuplicateIndexes, normalizeImages, readUploads } from "./images";
 import { normalizeGenre, normalizeName } from "./normalize";
 import { consumeRateLimit, pruneRateLimits } from "./rate-limit";
@@ -96,19 +99,21 @@ export async function parseScreenshotsCore(
   input: ParseInput,
 ): Promise<ParseResult> {
   const { db, now } = context;
+  await deleteExpiredDrafts(db, now);
   if (!getKvkkController()) return actionError("upload_closed");
   if (input.kvkkConsent !== true) return actionError("consent_required");
 
-  const turnstile = await context.turnstile.verify(input.turnstileToken);
-  if (!turnstile.ok) {
-    await recordEvent(db, "turnstile_fail", { stage: "parse", reason: turnstile.reason }, now);
-    return actionError("turnstile_failed");
-  }
-
+  // Görseller açılmadan önce: her deneme (Turnstile'ı geçemeyenler dahil) kotadan düşer.
   const limit = await consumeRateLimit(db, "parse", context.ip, now);
   if (!limit.allowed) {
     await recordEvent(db, "rate_limited", { bucket: "parse" }, now);
     return actionError("rate_limited", { retryAfterSeconds: limit.retryAfterSeconds });
+  }
+
+  const turnstile = await context.turnstile.verify(input.turnstileToken, TURNSTILE_ACTIONS.parse);
+  if (!turnstile.ok) {
+    await recordEvent(db, "turnstile_fail", { stage: "parse", reason: turnstile.reason }, now);
+    return actionError("turnstile_failed");
   }
 
   const uploads = await readUploads(input.images);
@@ -146,7 +151,6 @@ export async function parseScreenshotsCore(
   const [draft] = await db.insert(drafts)
     .values({ payload: toJson(parsed), hashes: accepted.map(({ hash }) => hash), expiresAt })
     .returning({ id: drafts.id });
-  await db.delete(drafts).where(lt(drafts.expiresAt, now));
   await pruneRateLimits(db, now);
   await recordEvent(db, "parse_ok", { images: accepted.length, confidence: parsed.confidence }, now);
 
@@ -223,6 +227,8 @@ export interface SubmitContext extends UploadContext {
   catalog: MusicCatalog;
   /** Cihazdaki mevcut kart çerezi (varsa). */
   existingCardToken: string | null;
+  /** Kişisel kart hesabı; testlerde hata enjekte etmek için değiştirilebilir. */
+  personalStats?: typeof computePersonalStats;
 }
 
 export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null };
@@ -230,6 +236,7 @@ export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null }
 export async function submitWrappedCore(context: SubmitContext, rawInput: unknown): Promise<SubmitOutcome> {
   const { db, now } = context;
   const fail = (result: SubmitResult): SubmitOutcome => ({ result, issuedToken: null });
+  await deleteExpiredDrafts(db, now);
   if (!getKvkkController()) return fail(actionError("upload_closed"));
 
   if (context.existingCardToken && await findSubmissionIdByToken(db, context.existingCardToken)) {
@@ -241,9 +248,15 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   const input = parsed.data;
   if (input.kvkkConsent !== true) return fail(actionError("consent_required"));
 
-  const turnstile = await context.turnstile.verify(input.turnstileToken);
+  const turnstile = await context.turnstile.verify(input.turnstileToken, TURNSTILE_ACTIONS.submit);
   if (!turnstile.ok) {
     await recordEvent(db, "turnstile_fail", { stage: "submit", reason: turnstile.reason }, now);
+    // Başarısız doğrulama okuma kotasından düşer; bot denemeleri sınırsız kalmaz.
+    const parseLimit = await consumeRateLimit(db, "parse", context.ip, now);
+    if (!parseLimit.allowed) {
+      await recordEvent(db, "rate_limited", { bucket: "parse" }, now);
+      return fail(actionError("rate_limited", { retryAfterSeconds: parseLimit.retryAfterSeconds }));
+    }
     return fail(actionError("turnstile_failed"));
   }
 
@@ -328,7 +341,13 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
     flagged: written.flaggedReasons.length > 0,
   }, now);
 
-  const personal = await computePersonalStats(db, written.submissionId, now);
-  if (!personal) throw new Error("Yeni gönderimin kişisel kartı hesaplanamadı.");
+  // Gönderim kaydedildi ve draft tüketildi: buradan sonra kart linki her durumda
+  // döner. Kişisel kart hesaplanamazsa `/sen/<token>` sayfası kendisi hesaplar.
+  let personal: PersonalStats | null = null;
+  try {
+    personal = await (context.personalStats ?? computePersonalStats)(db, written.submissionId, now);
+  } catch (error) {
+    logError("personal_stats_failed", error);
+  }
   return { result: { ok: true, data: { cardPath: cardPathFor(token), personal } }, issuedToken: token };
 }

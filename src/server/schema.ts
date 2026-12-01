@@ -91,7 +91,9 @@ export const drafts = pgTable("drafts", {
   payload: jsonb("payload").$type<JsonValue>().notNull(),
   hashes: bigint("hashes", { mode: "bigint" }).array().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-});
+}, (table) => [
+  index("drafts_expires_at_idx").on(table.expiresAt),
+]);
 
 export const rateLimits = pgTable("rate_limits", {
   key: text("key").notNull(),
@@ -103,7 +105,7 @@ export const rateLimits = pgTable("rate_limits", {
 
 export const eventTypes = [
   "parse_ok", "parse_fail", "duplicate_rejected", "rate_limited",
-  "turnstile_fail", "submit_ok", "spotify_miss", "flagged",
+  "turnstile_fail", "submit_ok", "spotify_miss", "flagged", "server_misconfigured",
 ] as const;
 export const eventType = pgEnum("event_type", eventTypes);
 
