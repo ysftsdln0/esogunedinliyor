@@ -254,31 +254,45 @@ function CampusShare({
       )}
 
       <div className="mt-[64px] flex flex-1 flex-col justify-between rounded-[36px] bg-ink p-[56px] text-paper">
-        <div>
-          <p className="mb-[32px] text-[34px] font-medium text-lime">
-            Kampüsün ilk 5 sanatçısı
-          </p>
-          <ol className="flex flex-col gap-[24px]">
-            {[...(top ? [top] : []), ...rest.slice(0, 4)].map((artist) => (
-              <li
-                key={artist.rank}
-                className="flex items-center gap-[28px] border-b-[2px] border-paper/12 pb-[22px] last:border-b-0 last:pb-0"
-              >
-                <span className="headline w-[56px] text-[64px] text-lime tabular-nums">
-                  {artist.rank}
-                </span>
-                <CoverArt
-                  name={artist.name}
-                  imageUrl={artist.imageUrl}
-                  className="size-[84px] shrink-0 rounded-[12px]"
-                />
-                <span className="headline min-w-0 flex-1 truncate pb-[6px] pt-[12px] text-[64px] leading-[0.94]! uppercase">
-                  {artist.name}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </div>
+        {campus.topArtists.length > 0 ? (
+          <div>
+            <p className="mb-[32px] text-[34px] font-medium text-lime">
+              Kampüsün ilk 5 sanatçısı
+            </p>
+            <ol className="flex flex-col gap-[24px]">
+              {[...(top ? [top] : []), ...rest.slice(0, 4)].map((artist) => (
+                <li
+                  key={artist.rank}
+                  className="flex items-center gap-[28px] border-b-[2px] border-paper/12 pb-[22px] last:border-b-0 last:pb-0"
+                >
+                  <span className="headline w-[56px] text-[64px] text-lime tabular-nums">
+                    {artist.rank}
+                  </span>
+                  <CoverArt
+                    name={artist.name}
+                    imageUrl={artist.imageUrl}
+                    className="size-[84px] shrink-0 rounded-[12px]"
+                  />
+                  <span className="headline min-w-0 flex-1 truncate pb-[6px] pt-[12px] text-[64px] leading-[0.94]! uppercase">
+                    {artist.name}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col justify-center">
+            <p className="text-[34px] font-medium text-lime">
+              Açılış bekleniyor
+            </p>
+            <p className="headline mt-[24px] text-[84px] leading-[1.02]! uppercase text-paper">
+              Kampüs listesi 12 Aralık 20:00&apos;de açılıyor
+            </p>
+            <p className="mt-[28px] text-[36px] font-normal leading-snug text-paper/75">
+              Wrapped&apos;ını yükleyerek kampüs özetinde yerini alabilirsin.
+            </p>
+          </div>
+        )}
 
         <div className="mt-[48px] grid grid-cols-2 gap-[48px] border-t-[2px] border-paper/15 pt-[44px]">
           <div>
