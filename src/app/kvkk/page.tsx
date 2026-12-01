@@ -146,10 +146,20 @@ async function KvkkBody() {
               Spotify katalog araması (ABD):
             </strong>{" "}
             Onayladığın sanatçı ve şarkı adları, kişiyle ilişkilendirilmeden
-            yalnızca yazım birliği sağlamak ve kapak görseli bulmak için Spotify
-            Web API’de aranır. Fakülte, sınıf, dakika, IP veya kullanıcıya özgü
-            hiçbir bilgi Spotify’a aktarılmaz. Kapak görselleri tarayıcına
-            doğrudan Spotify’ın görsel sunucularından yüklenir.
+            yalnızca yazım birliği sağlamak ve kapak görseli bulmak için
+            sunucumuz tarafından Spotify Web API’de aranır. Bu aramada fakülte,
+            sınıf, dakika, IP adresin veya sana özgü başka bir bilgi Spotify’a
+            gönderilmez.
+          </li>
+          <li>
+            <strong className="font-semibold text-ink">
+              Spotify kapak görselleri (ABD):
+            </strong>{" "}
+            Sanatçı ve şarkı kapakları tarayıcına doğrudan Spotify’ın görsel
+            sunucularından yüklenir. Her web isteğinde olduğu gibi bu sunucular
+            IP adresini ve tarayıcı bilgilerini (tarayıcı türü, isteğin geldiği
+            site adresi) görür. Hesap bilgisi veya formda girdiğin veriler bu
+            isteklerle Spotify’a gönderilmez.
           </li>
           <li>
             <strong className="font-semibold text-ink">
@@ -157,6 +167,9 @@ async function KvkkBody() {
             </strong>{" "}
             Otomatik bot isteklerini engellemek için gönderim adımında
             kullanılır; doğrulama kutusu tarayıcına Cloudflare’den yüklenir.
+            Her web isteğinde olduğu gibi Cloudflare de bu sırada IP adresini ve
+            tarayıcı bilgilerini görür. Formda girdiğin veriler Cloudflare’e
+            gönderilmez.
           </li>
         </ul>
       </section>
