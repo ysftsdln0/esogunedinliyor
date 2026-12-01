@@ -53,11 +53,11 @@ interface RankedCount {
   firstPlaceCount: number;
 }
 
-function compareRank(a: RankedCount, b: RankedCount): number {
+export function compareRank(a: RankedCount, b: RankedCount): number {
   return b.listeners - a.listeners || b.firstPlaceCount - a.firstPlaceCount || a.id.localeCompare(b.id);
 }
 
-function readArtistCounts(db: ReadDb, now: Date) {
+export function readArtistCounts(db: ReadDb, now: Date) {
   return db.select(artistCounts)
     .from(submissionArtists)
     .innerJoin(submissions, eq(submissions.id, submissionArtists.submissionId))
@@ -66,7 +66,7 @@ function readArtistCounts(db: ReadDb, now: Date) {
     .groupBy(artists.id);
 }
 
-function readTrackCounts(db: ReadDb, now: Date) {
+export function readTrackCounts(db: ReadDb, now: Date) {
   return db.select(trackCounts)
     .from(submissionTracks)
     .innerJoin(submissions, eq(submissions.id, submissionTracks.submissionId))

@@ -10,6 +10,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "seed:fake": "tsx scripts/seed-fake.ts",
+    "admin:hash": "tsx scripts/hash-admin-password.ts",
     "test:unit": "vitest run tests/unit",
     "test:int": "bash scripts/test-int.sh",
     "test": "npm run test:unit && npm run test:int"
