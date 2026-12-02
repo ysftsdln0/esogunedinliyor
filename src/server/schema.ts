@@ -141,13 +141,27 @@ export const coverImages = pgTable("cover_images", {
 ]);
 
 /**
+ * Kullanılmış ALTCHA meydan okumaları (tekrar oynatma koruması). Anahtar imzanın
+ * SHA-256 özetidir; satır meydan okumanın süresi dolunca saklama işinde silinir.
+ */
+export const botCheckReplays = pgTable("bot_check_replays", {
+  signatureHash: bytea("signature_hash").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [
+  check("bot_check_replays_signature_hash_length", sql`octet_length(${table.signatureHash}) = 32`),
+  index("bot_check_replays_expires_at_idx").on(table.expiresAt),
+]);
+
+/**
  * Veritabanındaki olay türleri. `parse_ok`/`parse_fail` sunucu tarafı görsel
- * okumasından kalmıştır; artık yazılmaz, eski satırlar 30 günlük saklama ile silinir.
+ * okumasından, `turnstile_fail` Cloudflare Turnstile'dan kalmıştır; artık yazılmaz,
+ * eski satırlar 30 günlük saklama ile silinir. Postgres enum değeri güvenle
+ * kaldırılamadığı için listede kalırlar.
  */
 export const eventTypes = [
   "parse_ok", "parse_fail", "duplicate_rejected", "rate_limited",
   "turnstile_fail", "submit_ok", "spotify_miss", "flagged", "server_misconfigured",
-  "cover_fetch_fail",
+  "cover_fetch_fail", "bot_check_fail",
 ] as const;
 export const eventType = pgEnum("event_type", eventTypes);
 

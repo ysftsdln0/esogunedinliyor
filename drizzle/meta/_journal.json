@@ -43,6 +43,13 @@
       "when": 1796199770001,
       "tag": "0005_cover_images",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796200244490,
+      "tag": "0006_bot_check",
+      "breakpoints": true
     }
   ]
 }
