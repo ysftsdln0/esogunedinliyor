@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { vi } from "vitest";
+import { mockCoverFetcher } from "../../src/server/covers";
 import type { Db } from "../../src/server/db";
 import { MOCK_TURNSTILE_FAIL_TOKEN, mockTurnstileVerifier } from "../../src/server/turnstile";
 import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
@@ -17,13 +18,13 @@ export function stubUploadEnv() {
 
 export async function resetUploadTables(db: Db) {
   await db.execute(sql`truncate submissions, submission_artists, submission_tracks,
-    artists, tracks, events, rate_limits`);
+    artists, tracks, events, rate_limits, cover_images`);
 }
 
 export function submitContext(db: Db, overrides: Partial<SubmitContext> = {}): SubmitContext {
   return {
     db, now: BASE_NOW, ip: "198.51.100.7", turnstile: mockTurnstileVerifier, catalog: mockCatalog,
-    existingCardToken: null, ...overrides,
+    covers: mockCoverFetcher, existingCardToken: null, ...overrides,
   };
 }
 

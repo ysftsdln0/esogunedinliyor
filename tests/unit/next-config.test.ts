@@ -20,9 +20,16 @@ describe("next.config security settings", () => {
     expect(csp.get("script-src")).toContain("'wasm-unsafe-eval'");
     expect(csp.get("worker-src")).toEqual(["'self'", "blob:"]);
     const allowedHosts = [...csp.values()].flat().filter((source) => source.startsWith("https://"));
-    expect(allowedHosts.every((host) => host === "https://challenges.cloudflare.com" || /scdn\.co|spotifycdn\.com/.test(host))).toBe(true);
+    expect(allowedHosts.every((host) => host === "https://challenges.cloudflare.com")).toBe(true);
     expect(csp.get("connect-src")?.filter((source) => source !== "ws:")).toEqual([
-      "'self'", "https://challenges.cloudflare.com", "https://i.scdn.co", "https://*.scdn.co", "https://*.spotifycdn.com",
+      "'self'", "https://challenges.cloudflare.com",
     ]);
+  });
+
+  it("serves cover images from our own origin only (no Spotify image hosts)", async () => {
+    const csp = await cspDirectives();
+    expect(csp.get("img-src")).toEqual(["'self'", "data:", "blob:"]);
+    const all = [...csp.values()].flat().join(" ");
+    expect(all).not.toMatch(/scdn\.co|spotifycdn\.com/);
   });
 });

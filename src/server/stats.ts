@@ -1,6 +1,7 @@
 import { and, asc, count, countDistinct, eq, lte, sql } from "drizzle-orm";
 import { REVEAL_AT, SITE } from "../config/site";
 import type { CampusStats, FacultyStats, GenreShare, PersonalStats } from "../lib/types";
+import { coverPathSql } from "./covers";
 import type { Db } from "./db";
 import { genreCanonicalKey } from "./normalize";
 import { artists, faculties, submissions, submissionArtists, submissionTracks, tracks } from "./schema";
@@ -33,8 +34,12 @@ function campusBase(now: Date, participants: number): CampusStats {
   };
 }
 
-const artistDetails = { name: artists.name, imageUrl: artists.imageUrl };
-const trackDetails = { title: tracks.title, artist: artists.name, imageUrl: tracks.imageUrl };
+/**
+ * `imageUrl` her zaman kendi sunucumuzdaki kapak yoludur (`/kapak/<id>`) veya `NULL`;
+ * Spotify kaynak adresi (`artists.image_url`) istemciye hiç gönderilmez.
+ */
+const artistDetails = { name: artists.name, imageUrl: coverPathSql("artist", artists.id) };
+const trackDetails = { title: tracks.title, artist: artists.name, imageUrl: coverPathSql("track", tracks.id) };
 const artistCounts = {
   id: artists.id,
   ...artistDetails,

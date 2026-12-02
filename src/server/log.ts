@@ -19,6 +19,9 @@ export const LOG_CODES = [
   "upload_page_read_failed",
   "event_write_failed",
   "server_misconfigured",
+  "cover_sync_failed",
+  "cover_read_failed",
+  "covers_backfill_failed",
 ] as const;
 export type LogCode = (typeof LOG_CODES)[number];
 

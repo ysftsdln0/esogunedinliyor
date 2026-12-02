@@ -14,7 +14,7 @@ export interface RankedArtist {
   /** 1'den başlayan sıra. */
   rank: number;
   name: string;
-  /** Opsiyonel katalog görseli; Faz 2'de doldurulur. */
+  /** Kapak yolu: kendi sunucumuzdaki `/kapak/<id>` (Spotify adresi değil); yoksa duotone yedek. */
   imageUrl?: string;
   /** Bu sanatçıyı kişisel top listesine koyan katılımcı sayısı. */
   listeners: number;
@@ -29,7 +29,7 @@ export interface RankedTrack {
   rank: number;
   title: string;
   artist: string;
-  /** Opsiyonel albüm kapağı görseli; Faz 2'de doldurulur. */
+  /** Kapak yolu: kendi sunucumuzdaki `/kapak/<id>` (Spotify adresi değil); yoksa duotone yedek. */
   imageUrl?: string;
   /** Bu şarkıyı kişisel top listesine koyan katılımcı sayısı. */
   listeners: number;
@@ -64,7 +64,7 @@ export interface FacultyStats {
 /** Yalnızca çok az kişinin top listesinde görünen sanatçı. */
 export interface NicheArtist {
   name: string;
-  /** Opsiyonel katalog görseli; Faz 2'de doldurulur. */
+  /** Kapak yolu: kendi sunucumuzdaki `/kapak/<id>` (Spotify adresi değil); yoksa duotone yedek. */
   imageUrl?: string;
   /** Bu sanatçıyı listesine koyan kişi sayısı (1 veya 2). */
   listeners: number;

@@ -3,8 +3,6 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV === "development";
 
 const TURNSTILE = "https://challenges.cloudflare.com";
-/** Spotify kapak/sanatçı görselleri (katalog `image_url`). */
-const SPOTIFY_IMAGES = "https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com";
 
 /**
  * Nonce'suz CSP: `cacheComponents` / kısmi ön işleme statik kabuk ürettiği için
@@ -15,16 +13,17 @@ const SPOTIFY_IMAGES = "https://i.scdn.co https://*.scdn.co https://*.spotifycdn
  * verisi `public/ocr/` altından aynı origin'den gelir; CDN'e izin yoktur.
  * `'wasm-unsafe-eval'` yalnızca WebAssembly derlemesine izin verir, `eval`'e değil.
  *
- * `connect-src`'deki Spotify görsel alanları OCR için değil, paylaşım görselidir:
- * `html-to-image` kapakları gömmek için `fetch` ile indirir.
+ * Kapak görselleri Spotify'dan değil, aynı origin'deki `/kapak/<id>` yolundan gelir
+ * (sunucu indirip saklar); `html-to-image` paylaşım görseli için onları da aynı
+ * origin'den `fetch` eder. Bu yüzden `img-src` / `connect-src` Spotify alanı içermez.
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' ${TURNSTILE}${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' blob: data: ${SPOTIFY_IMAGES}`,
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' ${TURNSTILE} ${SPOTIFY_IMAGES}${isDev ? " ws:" : ""}`,
+  `connect-src 'self' ${TURNSTILE}${isDev ? " ws:" : ""}`,
   `frame-src ${TURNSTILE}`,
   "worker-src 'self' blob:",
   "object-src 'none'",

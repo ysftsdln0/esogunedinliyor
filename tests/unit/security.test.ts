@@ -281,30 +281,31 @@ describe("spotify catalog", () => {
         return Response.json({ access_token: "tok", expires_in: 3600 });
       }
       if (url.includes("type=artist")) {
-        return Response.json({ artists: { items: [{ id: "a1", name: "Sezen Aksu", images: [{ url: "https://i.scdn.co/image/a1" }] }] } });
+        return Response.json({ artists: { items: [{ id: "a1", name: "Sezen Aksu", images: [{ url: "https://i.scdn.co/image/ab6761610000e5eb0a1b2c3d4e5f60718293a4b5" }] }] } });
       }
       return Response.json({ tracks: { items: [] } });
     });
     const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, now: () => now.getTime() });
     expect(await catalog.searchArtist("Sezen Aksu")).toEqual({
-      status: "found", item: { spotifyId: "a1", name: "Sezen Aksu", imageUrl: "https://i.scdn.co/image/a1" },
+      status: "found", item: { spotifyId: "a1", name: "Sezen Aksu", imageUrl: "https://i.scdn.co/image/ab6761610000e5eb0a1b2c3d4e5f60718293a4b5" },
     });
     expect(await catalog.searchTrack("Yok Böyle Şarkı", "Sezen Aksu")).toEqual({ status: "not_found" });
     expect(tokenRequests).toBe(1);
   });
 
-  it("returns the primary artist and accepts artwork only from https://i.scdn.co/", async () => {
+  it("returns the primary artist and accepts artwork only from https://i.scdn.co/image/<hex>", async () => {
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.startsWith("https://accounts.spotify.com")) return Response.json({ access_token: "tok", expires_in: 3600 });
       if (url.includes("type=artist")) {
         return Response.json({ artists: { items: [{ id: "a1", name: "Tarkan", images: [
-          { url: "http://i.scdn.co/image/plain" }, { url: "https://i.scdn.co.evil.test/image/x" }, { url: "javascript:alert(1)" },
+          { url: "http://i.scdn.co/image/ab67616d0000b273" }, { url: "https://i.scdn.co.evil.test/image/ab67616d0000b273" },
+          { url: "javascript:alert(1)" }, { url: "https://i.scdn.co/image/not-hex-id" },
         ] }] } });
       }
       return Response.json({ tracks: { items: [{
         id: "t1", name: "Kuzu Kuzu", artists: [{ name: "Tarkan" }, { name: "Konuk" }],
-        album: { images: [{ url: "https://evil.test/cover.jpg" }, { url: "https://i.scdn.co/image/t1" }] },
+        album: { images: [{ url: "https://evil.test/cover.jpg" }, { url: "https://i.scdn.co/image/ab67616d0000b2730a1b2c3d4e5f60718293a4b5" }] },
       }] } });
     });
     const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, now: () => now.getTime() });
@@ -312,9 +313,9 @@ describe("spotify catalog", () => {
       status: "found", item: { spotifyId: "a1", name: "Tarkan", imageUrl: null },
     });
     expect(await catalog.searchTrack("Kuzu Kuzu", "Tarkan")).toEqual({
-      status: "found", item: { spotifyId: "t1", title: "Kuzu Kuzu", primaryArtist: "Tarkan", imageUrl: "https://i.scdn.co/image/t1" },
+      status: "found", item: { spotifyId: "t1", title: "Kuzu Kuzu", primaryArtist: "Tarkan", imageUrl: "https://i.scdn.co/image/ab67616d0000b2730a1b2c3d4e5f60718293a4b5" },
     });
-    expect(safeArtworkUrl([{ url: "https://user:pw@i.scdn.co/image/x" }])).toBeNull();
+    expect(safeArtworkUrl([{ url: "https://user:pw@i.scdn.co/image/ab67616d0000b273" }])).toBeNull();
   });
 
   it("accepts a track only when title and primary artist both match the user's input", () => {

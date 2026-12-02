@@ -1,9 +1,11 @@
 "use server";
 
 import { cookies, headers } from "next/headers";
+import { after } from "next/server";
 import { actionError, type SubmitResult } from "../../lib/upload-contract";
 import { ConfigError, getNow } from "../config";
 import { CARD_COOKIE, cardCookieOptions } from "../cookies";
+import { getCoverFetcher } from "../covers";
 import { getDb } from "../db";
 import { logError } from "../log";
 import { guardRequest } from "../request-guard";
@@ -27,6 +29,9 @@ export async function submitWrapped(input: unknown): Promise<SubmitResult> {
       ip: guard.ip,
       turnstile: getTurnstileVerifier(),
       catalog: getMusicCatalog(),
+      covers: getCoverFetcher(),
+      // Bütçede bitmeyen kapak indirmeleri yanıttan sonra tamamlanır.
+      waitUntil: (work) => after(() => work),
       existingCardToken: cookieStore.get(CARD_COOKIE)?.value ?? null,
     }, input);
     if (issuedToken) cookieStore.set(CARD_COOKIE, issuedToken, cardCookieOptions);

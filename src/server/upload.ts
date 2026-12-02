@@ -11,6 +11,7 @@ import type { PersonalStats } from "../lib/types";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { findSubmissionIdByToken } from "./card-lookup";
 import { getKvkkController } from "./config";
+import { syncSubmissionCovers, type CoverFetcher } from "./covers";
 import { hmac, randomToken, sha256 } from "./crypto";
 import type { Db } from "./db";
 import { recordEvent } from "./events";
@@ -163,6 +164,15 @@ export interface SubmitContext {
   ip: string;
   turnstile: TurnstileVerifier;
   catalog: MusicCatalog;
+  /** Kapak indirici; gönderim kaydedildikten sonra eksik kapakları sunucuya alır. */
+  covers: CoverFetcher;
+  /**
+   * Yanıt döndükten sonra da sürmesi gereken işi platforma bırakır (Next `after`).
+   * Verilmezse iş yine arka planda tamamlanır ama yanıt onu beklemez.
+   */
+  waitUntil?: (work: Promise<unknown>) => void;
+  /** Kapak indirmesi için yanıtın en fazla bekleyeceği süre. Varsayılan `COVER_WAIT_BUDGET_MS`. */
+  coverWaitBudgetMs?: number;
   /** Cihazdaki mevcut kart çerezi (varsa). */
   existingCardToken: string | null;
   /** Kişisel kart hesabı; testlerde hata enjekte etmek için değiştirilebilir. */
@@ -179,6 +189,25 @@ class SubmitCapReached extends Error {
 }
 
 export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null };
+
+/**
+ * Kapak indirmesi gönderim transaction'ından SONRA başlar: kayıt hiçbir zaman
+ * Spotify CDN'ini beklemez ve indirme hatası gönderimi geri almaz. Yanıt en fazla
+ * bu kadar bekler; böylece dönen kişisel kart çoğu zaman kapaklarla gelir. Bitmeyen
+ * indirmeler `waitUntil` ile yanıttan sonra tamamlanır; `/sen/<token>` sonra açılınca
+ * kapaklar oradadır. Her indirmenin kendi 4 sn sınırı vardır (`COVER_FETCH_TIMEOUT_MS`).
+ */
+export const COVER_WAIT_BUDGET_MS = 1_500;
+
+/** `work` bitene veya `budgetMs` dolana kadar bekler; `work`'ü iptal etmez. */
+async function waitAtMost(work: Promise<unknown>, budgetMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    work,
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, budgetMs); }),
+  ]);
+  clearTimeout(timer);
+}
 
 /**
  * Sıra: yükleme açık mı → KVKK onayı → Turnstile (`submit`) → hız sınırı
@@ -253,7 +282,7 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   const plan = await planCanonical(db, context.catalog, input);
   const cardToken = randomToken();
 
-  let written: { submissionId: string; flaggedReasons: string[] };
+  let written: { submissionId: string; flaggedReasons: string[]; artistIds: string[]; trackIds: string[] };
   try {
     written = await db.transaction(async (tx) => {
       // Aynı yeni sanatçı/şarkının iki eşzamanlı gönderimde iki kez yaratılmaması için gönderimler sıralanır.
@@ -292,7 +321,7 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
       // Kilit altında sayılır; kota dolduysa gönderim ve sayaç artışı birlikte geri alınır.
       const quota = await consumeRateLimit(tx, "submit", context.ip, now, caps);
       if (!quota.allowed) throw new SubmitCapReached(quota.retryAfterSeconds);
-      return { submissionId: submission.id, flaggedReasons };
+      return { submissionId: submission.id, flaggedReasons, artistIds, trackIds };
     });
   } catch (error) {
     if (isContentHashConflict(error)) return rejectDuplicate("insert");
@@ -310,6 +339,11 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
     flagged: written.flaggedReasons.length > 0,
     entryMethod: input.entryMethod,
   }, now);
+
+  // Kapaklar: kayıttan sonra, kısa bir bekleme bütçesiyle (bkz. `COVER_WAIT_BUDGET_MS`).
+  const coverWork = syncSubmissionCovers(db, context.covers, written, now);
+  context.waitUntil?.(coverWork);
+  await waitAtMost(coverWork, context.coverWaitBudgetMs ?? COVER_WAIT_BUDGET_MS);
 
   // Gönderim kaydedildi: buradan sonra kart linki her durumda döner.
   // Kişisel kart hesaplanamazsa `/sen/<token>` sayfası kendisi hesaplar.

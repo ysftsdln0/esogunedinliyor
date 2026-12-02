@@ -12,7 +12,7 @@ export async function renderShareImage(node: HTMLElement): Promise<Blob> {
   const options = {
     ...SHARE_IMAGE_SIZE,
     pixelRatio: 1,
-    cacheBust: true,
+    // Kapaklar aynı origin'den, değişmez (`immutable`) yanıtlarla gelir; önbellek kırmaya gerek yok.
     fontEmbedCSS: await getFontEmbedCSS(node),
   };
 

@@ -3,8 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, inArray, sql } from "drizzle-orm";
 import { REVEAL_AT } from "../../src/config/site";
 import {
-  artists, events, faculties, submissions, submissionArtists, submissionTracks, tracks,
+  artists, coverImages, events, faculties, submissions, submissionArtists, submissionTracks, tracks,
 } from "../../src/server/schema";
+import { solidPng, storeCover } from "../../src/server/covers";
 import { computeCampusStats, computePersonalStats } from "../../src/server/stats";
 import { clearStatsFixtures, connectTestDb } from "./database";
 
@@ -84,13 +85,14 @@ describe("populated campus", () => {
     await clearStatsFixtures(db);
     await db.insert(artists).values([
       { id: artistAId, name: "Sanatçı A", nameNorm: "sanatci a" },
-      { id: artistBId, name: "Sanatçı B", nameNorm: "sanatci b", imageUrl: "https://example.com/b.jpg" },
+      { id: artistBId, name: "Sanatçı B", nameNorm: "sanatci b", imageUrl: "https://i.scdn.co/image/ab6761610000e5eb0000000000000000000000bb" },
       { id: flaggedArtistId, name: "Sanatçı C", nameNorm: "sanatci c" },
     ]);
     await db.insert(tracks).values([
       { id: trackAId, title: "Şarkı A", titleNorm: "sarki a", artistId: artistAId },
       { id: trackBId, title: "Şarkı B", titleNorm: "sarki b", artistId: artistBId },
     ]);
+    await storeCover(db, { kind: "artist", refId: artistBId }, { contentType: "image/png", bytes: solidPng(2, [1, 2, 3]) });
     const people = Array.from({ length: 30 }, (_, index) => ({
       ...submission(index, index < 10 ? "tip" : index < 19 ? "fen" : "egitim", index === 29),
       id: fixedUuid("30000000", index),
@@ -112,6 +114,7 @@ describe("populated campus", () => {
 
   it("counts each listener once and breaks ties by first-place votes", async () => {
     const campus = await computeCampusStats(db, reveal);
+    const [cover] = await db.select({ id: coverImages.id }).from(coverImages).where(eq(coverImages.refId, artistBId));
     expect(campus.participants).toBe(29);
     expect(campus.totalMinutes).toBe(464_000);
     expect(campus.avgMinutes).toBe(16_000);
@@ -123,8 +126,12 @@ describe("populated campus", () => {
     expect(campus.faculties.map(({ id }) => id)).toEqual(["tip", "egitim"]);
     expect(campus.faculties[0]).toMatchObject({
       participants: 10, avgMinutes: 25_500, topArtist: "Sanatçı B",
-      topArtistImageUrl: "https://example.com/b.jpg",
+      // Spotify kaynak adresi değil, kendi sunucumuzdaki kapak yolu.
+      topArtistImageUrl: `/kapak/${cover.id}`,
     });
+    expect(campus.topArtists[0].imageUrl).toBe(`/kapak/${cover.id}`);
+    expect(campus.topArtists[1].imageUrl).toBeUndefined();
+    expect(JSON.stringify(campus)).not.toContain("scdn");
     expect(campus.genres).toEqual([]);
     expect(campus.nicheArtists).toEqual([]);
   });

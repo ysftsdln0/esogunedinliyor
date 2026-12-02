@@ -2,11 +2,13 @@ import "server-only";
 
 import { z } from "zod";
 import { getSpotifyCredentials, isMockExternalEnabled } from "./config";
+import { COVER_SOURCE_HOST, isAllowedCoverSource } from "./covers";
 import { sha256 } from "./crypto";
 
 export interface CatalogArtist {
   spotifyId: string;
   name: string;
+  /** Kapak kaynağı (`https://i.scdn.co/image/<hex>`); yalnızca sunucu indirir. */
   imageUrl: string | null;
 }
 
@@ -39,18 +41,14 @@ const tokenResponse = z.object({ access_token: z.string().min(1), expires_in: z.
 const image = z.object({ url: z.string() });
 
 /** Yalnızca Spotify görsel CDN'inden (`https://i.scdn.co/`) gelen kapaklar kabul edilir. */
-export const ARTWORK_ORIGIN = "https://i.scdn.co";
+export const ARTWORK_ORIGIN = `https://${COVER_SOURCE_HOST}`;
 
+/**
+ * İzin listesine (`isAllowedCoverSource`: `https://i.scdn.co/image/<hex>`) uyan ilk
+ * görsel. Bu adres tarayıcıya gönderilmez; kapağı sunucu indirip `/kapak/<id>` sunar.
+ */
 export function safeArtworkUrl(images: readonly { url: string }[]): string | null {
-  for (const { url } of images) {
-    try {
-      const parsed = new URL(url);
-      if (parsed.origin === ARTWORK_ORIGIN && !parsed.username && !parsed.password) return parsed.href;
-    } catch {
-      continue;
-    }
-  }
-  return null;
+  return images.find(({ url }) => isAllowedCoverSource(url))?.url ?? null;
 }
 const artistSearch = z.object({
   artists: z.object({
@@ -174,15 +172,25 @@ function mockId(kind: string, value: string): string {
   return `mock${kind}${sha256(value.toLocaleLowerCase("tr")).toString("hex").slice(0, 16)}`;
 }
 
-/** Sahte katalog: ağ kullanmaz, adı olduğu gibi döndürür, görsel vermez. */
+/** Sahte kapak kaynağı: izin listesine uyan, ağda hiç istenmeyen deterministik adres. */
+function mockImageUrl(value: string): string {
+  return `${ARTWORK_ORIGIN}/image/${sha256(`mock-cover:${value}`).toString("hex").slice(0, 40)}`;
+}
+
+/**
+ * Sahte katalog: ağ kullanmaz, adı olduğu gibi döndürür. Kapak adresi sahte
+ * indiriciyle (`mockCoverFetcher`) eşleşir; ikisi de ağa çıkmaz.
+ */
 export const mockCatalog: MusicCatalog = {
   async searchArtist(name) {
-    return { status: "found", item: { spotifyId: mockId("artist", name), name: name.trim(), imageUrl: null } };
+    const spotifyId = mockId("artist", name);
+    return { status: "found", item: { spotifyId, name: name.trim(), imageUrl: mockImageUrl(spotifyId) } };
   },
   async searchTrack(title, artist) {
+    const spotifyId = mockId("track", `${title}\0${artist}`);
     return {
       status: "found",
-      item: { spotifyId: mockId("track", `${title}\0${artist}`), title: title.trim(), primaryArtist: artist.trim(), imageUrl: null },
+      item: { spotifyId, title: title.trim(), primaryArtist: artist.trim(), imageUrl: mockImageUrl(spotifyId) },
     };
   },
 };
