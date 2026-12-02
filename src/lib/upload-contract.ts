@@ -14,6 +14,7 @@
  * - `logoutAdmin()`               → `void` (yönlendirir)  (`src/server/actions/admin.ts`)
  * - `setFlagged(input)`           → `SetFlaggedResult`   (`src/server/actions/admin.ts`)
  * - `fetchDashboard()`            → `DashboardResult`    (`src/server/actions/admin.ts`)
+ * - `listSubmissions(input)`      → `ListSubmissionsResult` (`src/server/actions/admin.ts`)
  *
  * Sunucu bileşenlerinden çağrılan (action olmayan) fonksiyonlar:
  * - `getUploadStatus()`, `getCardByToken(token)`, `getOwnCardPath()`,
@@ -233,6 +234,69 @@ export interface SetFlaggedInput {
 }
 export type SetFlaggedResult = ActionResult<{ submissionId: string; flagged: boolean },
   "unauthorized" | "origin_rejected" | "invalid_input" | "not_found" | "server_misconfigured">;
+
+// ---------------------------------------------------------------------------
+// Gönderim listesi
+// ---------------------------------------------------------------------------
+
+/** Panel gönderim listesinde sayfa başına satır (varsayılan ve üst sınır). */
+export const SUBMISSION_PAGE_SIZE = 25;
+export const MAX_SUBMISSION_PAGE_SIZE = 50;
+/** Arama kutusu için en fazla karakter (`/sen/<token>` linki dahil). */
+export const MAX_SUBMISSION_QUERY_LENGTH = 200;
+/** Sayfa numarası üst sınırı (1 tabanlı). */
+export const MAX_SUBMISSION_PAGE = 10_000;
+export const SUBMISSION_FLAG_FILTERS = ["all", "flagged", "unflagged"] as const;
+export type SubmissionFlagFilter = (typeof SUBMISSION_FLAG_FILTERS)[number];
+
+/**
+ * `listSubmissions` girdisi. `query`: sanatçı veya şarkı adı (normalize edilerek
+ * aranır) ya da bir `/sen/<token>` linki / token; token verilirse yalnızca o
+ * gönderim döner ve diğer filtreler yok sayılır. Tarihler `YYYY-MM-DD`, İstanbul
+ * saatiyle gün başı/sonu (ikisi de dahil).
+ */
+export interface ListSubmissionsInput {
+  page?: number;
+  pageSize?: number;
+  facultyId?: string | null;
+  departmentId?: string | null;
+  query?: string | null;
+  from?: string | null;
+  to?: string | null;
+  flagged?: SubmissionFlagFilter;
+}
+
+/** Panel listesindeki gönderim; token özeti, içerik parmak izi veya IP içermez. */
+export interface SubmissionListItem {
+  id: string;
+  createdAt: string;
+  facultyId: string;
+  facultyShortName: string;
+  departmentId: string | null;
+  departmentShortName: string | null;
+  classYear: string | null;
+  minutes: number;
+  topGenre: string | null;
+  entryMethod: EntryMethod;
+  flagged: boolean;
+  /** Sırayla en fazla 5 sanatçı adı. */
+  topArtists: string[];
+  /** Sırayla en fazla 5 şarkı. */
+  topTracks: { title: string; artist: string }[];
+}
+
+export interface SubmissionListPage {
+  items: SubmissionListItem[];
+  /** Filtreye uyan toplam gönderim. */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Arama bir `/sen/<token>` linki veya token olarak yorumlandıysa `true`. */
+  matchedByToken: boolean;
+}
+
+export type ListSubmissionsResult = ActionResult<SubmissionListPage,
+  "unauthorized" | "origin_rejected" | "invalid_input" | "server_misconfigured">;
 
 export interface DashboardCounters {
   /** İşaretliler dahil tüm gönderimler. */

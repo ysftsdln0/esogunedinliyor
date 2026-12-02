@@ -4,10 +4,11 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import {
-  ADMIN_FORM_FIELDS, actionError,
-  type DashboardResult, type LoginResult, type SetFlaggedResult,
+  ADMIN_FORM_FIELDS, MAX_SUBMISSION_PAGE, MAX_SUBMISSION_PAGE_SIZE, MAX_SUBMISSION_QUERY_LENGTH,
+  SUBMISSION_FLAG_FILTERS, SUBMISSION_PAGE_SIZE, actionError,
+  type DashboardResult, type ListSubmissionsResult, type LoginResult, type SetFlaggedResult,
 } from "../../lib/upload-contract";
-import { getDashboard, setSubmissionFlagged } from "../admin";
+import { getDashboard, listSubmissionsPage, setSubmissionFlagged } from "../admin";
 import { attemptLogin, verifySessionValue } from "../admin-auth";
 import { ConfigError, getNow } from "../config";
 import { ADMIN_COOKIE, adminCookieOptions } from "../cookies";
@@ -86,6 +87,46 @@ export async function fetchDashboard(): Promise<DashboardResult> {
     return { ok: true, data: await getDashboard(getDb(), getNow()) };
   } catch (error) {
     logError("dashboard_failed", error);
+    if (error instanceof ConfigError) return actionError("server_misconfigured");
+    throw new PanelActionError();
+  }
+}
+
+/** Fakülte/bölüm kimliği (`muhendislik-mimarlik`, `bilgisayar-muhendisligi`). */
+const catalogId = z.string().max(64).regex(/^[a-z0-9-]+$/);
+/** `YYYY-MM-DD`, gerçek bir takvim günü. */
+const calendarDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+  });
+
+const listSubmissionsInput = z.strictObject({
+  page: z.number().int().min(1).max(MAX_SUBMISSION_PAGE).default(1),
+  pageSize: z.number().int().min(1).max(MAX_SUBMISSION_PAGE_SIZE).default(SUBMISSION_PAGE_SIZE),
+  facultyId: catalogId.nullish(),
+  departmentId: catalogId.nullish(),
+  query: z.string().max(MAX_SUBMISSION_QUERY_LENGTH).nullish(),
+  from: calendarDay.nullish(),
+  to: calendarDay.nullish(),
+  flagged: z.enum(SUBMISSION_FLAG_FILTERS).default("all"),
+});
+
+/**
+ * Panelin sayfalı gönderim listesi ve araması (sanatçı/şarkı adı veya `/sen/<token>`).
+ * Oturum + Origin zorunlu. Token özeti, IP ve içerik parmak izi dönmez; arama metni
+ * (token olabilir) günlüğe veya olaylara yazılmaz.
+ */
+export async function listSubmissions(input: unknown): Promise<ListSubmissionsResult> {
+  const guard = await guardRequest(await headers());
+  if (!guard.ok) return actionError(guard.code);
+  try {
+    if (!(await hasSession())) return actionError("unauthorized");
+    const parsed = listSubmissionsInput.safeParse(input ?? {});
+    if (!parsed.success) return actionError("invalid_input");
+    return { ok: true, data: await listSubmissionsPage(getDb(), getNow(), parsed.data) };
+  } catch (error) {
+    logError("submission_list_failed", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");
     throw new PanelActionError();
   }
