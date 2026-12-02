@@ -1,88 +1,64 @@
 import { useId } from "react";
 
-type DuotonePair = {
+type CoverPalette = {
   /** Ana zemin rengi (koyu veya canlı blok). */
   bg: string;
   /** Ön plan grafik rengi (yüksek kontrastlı). */
   fg: string;
   /** İkincil vurgu / desen rengi. */
   accent: string;
-  /** Gerçek görsel duotone eşlemesinde koyu uç (#RRGGBB). */
-  dark: [number, number, number];
-  /** Gerçek görsel duotone eşlemesinde açık uç (#RRGGBB). */
-  light: [number, number, number];
 };
 
-const PALETTES: readonly DuotonePair[] = [
+const PALETTES: readonly CoverPalette[] = [
   {
     bg: "#3d2bff",
     fg: "#c6f432",
     accent: "#0b0b0b",
-    dark: [0.043, 0.043, 0.043],
-    light: [0.776, 0.957, 0.196],
   },
   {
     bg: "#0b0b0b",
     fg: "#ff4fb6",
     accent: "#f4f1ea",
-    dark: [0.043, 0.043, 0.043],
-    light: [1, 0.31, 0.714],
   },
   {
     bg: "#ff7a1a",
     fg: "#0b0b0b",
     accent: "#f4f1ea",
-    dark: [0.043, 0.043, 0.043],
-    light: [1, 0.478, 0.102],
   },
   {
     bg: "#ff4fb6",
     fg: "#0b0b0b",
     accent: "#c6f432",
-    dark: [0.043, 0.043, 0.043],
-    light: [1, 0.31, 0.714],
   },
   {
     bg: "#0b0b0b",
     fg: "#c6f432",
     accent: "#3d2bff",
-    dark: [0.043, 0.043, 0.043],
-    light: [0.776, 0.957, 0.196],
   },
   {
     bg: "#3d2bff",
     fg: "#ff4fb6",
     accent: "#f4f1ea",
-    dark: [0.239, 0.169, 1],
-    light: [1, 0.31, 0.714],
   },
   {
     bg: "#c6f432",
     fg: "#3d2bff",
     accent: "#0b0b0b",
-    dark: [0.239, 0.169, 1],
-    light: [0.776, 0.957, 0.196],
   },
   {
     bg: "#0b0b0b",
     fg: "#ff7a1a",
     accent: "#f4f1ea",
-    dark: [0.043, 0.043, 0.043],
-    light: [1, 0.478, 0.102],
   },
   {
     bg: "#f4f1ea",
     fg: "#3d2bff",
     accent: "#0b0b0b",
-    dark: [0.239, 0.169, 1],
-    light: [0.957, 0.945, 0.918],
   },
   {
     bg: "#ff4fb6",
     fg: "#3d2bff",
     accent: "#f4f1ea",
-    dark: [0.239, 0.169, 1],
-    light: [1, 0.31, 0.714],
   },
 ];
 
@@ -128,7 +104,7 @@ function Motif({
 }: {
   pattern: number;
   variant: number;
-  palette: DuotonePair;
+  palette: CoverPalette;
   clipId: string;
 }) {
   const flip = variant % 2 === 1;
@@ -299,7 +275,7 @@ function Motif({
 export type CoverArtProps = {
   /** Sanatçı veya şarkı adı; deterministik palet ve kompozisyon üretir. */
   name: string;
-  /** Gerçek katalog görseli varsa duotone filtreyle gösterilir. */
+  /** Gerçek katalog görseli varsa orijinal renkleriyle gösterilir. */
   imageUrl?: string;
   /** Büyük kapaklarda isteğe bağlı kırpılmış baş harf katmanı. */
   showInitial?: boolean;
@@ -311,8 +287,8 @@ export type CoverArtProps = {
 };
 
 /**
- * Her sanatçı ve şarkının tüm kartlarda aynı duotone kare kapakla görünmesini
- * sağlayan görsel bileşen. Gerçek görsel yokken deterministik poster SVG çizer.
+ * Her sanatçı ve şarkının tüm kartlarda aynı kare kapakla görünmesini sağlayan
+ * görsel bileşen. Gerçek görsel yokken deterministik poster SVG çizer.
  */
 export function CoverArt({
   name,
@@ -332,39 +308,17 @@ export function CoverArt({
   const shapeClass = fill ? "size-full" : "aspect-square";
 
   if (imageUrl) {
-    const [dr, dg, db] = palette.dark;
-    const [lr, lg, lb] = palette.light;
-    // Luminance → duotone: dark + lum * (light - dark)
-    const rScale = lr - dr;
-    const gScale = lg - dg;
-    const bScale = lb - db;
-    const matrix = [
-      `${(0.2126 * rScale).toFixed(4)} ${(0.7152 * rScale).toFixed(4)} ${(0.0722 * rScale).toFixed(4)} 0 ${dr.toFixed(4)}`,
-      `${(0.2126 * gScale).toFixed(4)} ${(0.7152 * gScale).toFixed(4)} ${(0.0722 * gScale).toFixed(4)} 0 ${dg.toFixed(4)}`,
-      `${(0.2126 * bScale).toFixed(4)} ${(0.7152 * bScale).toFixed(4)} ${(0.0722 * bScale).toFixed(4)} 0 ${db.toFixed(4)}`,
-      "0 0 0 1 0",
-    ].join(" ");
-    const filterId = `duotone-${safeId}`;
-
     return (
       <div
-        className={`relative overflow-hidden bg-ink ${shapeClass} ${className}`}
+        className={`relative overflow-hidden ${shapeClass} ${className}`}
         style={{ backgroundColor: palette.bg }}
       >
-        <svg className="pointer-events-none absolute size-0" aria-hidden="true">
-          <defs>
-            <filter id={filterId} colorInterpolationFilters="sRGB">
-              <feColorMatrix type="matrix" values={matrix} />
-            </filter>
-          </defs>
-        </svg>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={imageUrl}
           alt={alt ?? ""}
           crossOrigin="anonymous"
           className="size-full object-cover"
-          style={{ filter: `url(#${filterId})` }}
         />
       </div>
     );

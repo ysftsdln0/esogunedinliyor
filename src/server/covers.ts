@@ -354,7 +354,7 @@ export interface CoverSyncSummary {
 export const COVER_CONCURRENCY = 4;
 /**
  * Sırada bekleyebilecek en fazla kapak. Dolunca yeni hedef sıraya alınmaz,
- * `cover_fetch_fail` (`queue_full`) yazılır ve kart kapaksız (duotone) kalır;
+ * `cover_fetch_fail` (`queue_full`) yazılır ve kart kapaksız (poster yedeği) kalır;
  * `npm run covers:backfill` eksikleri sonradan tamamlar. Bir gönderim en fazla
  * 10 hedef getirir; 500 hedef 4 eşzamanlı ve 4 sn zaman aşımıyla en kötü
  * durumda ~500 sn'de erir.
@@ -415,7 +415,7 @@ async function runCoverJob(db: CoverDb, fetcher: CoverFetcher, target: CoverTarg
 
 /**
  * Hedefleri kuyruk üzerinden indirip saklar ve hepsi bitince döner. Başarısız
- * indirme kapaksız bırakılır (arayüz duotone yedeğe düşer) ve `cover_fetch_fail`
+ * indirme kapaksız bırakılır (arayüz poster yedeğine düşer) ve `cover_fetch_fail`
  * olayı yazılır; olayda adres veya ad yoktur. Aynı sahip için çalışan bir indirme
  * varsa yenisi başlamaz, onun sonucu beklenir (o zaman `stored`/`failed` sayılmaz;
  * sayaç yalnızca bu çağrının başlattığı işleri gösterir).
