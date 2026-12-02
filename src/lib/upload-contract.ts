@@ -21,6 +21,7 @@
  * - `getAdminDashboard()`, `isAdminAuthenticated()`        (`src/server/admin-session.ts`)
  */
 
+import type { DepartmentVisibility } from "./departments";
 import type { PersonalStats } from "./types";
 
 /** Tarayıcıda okunmak üzere seçilebilecek en fazla görsel (görseller sunucuya gitmez). */
@@ -273,8 +274,8 @@ export interface DashboardDepartment {
   participants: number;
   /** Katılımcı yoksa `null`. */
   avgMinutes: number | null;
-  /** 10 kişilik gizlilik eşiğinin altında; kampüs hikâyesinde görünmez. */
-  belowThreshold: boolean;
+  /** Kampüs hikâyesindeki durum; hikâyeyle aynı `departmentVisibility` kuralı. */
+  storyVisibility: DepartmentVisibility;
 }
 
 export interface DashboardClassYear {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import type { DepartmentVisibility } from "@/lib/departments";
 import { formatNumber } from "@/lib/format";
 import {
   CLASS_YEARS,
@@ -42,6 +43,14 @@ const hourLabelFormatter = new Intl.DateTimeFormat("tr-TR", {
   hour: "2-digit",
   timeZone: "Europe/Istanbul",
 });
+
+/** Bölüm tablosundaki hikâye rozeti; kural `departmentVisibility` (sunucu). */
+const DEPARTMENT_BADGES: Readonly<Record<DepartmentVisibility, { label: string; className: string }>> = {
+  visible: { label: "Görünür", className: "bg-emerald-100 text-emerald-800" },
+  "below-threshold": { label: "< 10 (gizli)", className: "bg-amber-100 text-amber-800" },
+  complementary: { label: "Hikâyede yok (gizlilik)", className: "bg-amber-100 text-amber-800" },
+  other: { label: "Hikâyede yok", className: "bg-neutral-100 text-neutral-700" },
+};
 
 function formatRemaining(ms: number): string {
   if (ms <= 0) return "Açıldı";
@@ -487,7 +496,8 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
               Bölüm dağılımı
             </h2>
             <span className="text-xs text-neutral-500">
-              İşaretliler hariç · 10 altı gizlilik eşiği altında · “Diğer” hikâyede gösterilmez
+              İşaretliler hariç · 10 altı gizlilik eşiği altında · “Diğer” hikâyede gösterilmez ·
+              fakülte farkı 10 kişiden az bir grubu açığa çıkaracaksa en küçük bölüm gizlenir
             </span>
           </div>
           <p className="mt-2 text-xs text-neutral-600">
@@ -530,15 +540,11 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
                           : "—"}
                       </td>
                       <td className="py-2 text-right">
-                        {department.belowThreshold ? (
-                          <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                            &lt; 10 (gizli)
-                          </span>
-                        ) : (
-                          <span className="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
-                            Görünür
-                          </span>
-                        )}
+                        <span
+                          className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${DEPARTMENT_BADGES[department.storyVisibility].className}`}
+                        >
+                          {DEPARTMENT_BADGES[department.storyVisibility].label}
+                        </span>
                       </td>
                     </tr>
                   ))}

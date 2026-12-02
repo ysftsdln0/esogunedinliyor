@@ -264,19 +264,21 @@ describe("getDashboard", () => {
     expect(dashboard.departments.slice(0, 3)).toEqual([
       {
         id: "tip", name: "Tıp", shortName: "Tıp", facultyId: "tip", facultyShortName: "Tıp",
-        participants: 10, avgMinutes: 10_006, belowThreshold: false,
+        participants: 10, avgMinutes: 10_006, storyVisibility: "visible",
       },
       {
         id: "hukuk-diger", name: "Diğer bölüm", shortName: "Diğer", facultyId: "hukuk", facultyShortName: "Hukuk",
-        participants: 1, avgMinutes: 10_012, belowThreshold: true,
+        participants: 1, avgMinutes: 10_012, storyVisibility: "other",
       },
       {
         id: "hukuk", name: "Hukuk", shortName: "Hukuk", facultyId: "hukuk", facultyShortName: "Hukuk",
-        participants: 1, avgMinutes: 10_011, belowThreshold: true,
+        participants: 1, avgMinutes: 10_011, storyVisibility: "below-threshold",
       },
     ]);
     expect(dashboard.departments.find(({ id }) => id === "bilgisayar-muhendisligi"))
-      .toMatchObject({ participants: 0, avgMinutes: null, belowThreshold: true });
+      .toMatchObject({ participants: 0, avgMinutes: null, storyVisibility: "below-threshold" });
+    expect(dashboard.departments.find(({ id }) => id === "tip-diger"))
+      .toMatchObject({ participants: 0, storyVisibility: "other" });
     expect(dashboard.departmentUnspecified).toBe(0);
     expect(JSON.stringify(dashboard)).not.toMatch(/198\.51\.100/);
   });
@@ -297,6 +299,23 @@ describe("getDashboard", () => {
     const { pipeline } = await getDashboard(db, BASE_NOW);
     // Pencere içinde: index 0 (elle, 23 saat önce) ve index 1 (OCR, 1 düzeltme, 24 saat önce).
     expect(pipeline).toMatchObject({ submissions: 2, ocrSubmissions: 1, manualSubmissions: 1, ocrShare: 0.5, avgOcrCorrections: 1 });
+  });
+
+  it("badges departments hidden by complementary suppression like the story does", async () => {
+    // 10 kişi Tıp + 1 kişi "Diğer": Tıp yayımlansa fakülte farkı tek kişiyi açığa çıkarırdı.
+    await db.insert(submissions).values([
+      ...Array.from({ length: 10 }, (_, index) => ({
+        tokenHash: Buffer.alloc(32, index + 1), facultyId: "tip", departmentId: "tip",
+        minutes: 1_000 + index, entryMethod: "manual" as const, createdAt: BASE_NOW,
+      })),
+      { tokenHash: Buffer.alloc(32, 50), facultyId: "tip", departmentId: "tip-diger", minutes: 9_999, entryMethod: "manual", createdAt: BASE_NOW },
+    ]);
+    const dashboard = await getDashboard(db, BASE_NOW);
+    expect(dashboard.faculties.find(({ id }) => id === "tip")).toMatchObject({ participants: 11, belowThreshold: false });
+    expect(dashboard.departments.find(({ id }) => id === "tip"))
+      .toMatchObject({ participants: 10, storyVisibility: "complementary" });
+    expect(dashboard.departments.find(({ id }) => id === "tip-diger"))
+      .toMatchObject({ participants: 1, storyVisibility: "other" });
   });
 
   it("counts legacy submissions without a department as unspecified", async () => {

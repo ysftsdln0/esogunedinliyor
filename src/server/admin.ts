@@ -9,7 +9,7 @@ import type { Db } from "./db";
 import { recordEvent } from "./events";
 import { artists, departments, events, faculties, submissionArtists, submissions } from "./schema";
 import { compareRank, readArtistCounts, readTrackCounts } from "./stats";
-import { GROUP_MINIMUM } from "./stats-math";
+import { departmentVisibility, GROUP_MINIMUM } from "./stats-math";
 
 const HOUR = 3_600_000;
 const HOURLY_WINDOW = 72;
@@ -64,8 +64,11 @@ async function readFaculties(db: Db, now: Date): Promise<DashboardFaculty[]> {
     .sort((a, b) => b.participants - a.participants || a.name.localeCompare(b.name, "tr"));
 }
 
-/** Tüm bölümler ("Diğer bölüm" dahil); işaretli olmayan gönderimlerle, katılımcıya göre azalan. */
-async function readDepartments(db: Db, now: Date): Promise<DashboardDepartment[]> {
+/**
+ * Tüm bölümler ("Diğer bölüm" dahil); işaretli olmayan gönderimlerle, katılımcıya göre azalan.
+ * Hikâye durumu `withStoryVisibility` ile fakülte toplamlarına göre eklenir.
+ */
+async function readDepartments(db: Db, now: Date): Promise<Omit<DashboardDepartment, "storyVisibility">[]> {
   const rows = await db.select({
     id: departments.id,
     name: departments.name,
@@ -84,10 +87,22 @@ async function readDepartments(db: Db, now: Date): Promise<DashboardDepartment[]
     ))
     .groupBy(departments.id, faculties.shortName);
   return rows
-    .map((row) => ({ ...row, avgMinutes: row.participants > 0 ? row.avgMinutes : null, belowThreshold: row.participants < GROUP_MINIMUM }))
+    .map((row) => ({ ...row, avgMinutes: row.participants > 0 ? row.avgMinutes : null }))
     .sort((a, b) => b.participants - a.participants
       || a.facultyShortName.localeCompare(b.facultyShortName, "tr")
       || a.name.localeCompare(b.name, "tr"));
+}
+
+/**
+ * Panel rozetleri hikâyeyle aynı kuralı (`departmentVisibility`) kullanır; fakülte
+ * toplamları `readFaculties` ile aynı filtreden (işaretsiz, gelecekte olmayan) gelir.
+ */
+function withStoryVisibility(
+  rows: readonly Omit<DashboardDepartment, "storyVisibility">[],
+  facultyRows: readonly DashboardFaculty[],
+): DashboardDepartment[] {
+  const visibility = departmentVisibility(rows, new Map(facultyRows.map(({ id, participants }) => [id, participants])));
+  return rows.map((row) => ({ ...row, storyVisibility: visibility.get(row.id) ?? "below-threshold" }));
 }
 
 /** Bölüm alanından önceki (bölümü `NULL`) işaretli olmayan gönderimler. */
@@ -197,7 +212,7 @@ export async function getDashboard(db: Db, now: Date): Promise<Dashboard> {
     counters,
     hourly,
     faculties: facultyRows,
-    departments: departmentRows,
+    departments: withStoryVisibility(departmentRows, facultyRows),
     departmentUnspecified,
     classYears,
     topArtists: artistRows.sort(compareRank).slice(0, TOP_LIMIT).map(({ name, listeners, firstPlaceCount }, index) => ({
