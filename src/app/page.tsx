@@ -6,6 +6,7 @@ import {
   CountdownPanel,
   HeroStage,
   ParticipationPanel,
+  ParticipationSkeleton,
 } from "@/components/landing/HeroMotion";
 import { Marquee } from "@/components/landing/Marquee";
 import { Iridescence } from "@/components/wrapped/Iridescence";
@@ -42,6 +43,15 @@ async function HeroDemoBadge() {
   return <DemoBadge className="text-cream" />;
 }
 
+/**
+ * Hero'daki ikinci düğmenin yuvası: gerçek bağlantı, kapalı durum ve akış beklenirken
+ * gösterilen yer tutucu aynı kutuyu paylaşır (mobilde ızgara hücresini doldurur,
+ * geniş ekranda aynı yükseklik), böylece içerik geldiğinde düzen kaymaz.
+ */
+const CTA_SLOT_CLASS = "h-12 w-full rounded-full sm:h-13 sm:w-auto";
+
+const CTA_LINK_CLASS = `${CTA_SLOT_CLASS} inline-flex animate-fade-in items-center justify-center whitespace-nowrap border border-salmon/70 px-4 text-[15px] font-semibold text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98] sm:px-7 sm:text-base`;
+
 async function HeroUploadCta() {
   const [statusRead, cardPathRead] = await Promise.all([
     guardedRead("server_misconfigured", () => getUploadStatus()),
@@ -54,7 +64,7 @@ async function HeroUploadCta() {
     return (
       <Link
         href={cardPath}
-        className="inline-flex h-12 items-center rounded-full border border-salmon/70 px-5 text-[15px] font-semibold sm:h-13 sm:px-7 sm:text-base text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
+        className={CTA_LINK_CLASS}
       >
         Kartını gör
       </Link>
@@ -65,7 +75,7 @@ async function HeroUploadCta() {
     return (
       <Link
         href="/yukle"
-        className="inline-flex h-12 items-center rounded-full border border-salmon/70 px-5 text-[15px] font-semibold sm:h-13 sm:px-7 sm:text-base text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
+        className={CTA_LINK_CLASS}
       >
         Wrapped’ını yükle
       </Link>
@@ -75,9 +85,9 @@ async function HeroUploadCta() {
   return (
     <span
       aria-disabled="true"
-      className="inline-flex items-center gap-2.5 py-1 text-sm font-medium text-salmon/85 sm:h-13 sm:rounded-full sm:border sm:border-salmon/30 sm:px-5 sm:py-0"
+      className={`${CTA_SLOT_CLASS} inline-flex animate-fade-in items-center justify-center gap-2 border border-salmon/30 px-3 text-center text-[13px] font-medium leading-tight text-salmon/85 sm:gap-2.5 sm:px-5 sm:text-sm`}
     >
-      <span aria-hidden="true" className="size-2 rounded-full bg-salmon/70" />
+      <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-salmon/70" />
       Yükleme yakında açılıyor
     </span>
   );
@@ -87,7 +97,8 @@ function UploadCtaFallback() {
   return (
     <span
       aria-hidden="true"
-      className="inline-flex h-12 w-44 rounded-full border border-salmon/20 sm:h-13"
+      data-testid="hero-cta-placeholder"
+      className={`${CTA_SLOT_CLASS} inline-flex border border-salmon/20 sm:w-48`}
     />
   );
 }
@@ -109,15 +120,6 @@ async function Participation() {
       totalMinutes={stats.totalMinutes}
       years={years}
     />
-  );
-}
-
-function ParticipationFallback() {
-  return (
-    <div aria-hidden="true">
-      <div className="h-[clamp(4.5rem,20vw,9rem)] w-3/4 rounded-xl bg-salmon/10" />
-      <div className="mt-4 h-10 w-2/3 rounded-xl bg-salmon/10" />
-    </div>
   );
 }
 
@@ -153,7 +155,7 @@ export default function Home() {
             variant="wave"
             className="absolute -bottom-[30%] -right-[40%] -z-10 h-[90%] w-[120%] rotate-180 opacity-60"
           />
-          <Suspense fallback={<ParticipationFallback />}>
+          <Suspense fallback={<ParticipationSkeleton />}>
             <Participation />
           </Suspense>
         </div>

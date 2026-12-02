@@ -15,13 +15,18 @@ const archivo = localFont({
   adjustFontFallback: "Arial",
 });
 
-/** Wrapped başlıkları: Archivo genişlik ekseni 125 (expanded), 800 ağırlık; hero LCP fontu. */
+/**
+ * Wrapped başlıkları: Archivo genişlik ekseni 125 (expanded), 800 ağırlık; hero LCP fontu.
+ * `optional` + ön yükleme: font ilk boyamaya yetişirse kullanılır, yetişmezse o sayfa
+ * görüntülemesinde yedek font kalır. `swap` ilk boyamadan sonra başlığı yeniden
+ * akıtıyor, mobilde hero satır sayısı değişip altındaki her şey zıplıyordu.
+ */
 const archivoExpanded = localFont({
   src: "./fonts/archivo-expanded-800.woff2",
   weight: "800",
   style: "normal",
   variable: "--font-archivo-expanded",
-  display: "swap",
+  display: "optional",
   preload: true,
   adjustFontFallback: "Arial",
 });
@@ -36,11 +41,12 @@ const archivoWide = localFont({
   adjustFontFallback: "Arial",
 });
 
+/** Gövde metni ve düğmeler; hero paragrafı ile CTA genişliği buna bağlı, aynı gerekçeyle `optional`. */
 const figtree = Figtree({
   variable: "--font-figtree",
   subsets: ["latin", "latin-ext"],
-  display: "swap",
-  preload: false,
+  display: "optional",
+  preload: true,
   adjustFontFallback: true,
 });
 

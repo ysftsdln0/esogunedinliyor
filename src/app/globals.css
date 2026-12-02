@@ -53,6 +53,7 @@
   --animate-hero-underline: hero-underline 520ms cubic-bezier(0.22, 1, 0.36, 1) 300ms backwards;
   --animate-hero-burst: hero-burst 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   --animate-iridescent-drift: iridescent-drift 16s ease-in-out infinite alternate;
+  --animate-fade-in: fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 
   @keyframes marquee {
     from {
@@ -256,6 +257,15 @@
     }
   }
 
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
   @keyframes scroll-reveal-up {
     from {
       opacity: 0.2;
@@ -362,11 +372,15 @@
   container-type: size;
 }
 
+/*
+ * Genel `scroll-behavior: smooth` yok: Next 16 rota geçişlerinde onu artık ezmiyor,
+ * bu yüzden yenilemede kaydırma geri yüklemesi ve sayfa geçişleri ekranda kayarak
+ * oynuyordu. Yumuşak kaydırma gereken yerler `scrollIntoView` ile açıkça ister.
+ */
 html {
   background: var(--color-ink);
   color: var(--color-paper);
   -webkit-tap-highlight-color: transparent;
-  scroll-behavior: smooth;
 }
 
 body {
