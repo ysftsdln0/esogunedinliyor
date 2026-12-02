@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BrandWordmark } from "@/components/brand/BrandWordmark";
 import { SITE } from "@/config/site";
 
 export default function SenLayout({ children }: { children: ReactNode }) {
@@ -9,14 +10,14 @@ export default function SenLayout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-4">
           <Link
             href="/"
-            className="headline-x rounded-md text-sm text-salmon focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-salmon"
+            className="rounded-md text-salmon focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-salmon"
           >
-            {SITE.handle}
+            <BrandWordmark className="text-sm" handleClassName="headline-x" />
           </Link>
 
           <Link
             href="/hikaye"
-            className="inline-flex min-h-10 items-center rounded-full border border-cream/30 px-4 text-xs font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream sm:text-sm"
+            className="inline-flex min-h-10 items-center whitespace-nowrap rounded-full border border-cream/30 px-4 text-xs font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream sm:text-sm"
           >
             Kampüs hikâyesi
           </Link>

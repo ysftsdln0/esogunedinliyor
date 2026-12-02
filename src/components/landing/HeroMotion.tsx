@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BrandWordmark } from "@/components/brand/BrandWordmark";
 import {
   HeroStoryProvider,
   StartStoryButton,
@@ -35,10 +36,10 @@ export function HeroStage({ demoBadge, uploadCta }: HeroStageProps) {
 
       <header className="mx-auto flex w-full max-w-6xl animate-hero-header items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-cream">
-          <span className="headline-x text-base">{SITE.handle}</span>
+          <BrandWordmark className="text-base" handleClassName="headline-x" />
           {demoBadge}
         </div>
-        <span className="headline-x text-sm text-cream tabular-nums sm:text-base">
+        <span className="headline-x text-sm text-cream tabular-nums min-[360px]:whitespace-nowrap sm:text-base">
           Wrapped {SITE.year}
         </span>
       </header>

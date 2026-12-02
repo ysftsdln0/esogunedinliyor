@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { BrandWordmark } from "@/components/brand/BrandWordmark";
 import { EqualizerBars } from "@/components/story/StoryDecor";
 import * as ui from "@/components/upload/ui";
 import { UploadFlow } from "@/components/upload/UploadFlow";
@@ -131,9 +132,10 @@ export default function UploadPage() {
               className="h-3.5"
               barClassName="w-[3px] rounded-full"
             />
-            <span className="headline-x text-sm sm:text-base">
-              {SITE.handle}
-            </span>
+            <BrandWordmark
+              className="text-sm sm:text-base"
+              handleClassName="headline-x"
+            />
           </Link>
 
           <Link
