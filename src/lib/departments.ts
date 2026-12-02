@@ -12,6 +12,16 @@ export const OTHER_DEPARTMENT_SUFFIX = "-diger";
 /** Bölüm kimliği için en fazla karakter (fakülte kimliğiyle aynı sınır). */
 export const MAX_DEPARTMENT_ID_LENGTH = 64;
 
+/**
+ * Bölümün kampüs hikâyesindeki durumu (`departmentVisibility`, `src/server/stats-math.ts`):
+ * - `visible`: yayımlanır.
+ * - `other`: fakültenin "Diğer bölüm" satırı; hiç yayımlanmaz.
+ * - `below-threshold`: 10 kişilik gizlilik eşiğinin altında.
+ * - `complementary`: eşiği geçer ama yayımlanırsa fakülte farkından eşik altı bir
+ *   artık grup (Diğer + eşik altı bölümler + bölümsüz eski gönderimler) açığa çıkar.
+ */
+export type DepartmentVisibility = "visible" | "other" | "below-threshold" | "complementary";
+
 /** Bölüm bir fakültenin "Diğer bölüm" satırı mı. */
 export function isOtherDepartment(departmentId: string): boolean {
   return departmentId.endsWith(OTHER_DEPARTMENT_SUFFIX);

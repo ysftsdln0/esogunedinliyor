@@ -254,11 +254,15 @@ export function validateUploadForm(
     fieldErrors.facultyId = "Geçerli bir fakülte seç.";
   }
 
-  // Bölüm: zorunlu ve seçilen fakülteye ait olmalı
+  // Bölüm: zorunlu ve seçilen fakülteye ait olmalı. Boş/uzun değer şema hatasıdır
+  // (fakülteden bağımsız); fakülteye aitlik ise sunucudaki gibi yalnızca fakülte
+  // geçerliyse denetlenir, böylece geçersiz fakültede ek bir bölüm hatası çıkmaz.
   if (values.departmentId.length === 0) {
     fieldErrors.departmentId = "Bölüm seç.";
+  } else if (values.departmentId.length > MAX_DEPARTMENT_ID_LENGTH) {
+    fieldErrors.departmentId = "Geçerli bir bölüm seç.";
   } else if (
-    values.departmentId.length > MAX_DEPARTMENT_ID_LENGTH ||
+    !fieldErrors.facultyId &&
     !faculty?.departments.some((department) => department.id === values.departmentId)
   ) {
     fieldErrors.departmentId = "Geçerli bir bölüm seç.";
