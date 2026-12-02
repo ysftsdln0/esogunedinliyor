@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  backfillCovers, coverResponse, mockCoverFetcher, sniffImageType, solidPng, storeCover, type CoverFetcher,
+  COVER_CONCURRENCY, backfillCovers, coverResponse, createCoverQueue, fetchAndStoreCovers, findMissingCovers,
+  mockCoverFetcher, sniffImageType, solidPng, storeCover, type CoverFetcher,
 } from "../../src/server/covers";
 import { sha256 } from "../../src/server/crypto";
 import { cleanupExpiredData } from "../../src/server/retention";
@@ -98,6 +99,114 @@ describe("cover pipeline on submit", () => {
     const fetcher = { fetch: vi.fn(mockCoverFetcher.fetch) };
     await submit({ covers: fetcher, ip: "198.51.100.8" }, 1);
     expect(fetcher.fetch).not.toHaveBeenCalled();
+  });
+});
+
+/** İndirmeleri `release()` çağrılana kadar bekleten, eşzamanlılığı ve çağrıları sayan sahte indirici. */
+function instrumentedFetcher(options: { delayMs?: number; gated?: boolean } = {}) {
+  let release = () => {};
+  const gate = options.gated ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve();
+  const stats = { active: 0, peak: 0, calls: new Map<string, number>() };
+  const fetcher: CoverFetcher = {
+    async fetch(url) {
+      stats.calls.set(url, (stats.calls.get(url) ?? 0) + 1);
+      stats.active += 1;
+      stats.peak = Math.max(stats.peak, stats.active);
+      try {
+        await gate;
+        if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
+        return await mockCoverFetcher.fetch(url);
+      } finally {
+        stats.active -= 1;
+      }
+    },
+  };
+  const totalCalls = () => [...stats.calls.values()].reduce((sum, count) => sum + count, 0);
+  return { fetcher, stats, release: () => release(), totalCalls };
+}
+
+describe("process-wide cover queue", () => {
+  it("never exceeds the global download cap under 50 parallel submits", async () => {
+    const { fetcher, stats, totalCalls } = instrumentedFetcher({ delayMs: 5 });
+    const coverQueue = createCoverQueue();
+    const deferred: Promise<unknown>[] = [];
+    const outcomes = await Promise.all(Array.from({ length: 50 }, (_, seed) => submitWrappedCore(
+      submitContext(db, { covers: fetcher, coverQueue, coverWaitBudgetMs: 10, waitUntil: (work) => { deferred.push(work); } }),
+      // Benzer adlar kanonik eşleşmede (pg_trgm ≥ 0,85) birleşmesin diye birbirine benzemeyen adlar.
+      submitInput({ topArtists: [1, 2, 3, 4, 5].map((rank) => sha256(`${seed}:${rank}`).toString("hex").slice(0, 16)), topTracks: [] }, seed),
+    )));
+    expect(outcomes.every(({ result }) => result.ok)).toBe(true);
+    await Promise.all(deferred);
+
+    expect(stats.peak).toBeGreaterThan(1);
+    expect(stats.peak).toBeLessThanOrEqual(COVER_CONCURRENCY);
+    expect(totalCalls()).toBe(250);
+    expect(await db.select({ id: coverImages.id }).from(coverImages)).toHaveLength(250);
+    expect(coverQueue.activeCount).toBe(0);
+    expect(coverQueue.pendingCount).toBe(0);
+  });
+
+  it("shares one download between concurrent submits of the same artist", async () => {
+    const { fetcher, stats, release } = instrumentedFetcher({ gated: true });
+    const coverQueue = createCoverQueue();
+    const deferred: Promise<unknown>[] = [];
+    const context = (ip: string) => submitContext(db, {
+      covers: fetcher, coverQueue, ip, coverWaitBudgetMs: 10, waitUntil: (work) => { deferred.push(work); },
+    });
+    // Aynı sanatçı/şarkılar, farklı içerik (dakika): ikinci gönderim ilkinin indirmelerine katılır.
+    const outcomes = await Promise.all([
+      submitWrappedCore(context("198.51.100.20"), submitInput({}, 0)),
+      submitWrappedCore(context("198.51.100.21"), submitInput({}, 1)),
+    ]);
+    expect(outcomes.every(({ result }) => result.ok)).toBe(true);
+    expect(deferred).toHaveLength(2);
+
+    release();
+    await Promise.all(deferred);
+    expect(stats.calls.size).toBe(7);
+    expect([...stats.calls.values()].every((count) => count === 1)).toBe(true);
+    expect(await db.select({ id: coverImages.id }).from(coverImages)).toHaveLength(7);
+  });
+
+  it("skips a queued cover that was stored while it waited", async () => {
+    await submit({ covers: failingFetcher });
+    const [submission] = await db.select({ id: submissions.id }).from(submissions);
+    const artistRows = await db.select({ artistId: submissionArtists.artistId }).from(submissionArtists)
+      .where(eq(submissionArtists.submissionId, submission.id));
+    const targets = await findMissingCovers(db, { artistIds: artistRows.map(({ artistId }) => artistId), trackIds: [] });
+    expect(targets).toHaveLength(5);
+
+    const { fetcher, stats, release } = instrumentedFetcher({ gated: true });
+    const coverQueue = createCoverQueue({ concurrency: 1 });
+    const work = fetchAndStoreCovers(db, fetcher, targets, BASE_NOW, coverQueue);
+    // İlk hedef indiriliyor; sıradaki ikinci hedefi başka bir yol saklıyor.
+    await storeCover(db, targets[1], { contentType: "image/png", bytes: solidPng(4, [1, 2, 3]) });
+    release();
+    expect(await work).toEqual({ stored: 4, failed: 0 });
+    expect(stats.calls.has(targets[1].sourceUrl)).toBe(false);
+    expect(stats.calls.size).toBe(4);
+  });
+
+  it("drops new covers with a queue_full event when the pending queue is full", async () => {
+    const { fetcher, release } = instrumentedFetcher({ gated: true });
+    const coverQueue = createCoverQueue({ concurrency: 1, maxPending: 2 });
+    const deferred: Promise<unknown>[] = [];
+    const { cardPath } = await submit({
+      covers: fetcher, coverQueue, coverWaitBudgetMs: 10, waitUntil: (work) => { deferred.push(work); },
+    });
+    expect(cardPath).toMatch(/^\/sen\//);
+
+    // 7 hedef: 1 çalışıyor, 2 sırada, 4 düşürüldü.
+    const dropped = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "cover_fetch_fail"));
+    expect(dropped).toHaveLength(4);
+    for (const { meta } of dropped) expect(meta).toEqual({ kind: expect.stringMatching(/^(artist|track)$/), reason: "queue_full" });
+    expect(JSON.stringify(dropped)).not.toMatch(/scdn|Sezen|Tarkan/);
+
+    release();
+    await Promise.all(deferred);
+    expect(await db.select({ id: coverImages.id }).from(coverImages)).toHaveLength(3);
+    // Düşürülenleri backfill tamamlar.
+    expect(await backfillCovers(db, mockCoverFetcher, BASE_NOW)).toEqual({ targets: 4, stored: 4, failed: 0 });
   });
 });
 

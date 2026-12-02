@@ -7,6 +7,7 @@ import { isMockExternalEnabled } from "./config";
 import { sha256 } from "./crypto";
 import { recordEvent } from "./events";
 import { logError } from "./log";
+import { KeyedTaskQueue } from "./task-queue";
 import {
   MAX_COVER_BYTES, artists, coverImages, submissionArtists, submissionTracks, tracks,
   type coverContentTypes, type coverKinds,
@@ -346,36 +347,114 @@ export interface CoverSyncSummary {
   failed: number;
 }
 
-/** Aynı anda en fazla bu kadar indirme. */
-const COVER_CONCURRENCY = 4;
+/**
+ * Süreç genelinde aynı anda en fazla bu kadar kapak indirmesi (tüm gönderimler
+ * toplamı). Dışarıya giden bağlantıları ve `cover_images` yazımlarını sınırlar.
+ */
+export const COVER_CONCURRENCY = 4;
+/**
+ * Sırada bekleyebilecek en fazla kapak. Dolunca yeni hedef sıraya alınmaz,
+ * `cover_fetch_fail` (`queue_full`) yazılır ve kart kapaksız (duotone) kalır;
+ * `npm run covers:backfill` eksikleri sonradan tamamlar. Bir gönderim en fazla
+ * 10 hedef getirir; 500 hedef 4 eşzamanlı ve 4 sn zaman aşımıyla en kötü
+ * durumda ~500 sn'de erir.
+ */
+export const COVER_MAX_PENDING = 500;
+
+/** Bir hedefin kuyruktaki sonucu. `skipped`: sıra gelince kapak zaten saklıydı. */
+export type CoverJobOutcome = "stored" | "failed" | "skipped";
+
+export type CoverDb = Pick<Db, "select" | "insert">;
+
+/** Kapak indirme kuyruğu; anahtar `tür:kimlik`, aynı sahibin indirmesi tekilleşir. */
+export type CoverQueue = KeyedTaskQueue<CoverJobOutcome>;
+
+export function createCoverQueue(options: { concurrency?: number; maxPending?: number } = {}): CoverQueue {
+  return new KeyedTaskQueue<CoverJobOutcome>({
+    concurrency: options.concurrency ?? COVER_CONCURRENCY,
+    maxPending: options.maxPending ?? COVER_MAX_PENDING,
+  });
+}
+
+const globalCoverQueue = globalThis as typeof globalThis & { wrappedCoverQueue?: CoverQueue };
 
 /**
- * Hedefleri indirip saklar. Başarısız indirme kapaksız bırakılır (arayüz duotone
- * yedeğe düşer) ve `cover_fetch_fail` olayı yazılır; olayda adres veya ad yoktur.
+ * Uygulama sürecinin tek kapak kuyruğu. Sınır süreç başınadır: üretimde Compose
+ * `app` servisi tek kopya çalışır (`deploy/README.md`). Kopya sayısı artarsa toplam
+ * eşzamanlılık kopya sayısıyla çarpılır; kopyalar arası tekilleştirme yoktur ama
+ * `storeCover` çakışmada dokunmaz, kaçan kapakları da backfill tamamlar.
+ */
+export function getCoverQueue(): CoverQueue {
+  globalCoverQueue.wrappedCoverQueue ??= createCoverQueue();
+  return globalCoverQueue.wrappedCoverQueue;
+}
+
+async function hasStoredCover(db: Pick<Db, "select">, target: Pick<CoverTarget, "kind" | "refId">): Promise<boolean> {
+  const [row] = await db.select({ id: coverImages.id }).from(coverImages)
+    .where(and(eq(coverImages.kind, target.kind), eq(coverImages.refId, target.refId))).limit(1);
+  return row !== undefined;
+}
+
+/** Tek hedef: sırası gelince hâlâ eksikse indirir ve saklar. Asla fırlatmaz. */
+async function runCoverJob(db: CoverDb, fetcher: CoverFetcher, target: CoverTarget, now: Date): Promise<CoverJobOutcome> {
+  try {
+    // Sırada beklerken başka bir iş (veya backfill) saklamış olabilir.
+    if (await hasStoredCover(db, target)) return "skipped";
+    const result = await fetcher.fetch(target.sourceUrl);
+    if (result.ok) {
+      await storeCover(db, target, result);
+      return "stored";
+    }
+    await recordEvent(db, "cover_fetch_fail", { kind: target.kind, reason: result.reason }, now);
+    return "failed";
+  } catch (error) {
+    logError("cover_sync_failed", error);
+    return "failed";
+  }
+}
+
+/**
+ * Hedefleri kuyruk üzerinden indirip saklar ve hepsi bitince döner. Başarısız
+ * indirme kapaksız bırakılır (arayüz duotone yedeğe düşer) ve `cover_fetch_fail`
+ * olayı yazılır; olayda adres veya ad yoktur. Aynı sahip için çalışan bir indirme
+ * varsa yenisi başlamaz, onun sonucu beklenir (o zaman `stored`/`failed` sayılmaz;
+ * sayaç yalnızca bu çağrının başlattığı işleri gösterir).
  */
 export async function fetchAndStoreCovers(
-  db: Pick<Db, "insert">,
+  db: CoverDb,
   fetcher: CoverFetcher,
   targets: readonly CoverTarget[],
   now: Date,
+  queue: CoverQueue = getCoverQueue(),
 ): Promise<CoverSyncSummary> {
   const summary: CoverSyncSummary = { stored: 0, failed: 0 };
-  let next = 0;
-  const worker = async () => {
-    while (next < targets.length) {
-      const target = targets[next];
-      next += 1;
-      const result = await fetcher.fetch(target.sourceUrl);
-      if (result.ok) {
-        await storeCover(db, target, result);
-        summary.stored += 1;
-      } else {
-        summary.failed += 1;
-        await recordEvent(db, "cover_fetch_fail", { kind: target.kind, reason: result.reason }, now);
-      }
+  const jobs: Promise<void>[] = [];
+  const dropped: CoverTarget[] = [];
+  for (const target of targets) {
+    let owned = false;
+    const job = queue.run(`${target.kind}:${target.refId}`, () => {
+      owned = true;
+      return runCoverJob(db, fetcher, target, now);
+    });
+    if (!job) {
+      dropped.push(target);
+      continue;
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(COVER_CONCURRENCY, targets.length) }, worker));
+    jobs.push(job.then((outcome) => {
+      if (!owned) return;
+      if (outcome === "stored") summary.stored += 1;
+      else if (outcome === "failed") summary.failed += 1;
+    }));
+  }
+  for (const target of dropped) {
+    summary.failed += 1;
+    try {
+      await recordEvent(db, "cover_fetch_fail", { kind: target.kind, reason: "queue_full" }, now);
+    } catch (error) {
+      logError("cover_sync_failed", error);
+    }
+  }
+  await Promise.all(jobs);
   return summary;
 }
 
@@ -385,19 +464,25 @@ export async function syncSubmissionCovers(
   fetcher: CoverFetcher,
   ids: { artistIds: readonly string[]; trackIds: readonly string[] },
   now: Date,
+  queue: CoverQueue = getCoverQueue(),
 ): Promise<CoverSyncSummary> {
   try {
-    return await fetchAndStoreCovers(db, fetcher, await findMissingCovers(db, ids), now);
+    return await fetchAndStoreCovers(db, fetcher, await findMissingCovers(db, ids), now, queue);
   } catch (error) {
     logError("cover_sync_failed", error);
     return { stored: 0, failed: 0 };
   }
 }
 
-/** Mevcut satırlar için: gönderimlerin başvurduğu ve kapağı eksik tüm kayıtları indirir. */
+/**
+ * Mevcut satırlar için: gönderimlerin başvurduğu ve kapağı eksik tüm kayıtları indirir.
+ * Ayrı bir süreçte (`npm run covers:backfill`) çalışır; kendi kuyruğu aynı
+ * eşzamanlılıkla sınırlıdır ama sıra sınırı yoktur, hiçbir hedef düşürülmez.
+ */
 export async function backfillCovers(db: Db, fetcher: CoverFetcher, now: Date): Promise<CoverSyncSummary & { targets: number }> {
   const targets = await findMissingCovers(db);
-  const summary = await fetchAndStoreCovers(db, fetcher, targets, now);
+  const queue = createCoverQueue({ maxPending: Number.POSITIVE_INFINITY });
+  const summary = await fetchAndStoreCovers(db, fetcher, targets, now, queue);
   return { ...summary, targets: targets.length };
 }
 

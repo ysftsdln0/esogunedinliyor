@@ -11,7 +11,7 @@ import type { PersonalStats } from "../lib/types";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { findSubmissionIdByToken } from "./card-lookup";
 import { getKvkkController } from "./config";
-import { syncSubmissionCovers, type CoverFetcher } from "./covers";
+import { syncSubmissionCovers, type CoverFetcher, type CoverQueue } from "./covers";
 import { hmac, randomToken, sha256 } from "./crypto";
 import type { Db } from "./db";
 import { recordEvent } from "./events";
@@ -165,6 +165,12 @@ export interface SubmitContext {
   catalog: MusicCatalog;
   /** Kapak indirici; gönderim kaydedildikten sonra eksik kapakları sunucuya alır. */
   covers: CoverFetcher;
+  /**
+   * Kapak indirme kuyruğu. Varsayılan süreç genelindeki kuyruk (`getCoverQueue`):
+   * tüm gönderimler toplamında sınırlı eşzamanlılık, sınırlı sıra ve aynı kapak
+   * için tek indirme. Testlerde küçük sınırlı ayrı kuyruk vermek için.
+   */
+  coverQueue?: CoverQueue;
   /**
    * Yanıt döndükten sonra da sürmesi gereken işi platforma bırakır (Next `after`).
    * Verilmezse iş yine arka planda tamamlanır ama yanıt onu beklemez.
@@ -340,7 +346,7 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   }, now);
 
   // Kapaklar: kayıttan sonra, kısa bir bekleme bütçesiyle (bkz. `COVER_WAIT_BUDGET_MS`).
-  const coverWork = syncSubmissionCovers(db, context.covers, written, now);
+  const coverWork = syncSubmissionCovers(db, context.covers, written, now, context.coverQueue);
   context.waitUntil?.(coverWork);
   await waitAtMost(coverWork, context.coverWaitBudgetMs ?? COVER_WAIT_BUDGET_MS);
 
