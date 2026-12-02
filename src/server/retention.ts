@@ -1,6 +1,6 @@
 import "server-only";
 
-import { lte } from "drizzle-orm";
+import { lte, type SQL } from "drizzle-orm";
 import { pruneBotCheckReplays } from "./bot-check";
 import { pruneUnreferencedCovers } from "./covers";
 import type { Db } from "./db";
@@ -9,13 +9,29 @@ import { events, submissions } from "./schema";
 
 const DAY_MS = 86_400_000;
 
+type DeleteDb = Pick<Db, "delete">;
+
+/**
+ * Gönderim silmenin tek yolu (saklama işi ve panelden kalıcı silme). Çağıran bunu
+ * bir transaction içinde çalıştırmalıdır. Sıralar (`submission_artists`,
+ * `submission_tracks`) ON DELETE CASCADE ile, token özeti ve içerik parmak izi
+ * satırla birlikte silinir; ardından hiçbir gönderimin başvurmadığı kapaklar
+ * (`cover_images`) temizlenir. Sanatçı/şarkı katalog satırları (`artists`,
+ * `tracks`) kişisel veri olmadığı için kalır.
+ */
+export async function removeSubmissions(tx: DeleteDb, where: SQL | undefined): Promise<{ deleted: number; coversPruned: number }> {
+  const deleted = await tx.delete(submissions).where(where).returning({ id: submissions.id });
+  const coversPruned = await pruneUnreferencedCovers(tx);
+  return { deleted: deleted.length, coversPruned };
+}
+
 /**
  * Saatlik saklama işi (`npm run cleanup`): penceresi dolan hız sınırı sayaçları
  * (`RATE_LIMITS`: `submit` 24 saat, `rejected` ve `bot_check` 1 saat, `login`
- * 15 dakika), 30 günü dolan olaylar ve 365 günü dolan gönderimler (ilişki satırları ve
- * içerik parmak izi satırla birlikte) silinir. Ardından hiçbir gönderimin başvurmadığı
- * kapak görselleri (`cover_images`) ve süresi dolan ALTCHA tekrar oynatma
- * kayıtları (`bot_check_replays`) silinir.
+ * 15 dakika), 30 günü dolan olaylar ve 365 günü dolan gönderimler
+ * (`removeSubmissions`: ilişki satırları, içerik parmak izi ve artık kullanılmayan
+ * kapak görselleriyle birlikte) silinir. Ardından süresi dolan ALTCHA tekrar
+ * oynatma kayıtları (`bot_check_replays`) silinir.
  */
 export async function cleanupExpiredData(db: Db, now: Date): Promise<void> {
   const submissionCutoff = new Date(now.getTime() - 365 * DAY_MS);
@@ -23,8 +39,7 @@ export async function cleanupExpiredData(db: Db, now: Date): Promise<void> {
   await db.transaction(async (tx) => {
     await pruneRateLimits(tx, now);
     await tx.delete(events).where(lte(events.createdAt, eventCutoff));
-    await tx.delete(submissions).where(lte(submissions.createdAt, submissionCutoff));
-    await pruneUnreferencedCovers(tx);
+    await removeSubmissions(tx, lte(submissions.createdAt, submissionCutoff));
     await pruneBotCheckReplays(tx, now);
   });
 }
