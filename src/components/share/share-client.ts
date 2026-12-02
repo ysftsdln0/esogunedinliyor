@@ -52,12 +52,20 @@ function withTimeout<T>(
   });
 }
 
+function getErrorName(error: unknown): string | null {
+  if (error instanceof Error) return error.name;
+  if (typeof DOMException !== "undefined" && error instanceof DOMException) {
+    return error.name;
+  }
+  return null;
+}
+
 async function waitForFontsReady(signal: AbortSignal): Promise<void> {
   if (typeof document === "undefined" || !("fonts" in document)) return;
   try {
     await withTimeout(document.fonts.ready, FONT_READY_TIMEOUT_MS, signal);
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (getErrorName(error) === "AbortError") {
       throw error;
     }
   }
@@ -152,6 +160,24 @@ export function shouldUseWebShare(file: File): boolean {
   return isMobileShareDevice() && canShareFile(file);
 }
 
+/**
+ * Yalnızca dokunmatik/mobil Web Share ortamında ön-render yapılmalıdır;
+ * masaüstü indirme akışı tıklama anında tetiklenir.
+ */
+export function canPreRenderWebShare(): boolean {
+  if (!isMobileShareDevice() || typeof File === "undefined") {
+    return false;
+  }
+  try {
+    const probe = new File([new Uint8Array(1)], "esogu-wrapped.png", {
+      type: "image/png",
+    });
+    return canShareFile(probe);
+  } catch {
+    return false;
+  }
+}
+
 export function downloadFile(file: File): void {
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
@@ -180,10 +206,9 @@ export async function shareOrDownload(
     await navigator.share({ files: [file], text });
     return "shared";
   } catch (error) {
-    if (error instanceof DOMException) {
-      if (error.name === "AbortError") return "cancelled";
-      if (error.name === "NotAllowedError") throw new ShareActivationError();
-    }
+    const name = getErrorName(error);
+    if (name === "AbortError") return "cancelled";
+    if (name === "NotAllowedError") throw new ShareActivationError();
     downloadFile(file);
     return "downloaded";
   }
