@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { FormEvent, RefObject } from "react";
+import { useEffect, useRef, type FormEvent, type RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
 import type { FieldConfidence } from "@/lib/ocr/types";
@@ -41,6 +41,16 @@ export interface EditableTrack {
   unread: boolean;
 }
 
+const UNREAD_BADGE_LABEL = "Okunamadı — doldur ya da sil";
+
+function isUnreadArtistBlank(artist: EditableArtist): boolean {
+  return artist.unread && !artist.value.trim();
+}
+
+function isUnreadTrackBlank(track: EditableTrack): boolean {
+  return track.unread && !track.title.trim() && !track.artist.trim();
+}
+
 interface ReviewStepProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   faculties: FacultyOption[];
@@ -64,6 +74,8 @@ interface ReviewStepProps {
   botCheckResetKey: number;
   submitting: boolean;
   submitError: ActionError<SubmitErrorCode> | null;
+  /** Her doğrulama hatasında artar; ilk hatalı alana odaklanılır. */
+  errorFocusKey: number;
   onFacultyChange: (value: string) => void;
   onClassYearChange: (value: ClassYear | "") => void;
   onMinutesChange: (value: string) => void;
@@ -107,18 +119,22 @@ function WarningTriangleIcon() {
   );
 }
 
+const BADGE_TEST_IDS = {
+  low: "low-confidence-badge",
+  missing: "missing-required-badge",
+  unread: "unread-slot-badge",
+} as const;
+
 function FieldBadge({
   kind,
   label,
 }: {
-  kind: "low" | "missing";
+  kind: keyof typeof BADGE_TEST_IDS;
   label: string;
 }) {
   return (
     <span
-      data-testid={
-        kind === "low" ? "low-confidence-badge" : "missing-required-badge"
-      }
+      data-testid={BADGE_TEST_IDS[kind]}
       className={`inline-flex items-center gap-1 rounded-md border border-ink px-2 py-0.5 text-[11px] font-bold leading-tight text-ink ${
         kind === "low" ? "bg-orange/35" : "bg-pink/35"
       }`}
@@ -157,6 +173,7 @@ export function ReviewStep({
   botCheckResetKey,
   submitting,
   submitError,
+  errorFocusKey,
   onFacultyChange,
   onClassYearChange,
   onMinutesChange,
@@ -176,6 +193,18 @@ export function ReviewStep({
   onSubmit,
 }: ReviewStepProps) {
   const fieldErrors = submitError?.fieldErrors ?? {};
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Doğrulama hatasından sonra ilk hatalı alanı görünür yapıp odaklan.
+  useEffect(() => {
+    if (errorFocusKey === 0) return;
+    const firstInvalid = formRef.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"]',
+    );
+    if (!firstInvalid) return;
+    firstInvalid.scrollIntoView({ block: "center", behavior: "smooth" });
+    firstInvalid.focus({ preventScroll: true });
+  }, [errorFocusKey]);
 
   const minutesMissing = missingMinutesFromOcr && !minutesInput.trim();
   const minutesLow = minutesConfidence === "low" && Boolean(minutesInput.trim());
@@ -188,7 +217,11 @@ export function ReviewStep({
     (minutesLow ? 1 : 0) +
     (genreLow ? 1 : 0) +
     artists.filter((a) => a.confidence === "low" && Boolean(a.value.trim())).length +
-    tracks.filter((t) => t.confidence === "low").length;
+    tracks.filter((t) => t.confidence === "low" && !isUnreadTrackBlank(t)).length;
+
+  const unreadCount =
+    artists.filter(isUnreadArtistBlank).length +
+    tracks.filter(isUnreadTrackBlank).length;
 
   const missingRequiredCount =
     (minutesMissing ? 1 : 0) +
@@ -201,8 +234,19 @@ export function ReviewStep({
 
   const hasWrongYear = ocrYear !== null && ocrYear !== EXPECTED_WRAPPED_YEAR;
 
+  const attentionParts = [
+    lowConfidenceCount > 0 ? `${lowConfidenceCount} alanda okuma kesin değil` : null,
+    unreadCount > 0 ? `${unreadCount} sıra görsellerden okunamadı` : null,
+    missingRequiredCount > 0 ? `${missingRequiredCount} zorunlu alan eksik` : null,
+  ].filter((part): part is string => part !== null);
+  const attentionAction =
+    unreadCount > 0 || missingRequiredCount > 0
+      ? "İşaretli boş alanları tamamla ya da gereksiz satırı sil; “Kontrol et” etiketli yerleri görselle karşılaştır."
+      : "“Kontrol et” etiketli yerleri görselle karşılaştır.";
+
   return (
     <form
+      ref={formRef}
       onSubmit={onSubmit}
       noValidate
       className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-5 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8"
@@ -234,8 +278,7 @@ export function ReviewStep({
       {entryMethod === "ocr" &&
         (hasWrongYear ||
           unreadableNotices.length > 0 ||
-          lowConfidenceCount > 0 ||
-          missingRequiredCount > 0) && (
+          attentionParts.length > 0) && (
           <div className="space-y-2.5">
             {hasWrongYear && (
               <div
@@ -272,7 +315,7 @@ export function ReviewStep({
               </div>
             )}
 
-            {(lowConfidenceCount > 0 || missingRequiredCount > 0) && (
+            {attentionParts.length > 0 && (
               <div
                 role="status"
                 data-testid="ocr-attention-banner"
@@ -282,11 +325,7 @@ export function ReviewStep({
                   <WarningTriangleIcon />
                 </span>
                 <p>
-                  {lowConfidenceCount > 0 && missingRequiredCount > 0
-                    ? `${lowConfidenceCount} alanda okuma kesin değil, ${missingRequiredCount} zorunlu alan eksik. İşaretli yerleri gönderimden önce kontrol et.`
-                    : lowConfidenceCount > 0
-                      ? `${lowConfidenceCount} alanda okuma kesin değil. “Kontrol et” etiketli yerleri görselle karşılaştır.`
-                      : `${missingRequiredCount} zorunlu alan görsellerden okunamadı. İşaretli boş alanları tamamla veya gereksiz satırı sil.`}
+                  {attentionParts.join(", ")}. {attentionAction}
                 </p>
               </div>
             )}
@@ -538,8 +577,11 @@ export function ReviewStep({
           {artists.map((artist, index) => {
             const rowError = fieldErrors[`topArtists.${index}`];
             const isBlank = !artist.value.trim();
+            const isUnread = isUnreadArtistBlank(artist);
             const isRequiredBlank =
-              isBlank && (artists.length === 1 || !hasAnyNonBlankArtist);
+              isBlank &&
+              !isUnread &&
+              (artists.length === 1 || !hasAnyNonBlankArtist);
             const isLow = artist.confidence === "low" && !isBlank;
             const hintId = `artist-hint-${artist.id}`;
             const errorId = `artist-error-${artist.id}`;
@@ -548,8 +590,9 @@ export function ReviewStep({
               <li
                 key={artist.id}
                 data-confidence={isLow ? "low" : undefined}
+                data-unread={isUnread || undefined}
                 className={`space-y-2 rounded-xl border-2 p-2.5 sm:p-3 ${
-                  rowError || isRequiredBlank
+                  rowError || isRequiredBlank || isUnread
                     ? "border-orange bg-orange/10"
                     : isLow
                       ? "border-orange bg-orange/10"
@@ -569,15 +612,19 @@ export function ReviewStep({
                       type="text"
                       aria-label={`${index + 1}. sanatçı`}
                       maxLength={MAX_NAME_LENGTH}
-                      placeholder={`${index + 1}. sanatçı adı`}
+                      placeholder={
+                        isUnread
+                          ? `${index + 1}. sıra okunamadı — doldur`
+                          : `${index + 1}. sanatçı adı`
+                      }
                       value={artist.value}
                       data-confidence={isLow ? "low" : undefined}
-                      aria-required={isRequiredBlank || undefined}
+                      aria-required={isRequiredBlank || isUnread || undefined}
                       aria-invalid={Boolean(rowError) || undefined}
                       aria-describedby={
                         rowError
                           ? errorId
-                          : isLow || isRequiredBlank
+                          : isLow || isRequiredBlank || isUnread
                             ? hintId
                             : undefined
                       }
@@ -585,7 +632,7 @@ export function ReviewStep({
                         onArtistChange(artist.id, event.target.value)
                       }
                       className={`h-10 min-w-0 flex-1 rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                        rowError || isRequiredBlank || isLow
+                        rowError || isRequiredBlank || isUnread || isLow
                           ? "border-orange"
                           : "border-ink"
                       }`}
@@ -625,7 +672,18 @@ export function ReviewStep({
                   </div>
                 </div>
 
-                {rowError ? (
+                {isUnread ? (
+                  <div
+                    id={rowError ? errorId : hintId}
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-ink/85 sm:pl-16"
+                  >
+                    <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
+                    <span className={rowError ? "font-semibold text-ink" : undefined}>
+                      {rowError ??
+                        "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz ya da satırı sil."}
+                    </span>
+                  </div>
+                ) : rowError ? (
                   <p
                     id={errorId}
                     className="flex items-center gap-1 pl-7 text-xs font-semibold text-ink sm:pl-16"
@@ -710,7 +768,8 @@ export function ReviewStep({
                 !track.artist.trim();
               const needsTitle =
                 Boolean(track.artist.trim()) && !track.title.trim();
-              const isLow = track.confidence === "low";
+              const isUnread = isUnreadTrackBlank(track);
+              const isLow = track.confidence === "low" && !isUnread;
               const titleErrorId = `track-title-err-${track.id}`;
               const artistErrorId = `track-artist-err-${track.id}`;
               const trackHintId = `track-hint-${track.id}`;
@@ -719,8 +778,14 @@ export function ReviewStep({
                 <li
                   key={track.id}
                   data-confidence={isLow ? "low" : undefined}
+                  data-unread={isUnread || undefined}
                   className={`space-y-2.5 rounded-xl border-2 p-3 ${
-                    titleErr || artistErr || needsArtist || needsTitle || isLow
+                    titleErr ||
+                    artistErr ||
+                    needsArtist ||
+                    needsTitle ||
+                    isUnread ||
+                    isLow
                       ? "border-orange bg-orange/10"
                       : "border-ink/20 bg-ink/[0.02]"
                   }`}
@@ -730,6 +795,9 @@ export function ReviewStep({
                       <span className="text-xs font-bold text-ink/75 tabular-nums">
                         #{index + 1} şarkı
                       </span>
+                      {isUnread && (
+                        <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
+                      )}
                       {isLow && <FieldBadge kind="low" label="Kontrol et" />}
                       {needsArtist && (
                         <FieldBadge kind="missing" label="Sanatçı eksik" />
@@ -776,14 +844,17 @@ export function ReviewStep({
                         type="text"
                         aria-label={`${index + 1}. şarkı adı`}
                         maxLength={MAX_NAME_LENGTH}
-                        placeholder="Şarkı adı"
+                        placeholder={
+                          isUnread ? "Sıra okunamadı — şarkı adını yaz" : "Şarkı adı"
+                        }
                         value={track.title}
                         data-confidence={isLow ? "low" : undefined}
+                        aria-required={isUnread || undefined}
                         aria-invalid={Boolean(titleErr) || undefined}
                         aria-describedby={
                           titleErr
                             ? titleErrorId
-                            : isLow
+                            : isLow || isUnread
                               ? trackHintId
                               : undefined
                         }
@@ -791,7 +862,7 @@ export function ReviewStep({
                           onTrackTitleChange(track.id, event.target.value)
                         }
                         className={`h-10 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                          titleErr || needsTitle || isLow
+                          titleErr || needsTitle || isUnread || isLow
                             ? "border-orange"
                             : "border-ink"
                         }`}
@@ -823,7 +894,7 @@ export function ReviewStep({
                         aria-describedby={
                           artistErr
                             ? artistErrorId
-                            : needsArtist || isLow
+                            : needsArtist || isUnread || isLow
                               ? trackHintId
                               : undefined
                         }
@@ -831,7 +902,7 @@ export function ReviewStep({
                           onTrackArtistChange(track.id, event.target.value)
                         }
                         className={`h-10 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                          artistErr || needsArtist || isLow
+                          artistErr || needsArtist || isUnread || isLow
                             ? "border-orange"
                             : "border-ink"
                         }`}
@@ -848,14 +919,16 @@ export function ReviewStep({
                     </div>
                   </div>
 
-                  {(needsArtist || isLow) && !artistErr && !titleErr && (
+                  {(needsArtist || isUnread || isLow) && !artistErr && !titleErr && (
                     <p
                       id={trackHintId}
                       className="text-xs font-medium text-ink/80"
                     >
-                      {needsArtist
-                        ? "Sanatçı okunamadı; doldur veya bu şarkıyı sil."
-                        : "Okuma kesin değil — görselle karşılaştır."}
+                      {isUnread
+                        ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz ya da satırı sil."
+                        : needsArtist
+                          ? "Sanatçı okunamadı; doldur veya bu şarkıyı sil."
+                          : "Okuma kesin değil — görselle karşılaştır."}
                     </p>
                   )}
                 </li>

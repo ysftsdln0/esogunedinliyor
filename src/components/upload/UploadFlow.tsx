@@ -147,6 +147,7 @@ export function UploadFlow({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] =
     useState<ActionError<SubmitErrorCode> | null>(null);
+  const [errorFocusKey, setErrorFocusKey] = useState(0);
 
   // Step 4 (Success)
   const [submitted, setSubmitted] = useState<{
@@ -621,6 +622,7 @@ export function UploadFlow({
 
     if (!validation.ok) {
       setSubmitError(validation.error);
+      setErrorFocusKey((k) => k + 1);
       return;
     }
 
@@ -641,6 +643,7 @@ export function UploadFlow({
           ),
         };
         setSubmitError(remappedError);
+        if (remappedError.fieldErrors) setErrorFocusKey((k) => k + 1);
         setBotCheckResetKey((k) => k + 1);
         return;
       }
@@ -949,6 +952,7 @@ export function UploadFlow({
           botCheckResetKey={botCheckResetKey}
           submitting={submitting}
           submitError={submitError}
+          errorFocusKey={errorFocusKey}
           onFacultyChange={(value) => {
             setFacultyId(value);
             clearFieldError(["facultyId"]);
