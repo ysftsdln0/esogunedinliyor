@@ -6,6 +6,7 @@ import {
   parseWrappedOcr,
   preprocessRgbaColorAccent,
   preprocessRgbaPrimary,
+  selectSecondPassVariant,
   tesseractPageToOcrPage,
   type OcrPage,
 } from "@/lib/ocr";
@@ -179,22 +180,23 @@ export function isCloseNameMatch(actual: string | null | undefined, expected: st
 }
 
 export interface RecognizedPass {
-  pass: "primary" | "accent";
+  pass: "primary" | "accent" | "primary-unmasked";
   page: OcrPage;
 }
 
 /**
  * Tarayıcıdaki `runOcr` ile aynı geçiş mantığı: önce birinci geçiş (gri + ters çevirme + germe +
- * grafik bastırma); renkli görselde taslak zayıfsa renk vurgusu geçişi ve puanı yüksek olan seçilir.
+ * grafik bastırma); taslak zayıfsa `selectSecondPassVariant` ile seçilen ikinci geçiş (renk vurgusu
+ * ya da maskesiz gri) ve puanı yüksek olan seçilir.
  */
 export async function recognizeLikeRunOcr(
   worker: Worker,
   png: Buffer,
 ): Promise<{ chosen: RecognizedPass; passes: RecognizedPass[] }> {
   const decoded = decodePngToRgba(png);
-  const primaryData = preprocessRgbaPrimary(decoded.rgba, decoded.width, decoded.height).data;
+  const primaryPre = preprocessRgbaPrimary(decoded.rgba, decoded.width, decoded.height);
   const primaryResult = await worker.recognize(
-    encodeRgbaToPng(primaryData, decoded.width, decoded.height),
+    encodeRgbaToPng(primaryPre.data, decoded.width, decoded.height),
     {},
     { text: true, blocks: true },
   );
@@ -205,24 +207,31 @@ export async function recognizeLikeRunOcr(
   const passes: RecognizedPass[] = [primary];
   const draft1 = parseWrappedOcr([primary.page]);
 
-  if (!hasChromaticContent(decoded.rgba) || !shouldRunColorSecondPass(draft1)) {
+  const variant = selectSecondPassVariant(hasChromaticContent(decoded.rgba), primaryPre.maskedRegions);
+  if (variant === null || !shouldRunColorSecondPass(draft1)) {
     return { chosen: primary, passes };
   }
 
-  const accentData = preprocessRgbaColorAccent(decoded.rgba, decoded.width, decoded.height);
-  const accentResult = await worker.recognize(
-    encodeRgbaToPng(accentData, decoded.width, decoded.height),
+  const secondData =
+    variant === "primary-unmasked"
+      ? preprocessRgbaPrimary(decoded.rgba, decoded.width, decoded.height, { suppressGraphics: false })
+          .data
+      : preprocessRgbaColorAccent(decoded.rgba, decoded.width, decoded.height, {
+          suppressGraphics: variant !== "accent-unmasked",
+        });
+  const secondResult = await worker.recognize(
+    encodeRgbaToPng(secondData, decoded.width, decoded.height),
     {},
     { text: true, blocks: true },
   );
-  const accent: RecognizedPass = {
-    pass: "accent",
-    page: tesseractPageToOcrPage(accentResult.data, decoded.width, decoded.height),
+  const second: RecognizedPass = {
+    pass: variant === "primary-unmasked" ? "primary-unmasked" : "accent",
+    page: tesseractPageToOcrPage(secondResult.data, decoded.width, decoded.height),
   };
-  passes.push(accent);
-  const draft2 = parseWrappedOcr([accent.page]);
+  passes.push(second);
+  const draft2 = parseWrappedOcr([second.page]);
   return {
-    chosen: draftQualityScore(draft2) > draftQualityScore(draft1) ? accent : primary,
+    chosen: draftQualityScore(draft2) > draftQualityScore(draft1) ? second : primary,
     passes,
   };
 }

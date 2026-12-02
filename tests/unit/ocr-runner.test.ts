@@ -101,6 +101,8 @@ describe("runOcr", () => {
         height: 1920,
         primary: new Blob(["ok"], { type: "image/png" }),
         hasChromaticContent: false,
+        primaryMaskedRegions: 0,
+        secondPassVariant: null,
         createSecondary: vi.fn(),
       });
 
@@ -160,6 +162,8 @@ describe("runOcr", () => {
       height: 1920,
       primary: new Blob(["pass1"], { type: "image/png" }),
       hasChromaticContent: true,
+      primaryMaskedRegions: 0,
+      secondPassVariant: "accent-masked",
       createSecondary,
     });
 
@@ -197,6 +201,8 @@ describe("runOcr", () => {
       height: 1920,
       primary: new Blob(["pass1"], { type: "image/png" }),
       hasChromaticContent: true,
+      primaryMaskedRegions: 0,
+      secondPassVariant: "accent-masked",
       createSecondary,
     });
 
@@ -213,6 +219,41 @@ describe("runOcr", () => {
       "Delta Street",
       "Echo Park",
     ]);
+  });
+
+  it("re-reads a grayscale image without the graphic mask when masking may have erased content", async () => {
+    const terminate = vi.fn().mockResolvedValue(undefined);
+    const createSecondary = vi.fn().mockResolvedValue(new Blob(["unmasked"], { type: "image/png" }));
+    // Maskeli geçiş kalın dev rakamları sildi; maskesiz geçiş sayıyı okur
+    const recognize = vi
+      .fn()
+      .mockResolvedValueOnce(makeTesseractResult([{ text: "Minutes Listened", confidence: 95, y: 300 }]))
+      .mockResolvedValueOnce(
+        makeTesseractResult([
+          { text: "Minutes Listened", confidence: 95, y: 300 },
+          { text: "48,275", confidence: 93, y: 360 },
+        ]),
+      );
+
+    mockCreateWorker.mockResolvedValue({ recognize, terminate });
+    mockPreprocessImageFile.mockResolvedValueOnce({
+      width: 1080,
+      height: 1920,
+      primary: new Blob(["masked"], { type: "image/png" }),
+      hasChromaticContent: false,
+      primaryMaskedRegions: 1,
+      secondPassVariant: "primary-unmasked",
+      createSecondary,
+    });
+
+    const draft = await runOcr([makeDummyFile("minutes.png")], {
+      onProgress: () => {},
+      signal: new AbortController().signal,
+    });
+
+    expect(createSecondary).toHaveBeenCalledTimes(1);
+    expect(recognize).toHaveBeenCalledTimes(2);
+    expect(draft.minutes).toEqual({ value: 48275, confidence: "high" });
   });
 
   it("throws typed Turkish OcrError on empty files, abort, and worker init failure", async () => {
@@ -268,6 +309,8 @@ describe("runOcr", () => {
       height: 1200,
       primary: new Blob(["ok"], { type: "image/png" }),
       hasChromaticContent: false,
+      primaryMaskedRegions: 0,
+      secondPassVariant: null,
       createSecondary: vi.fn(),
     });
 

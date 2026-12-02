@@ -70,5 +70,14 @@
     "topArtists": ["Marlow Finch", "Oren Sato", "Velvet Quarry", "Juno Marsh", "Teo Vale"],
     "cardTopFanPercents": ["2%", "1%", "2%", "4%", "3%"],
     "cardGlobalFanNumbers": ["4,815,162", "27,450", "193,377", "12,004,519", "768,231"]
+  },
+  "enBigBoldMinutes": {
+    "file": "en-big-bold-minutes.png",
+    "minutesText": "48,275",
+    "minutes": 48275
+  },
+  "enPanelTopArtists": {
+    "file": "en-panel-top-artists.png",
+    "topArtists": ["Kanye West", "Jefe", "Yung Ouzo", "Drake", "Motive"]
   }
 }

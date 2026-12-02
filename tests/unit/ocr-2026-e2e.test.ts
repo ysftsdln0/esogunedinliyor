@@ -13,6 +13,8 @@ const LANG_DIR = resolve(process.cwd(), "public", "ocr", "lang");
 interface Synthetic2026Manifest {
   en2026TopSongs: { file: string; topTracks: { title: string; artist: string }[] };
   en2026TopArtists: { file: string; topArtists: string[]; cardGlobalFanNumbers: string[] };
+  enBigBoldMinutes: { file: string; minutes: number };
+  enPanelTopArtists: { file: string; topArtists: string[] };
 }
 
 interface Real2026Manifest {
@@ -111,6 +113,41 @@ describe("real tesseract.js OCR on Spotify Wrapped 2026 layouts", () => {
       expect(draft.minutes).toBeNull();
       const fanNumbers = SYNTHETIC.en2026TopArtists.cardGlobalFanNumbers.map(digitsOf);
       expect(fanNumbers).not.toContain(draft.minutes?.value);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+    90_000,
+  );
+
+  // Kapak maskesi tek geçiş olmamalı: kalın dev rakamlar ve düz renkli panel üstündeki yazı
+  // maskeli geçişte silinir, maskesiz ikinci geçiş okur
+  it(
+    "reads huge bold minute digits that the graphic mask would erase",
+    async () => {
+      const { chosen, passes } = await recognizeLikeRunOcr(
+        worker,
+        readFileSync(resolve(FIXTURE_DIR, SYNTHETIC.enBigBoldMinutes.file)),
+      );
+      const draft = parseWrappedOcr([chosen.page]);
+
+      expect(passes.map((p) => p.pass)).toEqual(["primary", "primary-unmasked"]);
+      expect(draft.minutes).toEqual({ value: SYNTHETIC.enBigBoldMinutes.minutes, confidence: "high" });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+    90_000,
+  );
+
+  it(
+    "reads a ranked list printed on a solid colour panel",
+    async () => {
+      const { chosen, passes } = await recognizeLikeRunOcr(
+        worker,
+        readFileSync(resolve(FIXTURE_DIR, SYNTHETIC.enPanelTopArtists.file)),
+      );
+      const draft = parseWrappedOcr([chosen.page]);
+
+      expect(passes).toHaveLength(2);
+      expect(draft.recognizedCards).toEqual(["top_artists"]);
+      expect(draft.topArtists.map((a) => a.value)).toEqual(SYNTHETIC.enPanelTopArtists.topArtists);
       expect(fetchSpy).not.toHaveBeenCalled();
     },
     90_000,

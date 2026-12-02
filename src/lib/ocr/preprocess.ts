@@ -9,14 +9,47 @@ export interface PrimaryPreprocessResult {
   data: Uint8ClampedArray;
   inverted: boolean;
   medianLuminance: number;
+  /** `suppressLargeGraphicRegions` ile boyanan bölge sayısı (maske kapalıysa 0) */
+  maskedRegions: number;
 }
+
+export interface PreprocessVariantOptions {
+  /** Büyük grafik bölgelerini (kapak, şerit) arka plan tonuyla boya; varsayılan `true` */
+  suppressGraphics?: boolean;
+}
+
+/**
+ * İkinci OCR geçişinin ön işleme biçimi. Görsel başına en fazla iki Tesseract geçişi koşar;
+ * birinci geçiş her zaman maskeli gri geçiştir.
+ */
+export type SecondPassVariant = "accent-masked" | "accent-unmasked" | "primary-unmasked";
 
 export interface PreprocessedImage {
   width: number;
   height: number;
   primary: Blob;
   hasChromaticContent: boolean;
+  /** Birinci geçişte maskelenen bölge sayısı */
+  primaryMaskedRegions: number;
+  /** İkinci geçiş yapılabilecekse biçimi; yoksa `null` */
+  secondPassVariant: SecondPassVariant | null;
   createSecondary: () => Promise<Blob>;
+}
+
+/**
+ * İkinci geçişin biçimini seçer. Maskeleme hiçbir zaman tek geçiş olmamalı: birinci geçiş bir
+ * bölgeyi boyadıysa (büyük kalın rakamlar, düz renkli panel üstündeki yazı da silinmiş olabilir)
+ * ikinci geçiş maskesiz koşar. Renkli görselde renk vurgusu, gri görselde maskesiz gri geçiş
+ * kullanılır. Gri ve maskelenmemiş görselde ikinci geçiş birinciyle aynı olacağından koşmaz.
+ */
+export function selectSecondPassVariant(
+  hasChromatic: boolean,
+  primaryMaskedRegions: number,
+): SecondPassVariant | null {
+  if (hasChromatic) {
+    return primaryMaskedRegions > 0 ? "accent-unmasked" : "accent-masked";
+  }
+  return primaryMaskedRegions > 0 ? "primary-unmasked" : null;
 }
 
 const HEIC_MIME_TYPES = new Set([
@@ -381,6 +414,7 @@ export function preprocessRgbaPrimary(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
+  options: PreprocessVariantOptions = {},
 ): PrimaryPreprocessResult {
   const pixelCount = width * height;
   const gray = new Uint8Array(pixelCount);
@@ -409,8 +443,9 @@ export function preprocessRgbaPrimary(
   }
 
   const data = stretchGrayscaleBuffer(gray, finalHistogram);
-  suppressLargeGraphicRegions(data, width, height);
-  return { data, inverted, medianLuminance };
+  const maskedRegions =
+    options.suppressGraphics === false ? 0 : suppressLargeGraphicRegions(data, width, height);
+  return { data, inverted, medianLuminance, maskedRegions };
 }
 
 /**
@@ -423,6 +458,7 @@ export function preprocessRgbaColorAccent(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
+  options: PreprocessVariantOptions = {},
 ): Uint8ClampedArray {
   const pixelCount = width * height;
   if (pixelCount === 0) {
@@ -477,7 +513,9 @@ export function preprocessRgbaColorAccent(
   }
 
   const data = stretchGrayscaleBuffer(gray, histogram);
-  suppressLargeGraphicRegions(data, width, height);
+  if (options.suppressGraphics !== false) {
+    suppressLargeGraphicRegions(data, width, height);
+  }
   return data;
 }
 
@@ -653,13 +691,20 @@ export async function preprocessImageFile(file: File): Promise<PreprocessedImage
     const chromatic = hasChromaticContent(originalRgba);
     const primaryResult = preprocessRgbaPrimary(originalRgba, dims.width, dims.height);
     const primaryBlob = await rgbaToPngBlob(primaryResult.data, dims.width, dims.height);
+    const secondPassVariant = selectSecondPassVariant(chromatic, primaryResult.maskedRegions);
 
     let secondaryCache: Blob | null = null;
     const createSecondary = async (): Promise<Blob> => {
       if (secondaryCache) {
         return secondaryCache;
       }
-      const secondaryRgba = preprocessRgbaColorAccent(originalRgba, dims.width, dims.height);
+      const secondaryRgba =
+        secondPassVariant === "primary-unmasked"
+          ? preprocessRgbaPrimary(originalRgba, dims.width, dims.height, { suppressGraphics: false })
+              .data
+          : preprocessRgbaColorAccent(originalRgba, dims.width, dims.height, {
+              suppressGraphics: secondPassVariant !== "accent-unmasked",
+            });
       secondaryCache = await rgbaToPngBlob(secondaryRgba, dims.width, dims.height);
       return secondaryCache;
     };
@@ -669,6 +714,8 @@ export async function preprocessImageFile(file: File): Promise<PreprocessedImage
       height: dims.height,
       primary: primaryBlob,
       hasChromaticContent: chromatic,
+      primaryMaskedRegions: primaryResult.maskedRegions,
+      secondPassVariant,
       createSecondary,
     };
   } catch {

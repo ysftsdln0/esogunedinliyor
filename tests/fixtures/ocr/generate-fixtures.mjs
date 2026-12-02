@@ -389,6 +389,43 @@ function render2026TopArtists() {
   </body></html>`;
 }
 
+// Maskeleme regresyonu: kalın ve çok büyük dakika rakamları (yoğun bloklar kapak sanılmamalı)
+function renderBigBoldMinutes() {
+  const data = EXPECTED.enBigBoldMinutes;
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: linear-gradient(160deg, #101418, #17241E); color: #FFFFFF; position: relative; }
+    .k { position: absolute; top: 300px; left: 80px; font-size: 56px; font-weight: 800; }
+    .n { position: absolute; top: 700px; left: 60px; font-size: 180px; font-weight: 900; letter-spacing: -4px; }
+    .s { position: absolute; top: 1300px; left: 80px; font-size: 48px; font-weight: 700; }
+  </style></head>
+  <body>
+    <div class="k">Minutes Listened</div>
+    <div class="n">${escapeHtml(data.minutesText)}</div>
+    <div class="s">That's 33 days</div>
+  </body></html>`;
+}
+
+// Maskeleme regresyonu: düz renkli panel üstündeki sıralı liste (panel kapak sanılıp silinmemeli)
+function renderPanelTopArtists() {
+  const rows = EXPECTED.enPanelTopArtists.topArtists
+    .map((name, idx) => `<div class="r">${idx + 1} ${escapeHtml(name)}</div>`)
+    .join("\n");
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: #121212; color: #FFFFFF; position: relative; }
+    .k { position: absolute; top: 300px; left: 80px; font-size: 64px; font-weight: 800; }
+    .p { position: absolute; top: 500px; left: 80px; width: 920px; height: 700px; background: #1ED760; color: #000000; padding: 50px; }
+    .r { font-size: 60px; font-weight: 800; line-height: 1.9; }
+  </style></head>
+  <body>
+    <div class="k">Top Artists</div>
+    <div class="p">${rows}</div>
+  </body></html>`;
+}
+
 const FIXTURES = [
   { file: EXPECTED.trTopArtists.file, html: renderTrTopArtists() },
   { file: EXPECTED.trTopSongs.file, html: renderTrTopSongs() },
@@ -398,6 +435,8 @@ const FIXTURES = [
   { file: EXPECTED.notWrapped.file, html: renderNotWrapped() },
   { file: EXPECTED.en2026TopSongs.file, html: render2026TopSongs() },
   { file: EXPECTED.en2026TopArtists.file, html: render2026TopArtists() },
+  { file: EXPECTED.enBigBoldMinutes.file, html: renderBigBoldMinutes() },
+  { file: EXPECTED.enPanelTopArtists.file, html: renderPanelTopArtists() },
 ];
 
 // İsteğe bağlı dosya adı argümanları yalnız o fikstürleri yeniden üretir:

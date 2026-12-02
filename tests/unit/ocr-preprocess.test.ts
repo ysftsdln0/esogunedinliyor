@@ -5,6 +5,7 @@ import {
   isUnsupportedHeicFile,
   preprocessRgbaColorAccent,
   preprocessRgbaPrimary,
+  selectSecondPassVariant,
   suppressLargeGraphicRegions,
 } from "@/lib/ocr";
 
@@ -150,4 +151,32 @@ describe("preprocess helpers", () => {
     expect(suppressLargeGraphicRegions(img, width, height)).toBe(0);
     expect(img).toEqual(snapshot);
   });
+
+  it("never lets the graphic mask be the only pass", () => {
+    expect(selectSecondPassVariant(true, 0)).toBe("accent-masked");
+    expect(selectSecondPassVariant(true, 2)).toBe("accent-unmasked");
+    expect(selectSecondPassVariant(false, 1)).toBe("primary-unmasked");
+    expect(selectSecondPassVariant(false, 0)).toBeNull();
+
+    // Maske kapalıyken yoğun blok olduğu gibi kalır ve maskelenen bölge sayısı 0 döner
+    const width = 400;
+    const height = 400;
+    const rgba = makeSolidRgba(width, height, 240, 240, 240);
+    for (let y = 100; y < 300; y += 1) {
+      for (let x = 100; x < 300; x += 1) {
+        const o = (y * width + x) * 4;
+        rgba[o] = 20;
+        rgba[o + 1] = 20;
+        rgba[o + 2] = 20;
+      }
+    }
+    const masked = preprocessRgbaPrimary(rgba, width, height);
+    const unmasked = preprocessRgbaPrimary(rgba, width, height, { suppressGraphics: false });
+    const centre = (200 * width + 200) * 4;
+    expect(masked.maskedRegions).toBe(1);
+    expect(unmasked.maskedRegions).toBe(0);
+    expect(masked.data[centre]).toBeGreaterThan(200);
+    expect(unmasked.data[centre]).toBeLessThan(50);
+  });
+
 });

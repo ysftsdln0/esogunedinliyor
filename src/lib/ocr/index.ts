@@ -6,7 +6,9 @@ export {
   preprocessImageFile,
   preprocessRgbaColorAccent,
   preprocessRgbaPrimary,
+  selectSecondPassVariant,
   suppressLargeGraphicRegions,
+  type SecondPassVariant,
 } from "./preprocess";
 export { runOcr, splitLineAtWideGaps, tesseractPageToOcrPage } from "./run-ocr";
 export {

@@ -405,7 +405,7 @@ export async function runOcr(files: File[], opts: RunOcrOptions): Promise<OcrDra
         continue;
       }
 
-      progressCeiling = prepared.hasChromaticContent ? 0.72 : 0.95;
+      progressCeiling = prepared.secondPassVariant !== null ? 0.72 : 0.95;
       reportProgress(i, 0.05);
 
       let chosenPage: OcrPage;
@@ -420,7 +420,9 @@ export async function runOcr(files: File[], opts: RunOcrOptions): Promise<OcrDra
         const draft1 = parseWrappedOcr([page1]);
         chosenPage = page1;
 
-        if (prepared.hasChromaticContent && shouldRunColorSecondPass(draft1)) {
+        // İkinci geçiş: renkli görselde renk vurgusu, birinci geçiş maskelediyse maskesiz biçim
+        // (bkz. `selectSecondPassVariant`); görsel başına en fazla iki Tesseract geçişi
+        if (prepared.secondPassVariant !== null && shouldRunColorSecondPass(draft1)) {
           if (signal.aborted) {
             throw createAbortError();
           }
