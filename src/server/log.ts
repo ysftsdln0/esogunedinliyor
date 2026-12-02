@@ -22,6 +22,7 @@ export const LOG_CODES = [
   "cover_sync_failed",
   "cover_read_failed",
   "covers_backfill_failed",
+  "spotify_rematch_failed",
   "bot_challenge_failed",
 ] as const;
 export type LogCode = (typeof LOG_CODES)[number];

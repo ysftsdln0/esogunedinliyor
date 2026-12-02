@@ -74,9 +74,9 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  # Tek seferlik: eski satırların kapaklarını sunucuya indirir.
-  # `docker compose --profile tools run --rm covers-backfill`
-  # i.scdn.co'ya çıkabilmesi için `default` ağına da bağlıdır (`database` ağı internal).
+  # Tek seferlik: eski satırları Spotify ile yeniden eşleştirir ve kapaklarını sunucuya indirir.
+  # `docker compose --profile tools run --rm --build covers-backfill`
+  # Spotify API'ye ve i.scdn.co'ya çıkabilmesi için `default` ağına da bağlıdır (`database` ağı internal).
   covers-backfill:
     build:
       context: .
@@ -85,6 +85,8 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
     command: ["npm", "run", "covers:backfill"]
     networks: [default, database]
     depends_on:

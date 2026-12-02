@@ -1,13 +1,21 @@
 import { loadEnvConfig } from "@next/env";
-import { backfillCovers, getCoverFetcher } from "../src/server/covers";
+import { getCoverFetcher } from "../src/server/covers";
 import { createDb } from "../src/server/db";
 import { logError } from "../src/server/log";
+import { getRematchCatalog } from "../src/server/spotify";
+import { runCoversBackfill } from "../src/server/spotify-rematch";
 
 /**
- * Kapak görseli olmayan eski satırlar için (`npm run covers:backfill`): bir gönderimin
- * başvurduğu ve Spotify kaynak adresi saklı olan her sanatçı/şarkının kapağını sunucu
- * indirir ve `cover_images`'a yazar. Tekrar çalıştırmak güvenlidir; yalnızca eksikler
- * indirilir. Başarısız indirmeler `cover_fetch_fail` olayı olarak kaydedilir.
+ * Eski satırların kapakları (`npm run covers:backfill`). İki adım:
+ *
+ * 1. Spotify yeniden eşleştirmesi: bir gönderimin başvurduğu ve `spotify_id`'si boş
+ *    (ör. Spotify anahtarları yokken gelen) sanatçı/şarkılar gönderim akışının kurallarıyla
+ *    yeniden aranır; eşleşene `spotify_id` ve kapak kaynağı yazılır. Kesin sonuçla
+ *    aranan satır işaretlenir ve bir daha aranmaz; `--retry-not-found` ile yeniden aranır.
+ * 2. Kapak indirme: kaynak adresi olup kapağı saklı olmayan her satırın kapağı indirilir.
+ *
+ * Tekrar çalıştırmak güvenlidir. Çıkış kodu: 0 başarı, 2 hata/başarısız indirme,
+ * 3 Spotify anahtarı tanımlı değil (kapak indirme yine de çalışır).
  */
 async function main() {
   loadEnvConfig(process.cwd());
@@ -16,9 +24,12 @@ async function main() {
 
   const { db, close } = createDb(url);
   try {
-    const { targets, stored, failed } = await backfillCovers(db, getCoverFetcher(), new Date());
-    console.log(`Kapak doldurma: ${targets} eksik, ${stored} indirildi, ${failed} başarısız.`);
-    if (failed > 0) process.exitCode = 2;
+    process.exitCode = await runCoversBackfill(db, {
+      catalog: getRematchCatalog(),
+      fetcher: getCoverFetcher(),
+      now: new Date(),
+      retryChecked: process.argv.includes("--retry-not-found"),
+    });
   } finally {
     await close();
   }

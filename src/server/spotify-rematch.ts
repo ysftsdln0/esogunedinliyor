@@ -1,0 +1,263 @@
+import "server-only";
+
+import { and, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { acceptArtist, acceptTrack } from "./canonical";
+import { backfillCovers, type CoverFetcher } from "./covers";
+import type { Db } from "./db";
+import { logError } from "./log";
+import { normalizeName } from "./normalize";
+import { artists, submissionArtists, submissionTracks, tracks } from "./schema";
+import type { MusicCatalog } from "./spotify";
+
+/**
+ * Spotify anahtarları yokken yazılmış sanatçı/şarkı satırları `spotify_id` ve
+ * `image_url` olmadan kalır; kapak indirme hattı (`findMissingCovers`) yalnızca
+ * kaynak adresi olan satırlara bakar. Bu modül o satırları gönderim akışının
+ * katalog fonksiyonları ve kabul kurallarıyla (`acceptArtist`/`acceptTrack`)
+ * yeniden arar, eşleşeni yazar; ardından mevcut kapak hattı eksikleri indirir.
+ *
+ * Spotify'a yalnızca sanatçı adı ve şarkı adı + sanatçı adı gider.
+ */
+
+/** Spotify art arda bu kadar kez yanıt vermezse eşleştirme durur (yanlış anahtar, kesinti). */
+export const REMATCH_MAX_CONSECUTIVE_ERRORS = 5;
+
+/** Gönderim akışının kilidi (`submitWrappedCore`); aynı `spotify_id` iki satıra yazılamasın. */
+const SUBMIT_LOCK = sql`select pg_advisory_xact_lock(hashtext('esoguwrapped:submit'))`;
+
+export interface RematchSummary {
+  candidates: number;
+  matched: number;
+  notFound: number;
+  /** Bulunan `spotify_id` başka bir satırda zaten vardı; bu satıra yazılmadı. */
+  conflicts: number;
+  /** Spotify'a ulaşılamadı veya yazım hatası; satır işaretlenmez, sonraki çalıştırmada yeniden denenir. */
+  errors: number;
+  /** Art arda hatalar nedeniyle hiç denenmeyen aday sayısı. */
+  notAttempted: number;
+}
+
+type Outcome = "matched" | "not_found" | "conflict" | "error";
+
+export interface RematchOptions {
+  now: Date;
+  /** `true` ise daha önce bulunamayan/çakışan satırlar da yeniden aranır. */
+  retryChecked?: boolean;
+}
+
+/** Hata zincirinde Postgres benzersizlik ihlali (SQLSTATE 23505) var mı. */
+function isUniqueViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
+    if ("code" in current && current.code === "23505") return true;
+    current = "cause" in current ? current.cause : null;
+  }
+  return false;
+}
+
+/**
+ * Aday: en az bir gönderimin (işaretliler dahil, `findMissingCovers` ile aynı
+ * kapsam) başvurduğu, `spotify_id`'si boş ve daha önce kesin sonuçla aranmamış satır.
+ */
+function candidateFilter(
+  table: typeof artists | typeof tracks,
+  referenced: SQL,
+  retryChecked: boolean,
+): SQL | undefined {
+  return and(isNull(table.spotifyId), referenced, retryChecked ? undefined : isNull(table.spotifyCheckedAt));
+}
+
+export async function findRematchArtists(db: Pick<Db, "select">, retryChecked = false) {
+  return db.select({ id: artists.id, name: artists.name, nameNorm: artists.nameNorm }).from(artists)
+    .where(candidateFilter(artists, sql`exists (
+      select 1 from ${submissionArtists} where ${submissionArtists.artistId} = ${artists.id})`, retryChecked))
+    .orderBy(artists.id);
+}
+
+export async function findRematchTracks(db: Pick<Db, "select">, retryChecked = false) {
+  return db.select({
+    id: tracks.id, title: tracks.title, titleNorm: tracks.titleNorm,
+    artistName: artists.name, artistNorm: artists.nameNorm,
+  }).from(tracks)
+    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .where(candidateFilter(tracks, sql`exists (
+      select 1 from ${submissionTracks} where ${submissionTracks.trackId} = ${tracks.id})`, retryChecked))
+    .orderBy(tracks.id);
+}
+
+/** Kesin sonuç: satır bir daha aranmaz (bkz. `spotify_checked_at`). */
+async function markChecked(db: Pick<Db, "update">, table: typeof artists | typeof tracks, id: string, now: Date) {
+  await db.update(table).set({ spotifyCheckedAt: now }).where(eq(table.id, id));
+}
+
+interface Match {
+  spotifyId: string;
+  imageUrl: string | null;
+  /** Gönderim akışının yeni satıra yazdığı Spotify adı ve normalize hâli. */
+  name: string;
+  norm: string;
+}
+
+/**
+ * Gönderim kilidi altında yazar. `spotify_id` başka satırdaysa o satıra dokunulmaz;
+ * bu satıra yalnızca kapak kaynağı (aynı varlık, kabul kurallarından geçti) yazılır
+ * ve işaretlenir. Satır birleştirme yapılmaz: gönderim bağlantıları ve istatistik değişmez.
+ */
+async function writeMatch(
+  db: Db,
+  table: typeof artists | typeof tracks,
+  id: string,
+  match: Match,
+  now: Date,
+): Promise<"matched" | "conflict"> {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(SUBMIT_LOCK);
+      const [taken] = await tx.select({ id: table.id }).from(table)
+        .where(and(eq(table.spotifyId, match.spotifyId), ne(table.id, id))).limit(1);
+      const imageUrl = match.imageUrl === null ? {} : { imageUrl: sql`coalesce(${table.imageUrl}, ${match.imageUrl})` };
+      if (taken) {
+        await tx.update(table).set({ ...imageUrl, spotifyCheckedAt: now }).where(eq(table.id, id));
+        return "conflict";
+      }
+      const names = table === artists
+        ? { name: match.name, nameNorm: match.norm }
+        : { title: match.name, titleNorm: match.norm };
+      await tx.update(table)
+        .set({ ...names, ...imageUrl, spotifyId: match.spotifyId, spotifyCheckedAt: now })
+        .where(and(eq(table.id, id), isNull(table.spotifyId)));
+      return "matched";
+    });
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    await markChecked(db, table, id, now);
+    return "conflict";
+  }
+}
+
+async function rematchArtist(
+  db: Db,
+  catalog: MusicCatalog,
+  row: { id: string; name: string; nameNorm: string },
+  now: Date,
+): Promise<Outcome> {
+  const raw = await catalog.searchArtist(row.name);
+  if (raw.status === "unavailable") return "error";
+  const lookup = acceptArtist(row.nameNorm, raw);
+  if (lookup.status !== "found") {
+    await markChecked(db, artists, row.id, now);
+    return "not_found";
+  }
+  const { spotifyId, name, imageUrl } = lookup.item;
+  return writeMatch(db, artists, row.id, { spotifyId, imageUrl, name, norm: normalizeName(name) || row.nameNorm }, now);
+}
+
+async function rematchTrack(
+  db: Db,
+  catalog: MusicCatalog,
+  row: { id: string; title: string; titleNorm: string; artistName: string; artistNorm: string },
+  now: Date,
+): Promise<Outcome> {
+  const raw = await catalog.searchTrack(row.title, row.artistName);
+  if (raw.status === "unavailable") return "error";
+  const lookup = acceptTrack(row.titleNorm, row.artistNorm, raw);
+  if (lookup.status !== "found") {
+    await markChecked(db, tracks, row.id, now);
+    return "not_found";
+  }
+  const { spotifyId, title, imageUrl } = lookup.item;
+  return writeMatch(db, tracks, row.id, { spotifyId, imageUrl, name: title, norm: normalizeName(title) || row.titleNorm }, now);
+}
+
+/**
+ * Adayları sırayla (eşzamanlılık 1) arar: önce sanatçılar, sonra şarkılar (şarkı
+ * araması sanatçının güncel adını kullanır). Hata süreci düşürmez; art arda
+ * `REMATCH_MAX_CONSECUTIVE_ERRORS` hata olursa kalan adaylar denenmez.
+ * Tekrar çalıştırmak güvenlidir: eşleşen satırın `spotify_id`'si, kesin sonuçlu
+ * satırın `spotify_checked_at`'i doludur; yalnızca hatalı kalanlar yeniden aranır.
+ */
+export async function rematchSpotify(db: Db, catalog: MusicCatalog, options: RematchOptions): Promise<RematchSummary> {
+  const { now } = options;
+  const retryChecked = options.retryChecked ?? false;
+  const summary: RematchSummary = { candidates: 0, matched: 0, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0 };
+  let consecutiveErrors = 0;
+  const aborted = () => consecutiveErrors >= REMATCH_MAX_CONSECUTIVE_ERRORS;
+
+  const record = (outcome: Outcome) => {
+    consecutiveErrors = outcome === "error" ? consecutiveErrors + 1 : 0;
+    if (outcome === "matched") summary.matched += 1;
+    else if (outcome === "not_found") summary.notFound += 1;
+    else if (outcome === "conflict") summary.conflicts += 1;
+    else summary.errors += 1;
+  };
+  const attempt = async (work: () => Promise<Outcome>) => {
+    if (aborted()) {
+      summary.notAttempted += 1;
+      return;
+    }
+    try {
+      record(await work());
+    } catch (error) {
+      logError("spotify_rematch_failed", error);
+      record("error");
+    }
+  };
+
+  const artistRows = await findRematchArtists(db, retryChecked);
+  summary.candidates += artistRows.length;
+  for (const row of artistRows) await attempt(() => rematchArtist(db, catalog, row, now));
+
+  // Sanatçı adları güncellenmiş olabilir; şarkı adayları ondan sonra okunur.
+  const trackRows = await findRematchTracks(db, retryChecked);
+  summary.candidates += trackRows.length;
+  for (const row of trackRows) await attempt(() => rematchTrack(db, catalog, row, now));
+  return summary;
+}
+
+export function formatRematchSummary(summary: RematchSummary): string {
+  const line = `Spotify eşleştirme: ${summary.candidates} aday, ${summary.matched} eşleşti, `
+    + `${summary.notFound} bulunamadı, ${summary.conflicts} çakışma, ${summary.errors} hata.`;
+  return summary.notAttempted > 0
+    ? `${line} Spotify'a art arda ulaşılamadı; kalan ${summary.notAttempted} aday denenmedi.`
+    : line;
+}
+
+export const MISSING_SPOTIFY_KEYS_MESSAGE = "Spotify anahtarları (SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET) tanımlı değil: "
+  + "eski satırlar Spotify ile eşleştirilemedi. Yalnızca kaynak adresi bilinen kapaklar indiriliyor. "
+  + "Anahtarları .env dosyasına ekleyip komutu yeniden çalıştırın.";
+
+/** `covers:backfill` çıkış kodları. */
+export const BACKFILL_EXIT = { ok: 0, failures: 2, missingSpotifyKeys: 3 } as const;
+
+export interface CoversBackfillOptions {
+  /** `null`: Spotify anahtarı yok; eşleştirme atlanır, çıkış kodu `missingSpotifyKeys`. */
+  catalog: MusicCatalog | null;
+  fetcher: CoverFetcher;
+  now: Date;
+  retryChecked?: boolean;
+  log?: { info(message: string): void; error(message: string): void };
+}
+
+/**
+ * `npm run covers:backfill`: önce Spotify yeniden eşleştirmesi, sonra mevcut kapak
+ * indirme hattı. Çıkış kodu: 0 başarı; 2 eşleştirme hatası, denenmeyen aday veya
+ * başarısız kapak; 3 Spotify anahtarı yok (kapaklar yine de indirilir).
+ */
+export async function runCoversBackfill(db: Db, options: CoversBackfillOptions): Promise<number> {
+  const log = options.log ?? { info: (message) => console.log(message), error: (message) => console.error(message) };
+  let exitCode: number = BACKFILL_EXIT.ok;
+
+  if (options.catalog) {
+    const rematch = await rematchSpotify(db, options.catalog, { now: options.now, retryChecked: options.retryChecked });
+    log.info(formatRematchSummary(rematch));
+    if (rematch.errors > 0 || rematch.notAttempted > 0) exitCode = BACKFILL_EXIT.failures;
+  } else {
+    log.error(MISSING_SPOTIFY_KEYS_MESSAGE);
+    exitCode = BACKFILL_EXIT.missingSpotifyKeys;
+  }
+
+  const { targets, stored, failed } = await backfillCovers(db, options.fetcher, options.now);
+  log.info(`Kapak doldurma: ${targets} eksik, ${stored} indirildi, ${failed} başarısız.`);
+  if (failed > 0 && exitCode === BACKFILL_EXIT.ok) exitCode = BACKFILL_EXIT.failures;
+  return exitCode;
+}
