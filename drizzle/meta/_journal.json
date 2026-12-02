@@ -36,6 +36,13 @@
       "when": 1796159610198,
       "tag": "0004_text_submissions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796199770001,
+      "tag": "0005_cover_images",
+      "breakpoints": true
     }
   ]
 }

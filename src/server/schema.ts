@@ -11,6 +11,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -34,6 +35,10 @@ export const artists = pgTable("artists", {
   name: text("name").notNull(),
   nameNorm: text("name_norm").notNull(),
   spotifyId: text("spotify_id").unique(),
+  /**
+   * Spotify'ın verdiği kapak kaynağı (`https://i.scdn.co/image/<hex>`). Yalnızca
+   * sunucu indirmesi için saklanır; tarayıcıya asla gönderilmez (bkz. `cover_images`).
+   */
   imageUrl: text("image_url"),
 }, (table) => [
   index("artists_name_norm_trgm_idx").using("gin", table.nameNorm.op("gin_trgm_ops")),
@@ -45,6 +50,7 @@ export const tracks = pgTable("tracks", {
   titleNorm: text("title_norm").notNull(),
   artistId: uuid("artist_id").notNull().references(() => artists.id),
   spotifyId: text("spotify_id").unique(),
+  /** Spotify kapak kaynağı; yalnızca sunucu indirmesi için (bkz. `artists.imageUrl`). */
   imageUrl: text("image_url"),
 }, (table) => [
   index("tracks_title_norm_trgm_idx").using("gin", table.titleNorm.op("gin_trgm_ops")),
@@ -105,6 +111,35 @@ export const rateLimits = pgTable("rate_limits", {
   primaryKey({ columns: [table.key, table.windowStart] }),
 ]);
 
+/** Kapak görseli sahibi: sanatçı (`artists.id`) veya şarkı (`tracks.id`). */
+export const coverKinds = ["artist", "track"] as const;
+/** Sunucunun sakladığı ve sunduğu görsel türleri (magic byte ile doğrulanır). */
+export const coverContentTypes = ["image/jpeg", "image/png", "image/webp"] as const;
+/** Tek kapak için en fazla bayt (1 MiB). */
+export const MAX_COVER_BYTES = 1_048_576;
+
+/**
+ * Sunucunun Spotify görsel CDN'inden indirip sakladığı kapaklar. Tarayıcı kapakları
+ * yalnızca `/kapak/<id>` yolundan, kendi sunucumuzdan alır. Satır yazıldıktan sonra
+ * değişmez (aynı `id` hep aynı bayt); bu yüzden yanıt `immutable` önbelleklenir.
+ * Hiçbir gönderimin başvurmadığı kapaklar saklama işinde silinir.
+ */
+export const coverImages = pgTable("cover_images", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  kind: text("kind", { enum: coverKinds }).notNull(),
+  refId: uuid("ref_id").notNull(),
+  contentType: text("content_type", { enum: coverContentTypes }).notNull(),
+  bytes: bytea("bytes").notNull(),
+  sha256: bytea("sha256").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique("cover_images_kind_ref_unique").on(table.kind, table.refId),
+  check("cover_images_kind_values", sql`${table.kind} in ('artist', 'track')`),
+  check("cover_images_content_type_values", sql`${table.contentType} in ('image/jpeg', 'image/png', 'image/webp')`),
+  check("cover_images_bytes_size", sql`octet_length(${table.bytes}) between 1 and ${sql.raw(String(MAX_COVER_BYTES))}`),
+  check("cover_images_sha256_length", sql`octet_length(${table.sha256}) = 32`),
+]);
+
 /**
  * Veritabanındaki olay türleri. `parse_ok`/`parse_fail` sunucu tarafı görsel
  * okumasından kalmıştır; artık yazılmaz, eski satırlar 30 günlük saklama ile silinir.
@@ -112,6 +147,7 @@ export const rateLimits = pgTable("rate_limits", {
 export const eventTypes = [
   "parse_ok", "parse_fail", "duplicate_rejected", "rate_limited",
   "turnstile_fail", "submit_ok", "spotify_miss", "flagged", "server_misconfigured",
+  "cover_fetch_fail",
 ] as const;
 export const eventType = pgEnum("event_type", eventTypes);
 
