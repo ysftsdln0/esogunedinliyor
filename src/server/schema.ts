@@ -198,7 +198,7 @@ export const botCheckReplays = pgTable("bot_check_replays", {
 export const eventTypes = [
   "parse_ok", "parse_fail", "duplicate_rejected", "rate_limited",
   "turnstile_fail", "submit_ok", "spotify_miss", "flagged", "server_misconfigured",
-  "cover_fetch_fail", "bot_check_fail",
+  "cover_fetch_fail", "bot_check_fail", "submission_deleted",
 ] as const;
 export const eventType = pgEnum("event_type", eventTypes);
 
