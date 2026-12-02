@@ -15,7 +15,7 @@ export function BrandWordmark({ className = "", handleClassName }: BrandWordmark
   return (
     <span className={`inline-flex flex-wrap items-baseline gap-x-[0.4em] ${className}`}>
       <span className={`leading-[inherit] ${handleClassName}`}>{SITE.handle}</span>{" "}
-      <span className="whitespace-nowrap font-sans text-[0.7em] font-semibold lowercase opacity-70">
+      <span className="whitespace-nowrap font-sans text-[0.9em] font-semibold lowercase opacity-70">
         {SITE.byline}
       </span>
     </span>
