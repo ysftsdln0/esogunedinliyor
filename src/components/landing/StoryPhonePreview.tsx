@@ -1,13 +1,8 @@
 "use client";
 
 import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
-import {
-  EqualizerBars,
-  SoundRings,
-  Sparkle,
-  Starburst,
-  WaveRibbon,
-} from "@/components/story/StoryDecor";
+import { EqualizerBars } from "@/components/story/StoryDecor";
+import { Iridescence } from "@/components/wrapped/Iridescence";
 import { SITE } from "@/config/site";
 import "./story-phone-preview.css";
 
@@ -21,15 +16,15 @@ function StoryPhoneLoading() {
     <div
       role="status"
       aria-live="polite"
-      className="absolute inset-0 flex flex-col items-center justify-center gap-[5cqw] bg-ink px-[7cqw] text-center text-paper"
+      className="absolute inset-0 flex flex-col items-center justify-center gap-[5cqw] bg-night px-[7cqw] text-center text-salmon"
     >
       <EqualizerBars
         count={5}
-        colors={["#c6f432", "#ff4fb6", "#3d2bff", "#ff7a1a", "#c6f432"]}
+        colors={["#ff7a52", "#35ec86", "#2fcaf5", "#5c6cff", "#f5a69a"]}
         className="h-[14cqw] gap-[2cqw]!"
         barClassName="w-[3.2cqw] rounded-[1cqw]"
       />
-      <p className="headline text-[11cqw] uppercase text-lime">Hazırlanıyor</p>
+      <p className="headline-x text-[8cqw]">Hazırlanıyor</p>
     </div>
   );
 }
@@ -140,83 +135,25 @@ export function StoryPhonePreview() {
     <section
       id="kampus-hikayesi"
       aria-labelledby="story-preview-title"
-      className="story-phone-section relative isolate overflow-hidden border-t-2 border-ink bg-paper text-ink"
+      className="story-phone-section grain relative isolate overflow-hidden bg-[radial-gradient(110%_70%_at_70%_100%,#3b3492_0%,#27225c_50%,#16133a_100%)] text-lilac"
     >
-      {/* Telefon bölümünün etrafındaki canlı Wrapped kenar grafikleri */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        <Starburst
-          points={14}
-          innerRatio={0.62}
-          color="#c6f432"
-          className="absolute -left-24 -top-24 size-64 opacity-80 sm:size-80"
-        />
-        <Starburst
-          points={10}
-          innerRatio={0.5}
-          color="#ff7a1a"
-          reverse
-          className="absolute -bottom-20 -right-20 size-56 opacity-75 sm:size-72"
-        />
-        <WaveRibbon
-          color="#ff4fb6"
-          className="absolute bottom-12 left-6 hidden h-7 w-48 rotate-3 opacity-85 md:block"
-        />
-        <Sparkle
-          color="#3d2bff"
-          delay="120ms"
-          className="absolute left-[44%] top-14 hidden size-8 md:block"
-        />
-        <Sparkle
-          color="#ff4fb6"
-          delay="550ms"
-          className="absolute right-[10%] top-16 size-6"
-        />
-        <Sparkle
-          color="#0b0b0b"
-          delay="820ms"
-          className="absolute bottom-16 left-[42%] hidden size-5 md:block"
-        />
-      </div>
-
       <div className="story-phone-layout">
         <div className="scroll-reveal-left relative z-10 flex flex-col items-center text-center md:items-start md:text-left">
-          <span className="mb-4 inline-flex items-center gap-2 rounded-full border-2 border-ink bg-lime px-3.5 py-1 text-xs font-bold uppercase tracking-wide text-ink shadow-[3px_3px_0_#0b0b0b]">
-            <EqualizerBars
-              count={4}
-              colors={["#3d2bff", "#ff4fb6", "#ff7a1a", "#0b0b0b"]}
-              className="h-3"
-              barClassName="w-[2.5px] rounded-full"
-            />
-            Etkileşimli önizleme
-          </span>
+          <p className="mb-3 text-base font-normal">Etkileşimli önizleme</p>
 
           <h2
             id="story-preview-title"
-            className="headline text-[clamp(2.4rem,6.5vw,6.5rem)] leading-[0.98]! uppercase"
+            className="headline-x text-[clamp(2.2rem,5.6vw,4.8rem)] leading-[1.02]!"
           >
             Kampüsün <br className="hidden md:block" />
-            <span className="text-blue">hikâyesi</span>
+            hikâyesi
           </h2>
-          <p className="mt-4 hidden max-w-xs text-base font-medium leading-relaxed text-ink/80 md:block">
-            ESOGÜ’nün müzik yılını telefonun ekranından izle — dokun, basılı tut, kartlar arasında atla.
+          <p className="mt-4 hidden max-w-xs text-base font-normal leading-relaxed text-lilac/85 md:block">
+            ESOGÜ’nün müzik yılını telefonun ekranından izle: dokun, basılı tut, kartlar arasında atla.
           </p>
-
-          <div className="mt-6 hidden flex-wrap gap-2 md:flex" aria-hidden="true">
-            <span className="rounded-lg border-2 border-ink bg-pink px-3 py-1.5 text-xs font-bold uppercase text-ink shadow-[2px_2px_0_#0b0b0b]">
-              8 renkli kart
-            </span>
-            <span className="rounded-lg border-2 border-ink bg-orange px-3 py-1.5 text-xs font-bold uppercase text-ink shadow-[2px_2px_0_#0b0b0b]">
-              Paylaşım posteri
-            </span>
-          </div>
         </div>
 
         <div ref={scene} className="story-phone-scene">
-          {/* Telefonun hemen arkasından yayılan canlı ses halkaları */}
-          <div className="pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[min(92vw,460px)] -translate-x-1/2 -translate-y-1/2 opacity-30">
-            <SoundRings color="#3d2bff" className="size-full" />
-          </div>
-
           <canvas ref={canvas} className="story-phone-model" aria-hidden="true" />
           <div
             ref={frame}
@@ -236,51 +173,24 @@ export function StoryPhonePreview() {
                   <LazyStoryStage active={inView} onClose={() => setPlaying(false)} />
                 </Suspense>
               ) : (
-                <div className="story-phone-idle relative isolate flex h-full flex-col items-center justify-center gap-[5.5cqw] overflow-hidden bg-blue px-[7cqw] text-center text-paper">
-                  {/* Ekran içi hareketli Wrapped açılış grafikleri */}
-                  <Starburst
-                    points={12}
-                    innerRatio={0.55}
-                    color="#ff4fb6"
-                    className="absolute -right-[18cqw] -top-[10cqw] -z-10 size-[52cqw] opacity-85"
-                  />
-                  <Starburst
-                    points={10}
-                    innerRatio={0.5}
-                    color="#ff7a1a"
-                    reverse
-                    className="absolute -bottom-[14cqw] -left-[16cqw] -z-10 size-[44cqw] opacity-90"
-                  />
-                  <Sparkle
-                    color="#c6f432"
-                    delay="0ms"
-                    className="absolute left-[12cqw] top-[24cqw] size-[7cqw]"
-                  />
-                  <Sparkle
-                    color="#f4f1ea"
-                    delay="450ms"
-                    className="absolute bottom-[22cqw] right-[12cqw] size-[6cqw]"
+                <div className="story-phone-idle grain relative isolate flex h-full flex-col items-center justify-end gap-[6cqw] overflow-hidden bg-night px-[7cqw] text-center text-salmon">
+                  <Iridescence
+                    variant="wave"
+                    className="absolute -left-[30cqw] -top-[30cqw] -z-10 h-[120cqw] w-[160cqw]"
                   />
 
-                  <EqualizerBars
-                    count={5}
-                    colors={["#c6f432", "#ff4fb6", "#ff7a1a", "#f4f1ea", "#c6f432"]}
-                    className="h-[11cqw] gap-[1.8cqw]!"
-                    barClassName="w-[2.4cqw] rounded-full"
-                  />
-
-                  <span className="rounded-full border border-paper/30 bg-ink/40 px-[3.5cqw] py-[1.2cqw] text-[clamp(10px,3.6cqw,13px)] font-semibold text-lime">
+                  <span className="text-[clamp(10px,3.6cqw,13px)] font-medium text-salmon/85">
                     {SITE.name} {SITE.year}
                   </span>
 
-                  <p className="headline text-[clamp(1.75rem,14.5cqw,3.6rem)] leading-[0.94]! uppercase drop-shadow-[0_3px_0_rgba(11,11,11,0.45)]">
+                  <p className="headline-x text-[clamp(1.4rem,10cqw,2.6rem)] leading-[1.02]!">
                     ESOGÜ<br />
-                    <span className="text-lime">ne dinliyor?</span>
+                    ne dinliyor?
                   </p>
 
                   <span
                     aria-hidden="true"
-                    className="story-phone-cta inline-flex min-h-11 animate-cta-pulse items-center gap-2 rounded-[3cqw] border-2 border-ink bg-lime px-[5.8cqw] py-2.5 text-[clamp(12px,4.4cqw,16px)] font-bold text-ink shadow-[4px_4px_0_#0b0b0b]"
+                    className="story-phone-cta mb-[8cqw] inline-flex min-h-11 items-center gap-2 rounded-full bg-salmon px-[6.5cqw] py-2.5 text-[clamp(12px,4.4cqw,16px)] font-semibold text-night"
                   >
                     <svg
                       width="16"

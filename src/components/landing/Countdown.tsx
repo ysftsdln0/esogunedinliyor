@@ -27,8 +27,6 @@ function splitDuration(totalSeconds: number): Unit[] {
 
 const pad = (n: number) => n.toString().padStart(2, "0");
 
-const BOX_SHADOWS = ["#c6f432", "#ff4fb6", "#ff7a1a", "#f4f1ea"] as const;
-
 export function Countdown({ target }: { target: string }) {
   const now = useSyncExternalStore<number | null>(
     subscribe,
@@ -40,7 +38,7 @@ export function Countdown({ target }: { target: string }) {
 
   if (remaining === 0) {
     return (
-      <p className="headline text-[clamp(3rem,12vw,6.5rem)] uppercase text-lime">
+      <p className="headline-x text-[clamp(2.4rem,9vw,4.5rem)] text-lilac">
         Hikâye yayında
       </p>
     );
@@ -66,22 +64,21 @@ export function Countdown({ target }: { target: string }) {
         return (
           <div
             key={label}
-            style={{ boxShadow: `4px 4px 0 ${BOX_SHADOWS[i]}` }}
-            className={`flex flex-col items-start overflow-hidden rounded-xl border-2 border-ink px-3 py-3 sm:px-4 sm:py-4 ${
-              isSeconds ? "bg-pink text-ink" : "bg-ink text-lime"
+            className={`flex flex-col items-start overflow-hidden rounded-2xl px-3 py-3 sm:px-4 sm:py-4 ${
+              isSeconds ? "bg-lilac text-indigo-deep" : "bg-indigo-deep/70 text-lilac"
             }`}
           >
             <span
               key={isSeconds ? display : label}
-              className={`headline text-[clamp(2.5rem,10vw,5rem)] tabular-nums ${
+              className={`text-[clamp(2rem,8vw,4rem)] leading-none font-bold tracking-tight tabular-nums ${
                 isSeconds && units !== null ? "animate-tick-pop" : ""
               }`}
             >
               {display}
             </span>
             <span
-              className={`mt-2 text-xs font-semibold ${
-                isSeconds ? "text-ink/80" : "text-paper/75"
+              className={`mt-2 text-xs font-medium ${
+                isSeconds ? "text-indigo-deep/80" : "text-lilac/80"
               }`}
             >
               {label}

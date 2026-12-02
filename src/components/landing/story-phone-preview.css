@@ -31,7 +31,7 @@
   height: calc(100% + 96px);
   visibility: hidden;
   pointer-events: none;
-  filter: drop-shadow(8px 18px 20px rgb(20 18 15 / 24%));
+  filter: drop-shadow(8px 18px 24px rgb(5 4 20 / 45%));
 }
 
 .story-phone-scene[data-model="ready"] .story-phone-model {
@@ -79,7 +79,7 @@
   overflow: hidden;
   container-type: size;
   border-radius: var(--screen-radius);
-  background: var(--color-ink);
+  background: var(--color-night);
 }
 
 /* Subtle specular reflection across the front glass without washing out story colors. */
@@ -171,7 +171,7 @@
 }
 
 .story-phone-play-hit:focus-visible {
-  outline: 3px solid var(--color-ink);
+  outline: 3px solid var(--color-lilac);
   outline-offset: 6px;
 }
 
@@ -184,12 +184,8 @@
   transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.story-phone-frame:has(.story-phone-play-hit:hover) .story-phone-idle {
-  background-color: #3423eb;
-}
-
-.story-phone-frame:has(.story-phone-play-hit:active) .story-phone-idle {
-  background-color: #2b1cd4;
+.story-phone-frame:has(.story-phone-play-hit:hover) .story-phone-cta {
+  background-color: #f8b8ae;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -203,7 +199,7 @@
 }
 
 .story-phone-frame:has(.story-phone-play-hit:focus-visible) .story-phone-cta {
-  outline: 2px solid var(--color-paper);
+  outline: 2px solid var(--color-cream);
   outline-offset: 4px;
 }
 
