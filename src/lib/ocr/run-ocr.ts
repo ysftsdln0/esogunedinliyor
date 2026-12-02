@@ -1,5 +1,5 @@
 import type { Page as TesseractPage, Worker as TesseractWorker } from "tesseract.js";
-import { OCR_ASSET_PATHS, OCR_LANGS } from "./assets";
+import { OCR_ASSET_PATHS, OCR_LANGS, OCR_LIMITS } from "./assets";
 import { preprocessImageFile } from "./preprocess";
 import {
   OcrError,
@@ -187,7 +187,7 @@ export function tesseractPageToOcrPage(
   return { lines, width, height };
 }
 
-function draftQualityScore(draft: OcrDraft): number {
+export function draftQualityScore(draft: OcrDraft): number {
   if (draft.recognizedCards.length === 0) return 0;
   let score = draft.recognizedCards.length * 10;
   for (const artist of draft.topArtists) {
@@ -206,10 +206,20 @@ function draftQualityScore(draft: OcrDraft): number {
   return score;
 }
 
-function shouldRunColorSecondPass(draft: OcrDraft): boolean {
+export function shouldRunColorSecondPass(draft: OcrDraft): boolean {
   if (draft.recognizedCards.length === 0) {
     return true;
   }
+  // Tek liste kartında beşten az sıra okunduysa (ör. sıra rakamı kapak yanında kayboldu)
+  // ya da sırası çıkarımla bulunan düşük güvenli öğe varsa renk geçişini de dene; puanı yüksek olan seçilir
+  const weakDedicatedList =
+    (draft.recognizedCards.includes("top_artists") &&
+      (draft.topArtists.length < OCR_LIMITS.maxListItems ||
+        draft.topArtists.some((item) => item.confidence === "low"))) ||
+    (draft.recognizedCards.includes("top_tracks") &&
+      (draft.topTracks.length < OCR_LIMITS.maxListItems ||
+        draft.topTracks.some((item) => item.confidence === "low")));
+  if (weakDedicatedList) return true;
   if (draft.recognizedCards.includes("summary")) {
     const incompleteSummary =
       draft.topArtists.length < 3 ||

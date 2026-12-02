@@ -21,6 +21,7 @@ vi.mock("@/lib/ocr/preprocess", async (importOriginal) => {
 
 import {
   runOcr,
+  shouldRunColorSecondPass,
   splitLineAtWideGaps,
   tesseractPageToOcrPage,
 } from "@/lib/ocr/run-ocr";
@@ -172,6 +173,46 @@ describe("runOcr", () => {
     expect(recognize).toHaveBeenCalledTimes(2);
     expect(draft.topGenre).toEqual({ value: "Anadolu Rock", confidence: "high" });
     expect(terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the colour pass when a dedicated top-songs card yields fewer than five rows", async () => {
+    const terminate = vi.fn().mockResolvedValue(undefined);
+    const createSecondary = vi.fn().mockResolvedValue(new Blob(["pass2"], { type: "image/png" }));
+    const fiveRows = [
+      { text: "My Top Songs", confidence: 94, y: 100 },
+      { text: "1 Alpha Road", confidence: 92, y: 200 },
+      { text: "2 Beta Lane", confidence: 92, y: 280 },
+      { text: "3 Gamma Way", confidence: 92, y: 360 },
+      { text: "4 Delta Street", confidence: 92, y: 440 },
+      { text: "5 Echo Park", confidence: 92, y: 520 },
+    ];
+    const recognize = vi
+      .fn()
+      .mockResolvedValueOnce(makeTesseractResult(fiveRows.slice(0, 4)))
+      .mockResolvedValueOnce(makeTesseractResult(fiveRows));
+
+    mockCreateWorker.mockResolvedValue({ recognize, terminate });
+    mockPreprocessImageFile.mockResolvedValueOnce({
+      width: 1080,
+      height: 1920,
+      primary: new Blob(["pass1"], { type: "image/png" }),
+      hasChromaticContent: true,
+      createSecondary,
+    });
+
+    const draft = await runOcr([makeDummyFile("songs.png")], {
+      onProgress: () => {},
+      signal: new AbortController().signal,
+    });
+
+    expect(recognize).toHaveBeenCalledTimes(2);
+    expect(draft.topTracks.map((t) => t.title)).toEqual([
+      "Alpha Road",
+      "Beta Lane",
+      "Gamma Way",
+      "Delta Street",
+      "Echo Park",
+    ]);
   });
 
   it("throws typed Turkish OcrError on empty files, abort, and worker init failure", async () => {
@@ -333,5 +374,38 @@ describe("tesseract line conversion", () => {
       confidence: 91,
       bbox: { x0: 315, y0: 394, x1: 766, y1: 440 },
     });
+  });
+
+  it("asks for the colour pass only when the first draft is weak", () => {
+    const base = {
+      topArtists: [],
+      topTracks: [],
+      minutes: null,
+      topGenre: null,
+      year: null,
+      unreadableImages: [],
+    };
+    const five = ["A1", "B2", "C3", "D4", "E5"];
+    expect(
+      shouldRunColorSecondPass({
+        ...base,
+        recognizedCards: ["top_artists"],
+        topArtists: five.map((value) => ({ value, confidence: "high" as const })),
+      }),
+    ).toBe(false);
+    expect(
+      shouldRunColorSecondPass({
+        ...base,
+        recognizedCards: ["top_artists"],
+        topArtists: five.map((value, idx) => ({ value, confidence: idx === 4 ? ("low" as const) : ("high" as const) })),
+      }),
+    ).toBe(true);
+    expect(
+      shouldRunColorSecondPass({
+        ...base,
+        recognizedCards: ["top_tracks"],
+        topTracks: five.slice(0, 3).map((title) => ({ title, artist: "X", confidence: "high" as const })),
+      }),
+    ).toBe(true);
   });
 });
