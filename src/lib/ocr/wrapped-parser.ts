@@ -49,6 +49,8 @@ interface RankedEntry {
   text: string;
   confidence: number;
   noisyRank: boolean;
+  /** Aynı sıra için başka makul aday vardı ya da liste bütünüyle belirsiz: yüksek güven verilmez */
+  ambiguous: boolean;
   bbox: OcrBbox;
   titleX0: number;
   lineIndex: number;
@@ -322,6 +324,15 @@ function hasNameContent(text: string): boolean {
   return alnum !== null && alnum.length >= 2;
 }
 
+/**
+ * Temiz sıra rakamı + ayraçla ("2. M", "1. 嵐", "1. 7") ya da sıra sütunundaki temiz rakamla
+ * eşleşmiş tek karakterli adlar gerçektir; iki karakter alt sınırı yalnız gürültülü/çıkarımlı
+ * eşleşmeler için uygulanır. Aksi halde kısa ad düşer ve sonraki sıralar kayar.
+ */
+function hasSingleCharNameContent(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text);
+}
+
 /** Tek başına sıra numarası parçası mı? ("1", "2.", "#3", kapak kenarı yapışmış "2 |") */
 function isStandaloneRankToken(text: string): boolean {
   return STANDALONE_RANK_RE.test(text) || STANDALONE_RANK_RE.test(stripEdgeJunk(text));
@@ -341,10 +352,15 @@ function isGutterLikeToken(text: string): boolean {
   return trimmed.length > 0 && trimmed.length <= 2 && !hasNameContent(trimmed);
 }
 
+function verticalOverlap(a: OcrBbox, b: OcrBbox): number {
+  return Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+}
+
 function findRightNeighbourIndex(
   lines: readonly OcrLine[],
   tokenIdx: number,
   used: ReadonlySet<number>,
+  options: { allowSingleChar: boolean },
 ): number {
   const token = lines[tokenIdx];
   const curCenterY = bboxCenterY(token.bbox);
@@ -352,24 +368,35 @@ function findRightNeighbourIndex(
   const tieTolerance = Math.max(12, curH);
   let bestIdx = -1;
   let bestDx = Number.POSITIVE_INFINITY;
+  const overlapping: number[] = [];
 
   for (let j = 0; j < lines.length; j += 1) {
     if (j === tokenIdx || used.has(j)) continue;
     const candidate = lines[j];
     if (candidate.bbox.x0 <= token.bbox.x1) continue;
-    if (isStandaloneRankToken(candidate.text) || !hasNameContent(candidate.text)) continue;
-    if (isBoilerplateLine(candidate.text)) continue;
+    if (isStandaloneRankToken(candidate.text) || isBoilerplateLine(candidate.text)) continue;
+    const candidateH = bboxHeight(candidate.bbox);
+    if (!hasNameContent(candidate.text)) {
+      // Tek karakterli ad ("M", "嵐", "7") yalnız temiz sıra rakamının yanında, yüksek güvenle
+      // ve rakamla benzer yükseklikte okunmuşsa kabul edilir; kapak kırıntısı ("e", "a") elenir
+      const singleCharOk =
+        options.allowSingleChar &&
+        hasSingleCharNameContent(candidate.text) &&
+        candidate.confidence >= HIGH_CONFIDENCE_THRESHOLD &&
+        candidateH >= curH * 0.6;
+      if (!singleCharOk) continue;
+    }
 
     // Kapak/fotoğraf kalıntısından okunan dev "rakam" bir satır adına ait olamaz;
     // aynı şekilde sıra rakamının iki katından uzun, çok düşük güvenli parça da ad değildir
-    if (curH > bboxHeight(candidate.bbox) * 2.5) continue;
-    if (candidate.confidence < 70 && bboxHeight(candidate.bbox) > curH * 2) continue;
+    if (curH > candidateH * 2.5) continue;
+    if (candidate.confidence < 70 && candidateH > curH * 2) continue;
 
-    const maxH = Math.max(curH, bboxHeight(candidate.bbox));
-    const overlapsVertically =
-      Math.min(candidate.bbox.y1, token.bbox.y1) - Math.max(candidate.bbox.y0, token.bbox.y0) > 0;
+    const maxH = Math.max(curH, candidateH);
+    const overlapsVertically = verticalOverlap(candidate.bbox, token.bbox) > 0;
     const centred = Math.abs(bboxCenterY(candidate.bbox) - curCenterY) <= maxH * 0.75;
     if (!overlapsVertically && !centred) continue;
+    if (overlapsVertically) overlapping.push(j);
 
     const dx = candidate.bbox.x0 - token.bbox.x0;
     if (bestIdx === -1 || dx < bestDx - tieTolerance) {
@@ -382,7 +409,25 @@ function findRightNeighbourIndex(
     }
   }
 
-  return bestIdx;
+  if (bestIdx === -1 || !overlapping.includes(bestIdx)) {
+    return bestIdx;
+  }
+
+  // İkisi de sıra rakamıyla dikey örtüşen, aynı sütunda üst üste duran iki satır (başlık + sanatçı)
+  // varsa, kapak kırıntısı sanatçı satırının kutusunu sola uzatmış olsa bile üstteki satır seçilir
+  let chosen = bestIdx;
+  for (const j of overlapping) {
+    const upper = lines[j].bbox;
+    const current = lines[chosen].bbox;
+    if (upper.y0 >= current.y0) continue;
+    const minH = Math.min(bboxHeight(upper), bboxHeight(current));
+    const stacked = verticalOverlap(upper, current) <= minH * 0.3;
+    const sameColumn = Math.min(upper.x1, current.x1) - Math.max(upper.x0, current.x0) > 0;
+    if (stacked && sameColumn) {
+      chosen = j;
+    }
+  }
+  return chosen;
 }
 
 /**
@@ -399,16 +444,16 @@ function mergeRankGutterLines(lines: readonly OcrLine[]): MergedOcrLine[] {
     const current = lines[i];
     if (isBoilerplateLine(current.text) || !isStandaloneRankToken(current.text)) continue;
 
-    const bestIdx = findRightNeighbourIndex(lines, i, used);
+    const rankToken = STANDALONE_RANK_RE.test(current.text)
+      ? current.text.trim()
+      : stripEdgeJunk(current.text);
+    const isCleanDigit = CLEAN_STANDALONE_RANK_RE.test(rankToken);
+    const bestIdx = findRightNeighbourIndex(lines, i, used, { allowSingleChar: isCleanDigit });
     if (bestIdx === -1) continue;
 
     const right = lines[bestIdx];
     used.add(i);
     used.add(bestIdx);
-    const rankToken = STANDALONE_RANK_RE.test(current.text)
-      ? current.text.trim()
-      : stripEdgeJunk(current.text);
-    const isCleanDigit = CLEAN_STANDALONE_RANK_RE.test(rankToken);
     result.push({
       text: `${rankToken} ${right.text.trim()}`,
       confidence: isCleanDigit ? right.confidence : Math.min(current.confidence, right.confidence),
@@ -435,7 +480,7 @@ function mergeRankGutterLines(lines: readonly OcrLine[]): MergedOcrLine[] {
       if (Math.abs(current.bbox.x0 - gutterX0) > xTolerance) continue;
       if (h < gutterH * 0.6 || h > gutterH * 1.6) continue;
 
-      const bestIdx = findRightNeighbourIndex(lines, i, used);
+      const bestIdx = findRightNeighbourIndex(lines, i, used, { allowSingleChar: false });
       if (bestIdx === -1) continue;
 
       const right = lines[bestIdx];
@@ -464,6 +509,8 @@ interface ParsedRankPrefix {
   rank: number;
   rest: string;
   noisyRank: boolean;
+  /** Rakamdan sonra açık ayraç var ("1.", "2)", "3:") */
+  hasSeparator: boolean;
 }
 
 function parseRankPrefix(
@@ -486,7 +533,7 @@ function parseRankPrefix(
     if (/^[1-5]\.\d{3}(?:\b|[.,\s])/.test(text)) {
       return null;
     }
-    return { rank: Number.parseInt(cleanSep[1], 10), rest, noisyRank: false };
+    return { rank: Number.parseInt(cleanSep[1], 10), rest, noisyRank: false, hasSeparator: true };
   }
 
   // Temiz rakam + boşluk: "1 Ad", "#2 Ad", "03 Ad"
@@ -496,25 +543,25 @@ function parseRankPrefix(
     if (/^\d{3}\b/.test(rest)) {
       return null;
     }
-    return { rank: Number.parseInt(cleanSpace[1], 10), rest, noisyRank: false };
+    return { rank: Number.parseInt(cleanSpace[1], 10), rest, noisyRank: false, hasSeparator: false };
   }
 
   // OCR gürültüsü: 1 → l / I / | / ! (ayraçlı)
   const noisyOneSep = /^([lI|!])\s*[.):\-–—•·]\s*(.+)$/.exec(text);
   if (noisyOneSep) {
-    return { rank: 1, rest: noisyOneSep[2].trim(), noisyRank: true };
+    return { rank: 1, rest: noisyOneSep[2].trim(), noisyRank: true, hasSeparator: true };
   }
 
   // OCR gürültüsü: 2 → Z (ayraçlı)
   const noisyTwoSep = /^Z\s*[.):\-–—•·]\s*(.+)$/.exec(text);
   if (noisyTwoSep) {
-    return { rank: 2, rest: noisyTwoSep[1].trim(), noisyRank: true };
+    return { rank: 2, rest: noisyTwoSep[1].trim(), noisyRank: true, hasSeparator: true };
   }
 
   // OCR gürültüsü: 5 → S / § (ayraçlı)
   const noisyFiveSep = /^[S§]\s*[.):\-–—•·]\s*(.+)$/.exec(text);
   if (noisyFiveSep) {
-    return { rank: 5, rest: noisyFiveSep[1].trim(), noisyRank: true };
+    return { rank: 5, rest: noisyFiveSep[1].trim(), noisyRank: true, hasSeparator: true };
   }
 
   // Ayraçsız gürültülü 1 ("l Sanatçı" veya "| Sanatçı" veya bağlamda "I Sanatçı")
@@ -523,7 +570,7 @@ function parseRankPrefix(
     if (bareNoisyOne) {
       const rest = bareNoisyOne[2].trim();
       if (rest.length >= 2) {
-        return { rank: 1, rest, noisyRank: true };
+        return { rank: 1, rest, noisyRank: true, hasSeparator: false };
       }
     }
   }
@@ -552,48 +599,190 @@ function estimateTitleStartX(line: MergedOcrLine, rest: string): number {
   return line.bbox.x0 + Math.round((prefixLen / rawTrimmed.length) * spanWidth);
 }
 
-/**
- * Aynı sıra numarası birden çok satırda göründüğünde (ör. sanatçı kartı süsleri + alttaki liste)
- * okuma sırasında sıra numarası kesin artan en uzun zinciri seçer; eşitlikte güveni yüksek olanı.
- */
-function selectConsistentRankChain(candidates: readonly RankedEntry[]): RankedEntry[] {
-  const n = candidates.length;
-  const chainLen: number[] = new Array<number>(n).fill(1);
-  const chainConf: number[] = candidates.map((c) => c.confidence);
-  const prev: number[] = new Array<number>(n).fill(-1);
+/** Satır aralığı (sıra başına dikey adım) bu oranda sapabilir; daha fazlası farklı listedir */
+const ROW_PITCH_TOLERANCE = 0.35;
+/** Çıkarımla bulunan sıranın satır aralığına göre konumu tam sayıdan en çok bu kadar sapabilir */
+const ROW_SNAP_TOLERANCE = 0.3;
+/** Bu güvenin altındaki sıra adayları (kapak kırıntısı "2 RE") rakip liste sayılmaz */
+const COMPETITOR_MIN_CONFIDENCE = 50;
+/** Zincir taramasını sınırlar (gürültülü sayfada birleşim patlamasın) */
+const MAX_CHAIN_CANDIDATES = 30;
 
-  for (let i = 0; i < n; i += 1) {
-    for (let j = 0; j < i; j += 1) {
-      if (candidates[j].rank >= candidates[i].rank) continue;
-      const len = chainLen[j] + 1;
-      const conf = chainConf[j] + candidates[i].confidence;
-      if (len > chainLen[i] || (len === chainLen[i] && conf > chainConf[i])) {
-        chainLen[i] = len;
-        chainConf[i] = conf;
-        prev[i] = j;
-      }
-    }
-  }
-
-  let bestEnd = -1;
-  for (let i = 0; i < n; i += 1) {
-    if (
-      bestEnd === -1 ||
-      chainLen[i] > chainLen[bestEnd] ||
-      (chainLen[i] === chainLen[bestEnd] && chainConf[i] > chainConf[bestEnd])
-    ) {
-      bestEnd = i;
-    }
-  }
-
-  const chain: RankedEntry[] = [];
-  for (let k = bestEnd; k !== -1; k = prev[k]) {
-    chain.push(candidates[k]);
-  }
-  return chain.reverse();
+function rankStep(a: RankedEntry, b: RankedEntry): number {
+  return (bboxCenterY(b.bbox) - bboxCenterY(a.bbox)) / Math.max(1, b.rank - a.rank);
 }
 
-function parseRankedEntries(rawLines: readonly OcrLine[]): {
+/** Zincirin sıra başına medyan dikey adımı; iki girişten azsa `null` */
+function chainRowPitch(chain: readonly RankedEntry[]): number | null {
+  if (chain.length < 2) return null;
+  const steps: number[] = [];
+  for (let k = 1; k < chain.length; k += 1) {
+    steps.push(rankStep(chain[k - 1], chain[k]));
+  }
+  const pitch = medianOf(steps);
+  return pitch > 0 ? pitch : null;
+}
+
+/** Satırlar aşağı doğru ilerliyor ve sıra başına adım tutarlı mı? (eksik sıra adımı bölünerek) */
+function isRegularChain(chain: readonly RankedEntry[]): boolean {
+  if (chain.length < 2) return true;
+  const steps: number[] = [];
+  for (let k = 1; k < chain.length; k += 1) {
+    const step = rankStep(chain[k - 1], chain[k]);
+    if (step <= 0) return false;
+    steps.push(step);
+  }
+  if (steps.length < 2) return true;
+  const pitch = medianOf(steps);
+  return steps.every((step) => Math.abs(step - pitch) <= pitch * ROW_PITCH_TOLERANCE);
+}
+
+/** Sıra sütununun yatay saçılımı (satır yüksekliği biriminde, yuvarlanmış) */
+function chainColumnSpread(chain: readonly RankedEntry[]): number {
+  if (chain.length < 2) return 0;
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const entry of chain) {
+    min = Math.min(min, entry.bbox.x0);
+    max = Math.max(max, entry.bbox.x0);
+  }
+  const h = Math.max(1, medianOf(chain.map((entry) => bboxHeight(entry.bbox))));
+  return Math.round((max - min) / h);
+}
+
+/** Okuma sırasında sırası kesin artan tüm zincirler (sıra en fazla 5 olduğundan zincir ≤ 5) */
+function enumerateRankChains(candidates: readonly RankedEntry[]): RankedEntry[][] {
+  const chains: RankedEntry[][] = [];
+  const walk = (start: number, chain: RankedEntry[]): void => {
+    for (let i = start; i < candidates.length; i += 1) {
+      const last = chain[chain.length - 1];
+      if (last !== undefined && candidates[i].rank <= last.rank) continue;
+      const next = [...chain, candidates[i]];
+      chains.push(next);
+      walk(i + 1, next);
+    }
+  };
+  walk(0, []);
+  return chains;
+}
+
+interface ChainKey {
+  regular: boolean;
+  length: number;
+  spread: number;
+  anchorDistance: number;
+  firstLine: number;
+}
+
+function chainKey(chain: readonly RankedEntry[], anchorX0: number | null): ChainKey {
+  const medianX0 = medianOf(chain.map((entry) => entry.bbox.x0));
+  return {
+    regular: isRegularChain(chain),
+    length: chain.length,
+    spread: chainColumnSpread(chain),
+    anchorDistance: anchorX0 === null ? 0 : Math.round(Math.abs(medianX0 - anchorX0) / 8),
+    firstLine: chain[0]?.lineIndex ?? 0,
+  };
+}
+
+/** `a`, `b`'den iyiyse pozitif. Güven puanı hiçbir zaman eşitlik bozucu değildir (sütun karıştırır) */
+function compareChainKeys(a: ChainKey, b: ChainKey): number {
+  if (a.regular !== b.regular) return a.regular ? 1 : -1;
+  if (a.length !== b.length) return a.length - b.length;
+  if (a.spread !== b.spread) return b.spread - a.spread;
+  if (a.anchorDistance !== b.anchorDistance) return b.anchorDistance - a.anchorDistance;
+  return b.firstLine - a.firstLine;
+}
+
+/**
+ * Sıra adaylarından tek bir liste seçer. Aynı sıra numarası birden çok satırda göründüğünde
+ * (sanatçı kartı süsleri + alttaki liste, iki sütunlu özetin tek başlıkla okunması) okuma sırasında
+ * sırası kesin artan zincirler arasından: satır aralığı tutarlı olan → en uzun → sıra sütunu en dar →
+ * başlığa en yakın → okumada ilk gelen seçilir. Güven puanı eşitlik bozucu olarak kullanılmaz.
+ *
+ * Belirsizlik işaretleri (değer yüksek güvenle gösterilmez):
+ * - seçilen sıranın makul güvenli (≥ 50) bir rakibi varsa o sıra;
+ * - seçilmeyen makul adaylar kendi başına artan sıralı ikinci bir liste oluşturuyorsa tüm liste.
+ */
+function selectRankList(
+  candidates: readonly RankedEntry[],
+  anchorX0: number | null,
+): RankedEntry[] {
+  if (candidates.length === 0) return [];
+
+  const pool =
+    candidates.length > MAX_CHAIN_CANDIDATES
+      ? [...candidates]
+          .sort((a, b) => b.confidence - a.confidence)
+          .slice(0, MAX_CHAIN_CANDIDATES)
+          .sort((a, b) => a.lineIndex - b.lineIndex)
+      : [...candidates].sort((a, b) => a.lineIndex - b.lineIndex);
+
+  let best: RankedEntry[] = [];
+  let bestKey: ChainKey | null = null;
+  for (const chain of enumerateRankChains(pool)) {
+    const key = chainKey(chain, anchorX0);
+    if (bestKey === null || compareChainKeys(key, bestKey) > 0) {
+      best = chain;
+      bestKey = key;
+    }
+  }
+
+  const chosen = new Set(best);
+  const competitors = candidates.filter(
+    (c) => !chosen.has(c) && c.confidence >= COMPETITOR_MIN_CONFIDENCE,
+  );
+  const competingList = competitors.some((a) =>
+    competitors.some((b) => a.lineIndex < b.lineIndex && a.rank < b.rank),
+  );
+
+  const result: RankedEntry[] = best.map((entry) => ({
+    ...entry,
+    ambiguous:
+      entry.ambiguous || competingList || competitors.some((c) => c.rank === entry.rank),
+  }));
+
+  // Zincire girmeyen, sırası listede olmayan aday: yalnız satır aralığına oturuyorsa düşük güvenle
+  const pitch = chainRowPitch(best);
+  if (pitch !== null) {
+    for (const c of [...candidates].sort((a, b) => a.lineIndex - b.lineIndex)) {
+      if (chosen.has(c) || result.some((entry) => entry.rank === c.rank)) continue;
+      if (snappedRankFromPitch(best, c.bbox, pitch) !== c.rank) continue;
+      result.push({ ...c, ambiguous: true });
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Satırın, listenin satır aralığına göre hangi sıraya denk geldiğini hesaplar. En yakın onaylı
+ * girişten adım sayısı tam sayıya yeterince yakın değilse `null` (satır listeye oturmuyor).
+ */
+function snappedRankFromPitch(
+  chain: readonly RankedEntry[],
+  bbox: OcrBbox,
+  pitch: number,
+): number | null {
+  if (chain.length === 0 || pitch <= 0) return null;
+  const centerY = bboxCenterY(bbox);
+  let nearest = chain[0];
+  for (const entry of chain) {
+    if (Math.abs(bboxCenterY(entry.bbox) - centerY) < Math.abs(bboxCenterY(nearest.bbox) - centerY)) {
+      nearest = entry;
+    }
+  }
+  const steps = (centerY - bboxCenterY(nearest.bbox)) / pitch;
+  const rounded = Math.round(steps);
+  if (rounded === 0 || Math.abs(steps - rounded) > ROW_SNAP_TOLERANCE) return null;
+  const rank = nearest.rank + rounded;
+  return rank >= 1 && rank <= OCR_LIMITS.maxListItems ? rank : null;
+}
+
+function parseRankedEntries(
+  rawLines: readonly OcrLine[],
+  anchorX0: number | null,
+): {
   entries: RankedEntry[];
   mergedLines: MergedOcrLine[];
 } {
@@ -618,7 +807,9 @@ function parseRankedEntries(rawLines: readonly OcrLine[]): {
     if (!parsed) continue;
 
     const cleaned = cleanDisplayText(parsed.rest, OCR_LIMITS.maxNameLength);
-    if (!hasNameContent(cleaned)) continue;
+    const cleanRankPair = !parsed.noisyRank && (parsed.hasSeparator || line.gutterBbox !== undefined);
+    const hasContent = cleanRankPair ? hasSingleCharNameContent(cleaned) : hasNameContent(cleaned);
+    if (!hasContent) continue;
 
     if (parsed.rank === 1) seenRank1 = true;
     candidates.push({
@@ -626,35 +817,35 @@ function parseRankedEntries(rawLines: readonly OcrLine[]): {
       text: cleaned,
       confidence: line.confidence,
       noisyRank: parsed.noisyRank,
+      ambiguous: false,
       bbox: line.bbox,
       titleX0: estimateTitleStartX(line, parsed.rest),
       lineIndex: i,
     });
   }
 
-  const rankCounts = new Map<number, number>();
-  for (const c of candidates) {
-    rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
-  }
-  const hasRankConflict = [...rankCounts.values()].some((count) => count > 1);
-  const entries = hasRankConflict ? selectConsistentRankChain(candidates) : [...candidates];
+  const entries = selectRankList(candidates, anchorX0);
 
-  // Sıra rakamı okunamayan sıra sütunu girişleri: yalnız bir önceki giriş r ise ve r+1 eksikse r+1
-  if (inferredLineIndices.length > 0 && entries.length > 0) {
+  // Sıra rakamı okunamayan sıra sütunu girişleri: sıra, onaylı girişlerin satır aralığından hesaplanır.
+  // Aradaki bir satır tümden kaybolduysa sonraki satırlar bir üst sıraya kaymaz.
+  const confirmed = entries.filter((e) => !e.ambiguous && !e.noisyRank);
+  const pitchSource = confirmed.length >= 2 ? confirmed : entries;
+  const pitch = isRegularChain(pitchSource) ? chainRowPitch(pitchSource) : null;
+  if (inferredLineIndices.length > 0 && pitch !== null) {
     for (const lineIdx of inferredLineIndices) {
+      const line = mergedLines[lineIdx];
+      const rank = snappedRankFromPitch(pitchSource, line.bbox, pitch);
+      if (rank === null) continue;
+      if (entries.some((e) => e.rank === rank)) continue;
       const before = entries
         .filter((e) => e.lineIndex < lineIdx)
         .sort((a, b) => b.lineIndex - a.lineIndex)[0];
-      if (!before) continue;
-      const rank = before.rank + 1;
-      if (rank > OCR_LIMITS.maxListItems) continue;
-      if (entries.some((e) => e.rank === rank)) continue;
       const after = entries
         .filter((e) => e.lineIndex > lineIdx)
         .sort((a, b) => a.lineIndex - b.lineIndex)[0];
+      if (before && before.rank >= rank) continue;
       if (after && after.rank <= rank) continue;
 
-      const line = mergedLines[lineIdx];
       const cleaned = cleanDisplayText(line.text, OCR_LIMITS.maxNameLength);
       if (!hasNameContent(cleaned)) continue;
       entries.push({
@@ -662,6 +853,7 @@ function parseRankedEntries(rawLines: readonly OcrLine[]): {
         text: cleaned,
         confidence: line.confidence,
         noisyRank: true,
+        ambiguous: true,
         bbox: line.bbox,
         titleX0: line.contentX0 ?? line.bbox.x0,
         lineIndex: lineIdx,
@@ -676,16 +868,38 @@ function parseRankedEntries(rawLines: readonly OcrLine[]): {
     }
   }
 
-  const sorted = [...uniqueByRank.values()].sort((a, b) => a.rank - b.rank);
-  return { entries: sorted.slice(0, OCR_LIMITS.maxListItems), mergedLines };
+  const sorted = [...uniqueByRank.values()]
+    .filter((entry) => entry.rank <= OCR_LIMITS.maxListItems)
+    .sort((a, b) => a.rank - b.rank);
+  return { entries: sorted, mergedLines };
 }
 
-function parseArtistsSection(rawLines: readonly OcrLine[]): OcrArtistItem[] {
-  const { entries } = parseRankedEntries(rawLines);
-  return entries.map((entry) => ({
-    value: entry.text,
-    confidence: toFieldConfidence(entry.confidence, entry.noisyRank),
-  }));
+/**
+ * Arayüz dizideki konumu sıra numarası olarak kullanır. Okunamayan sıra (ör. 3 yok, 4 ve 5 var)
+ * boş, düşük güvenli yuvayla doldurulur; böylece sonraki öğeler bir üst sıraya kaymaz.
+ */
+function fillRankSlots<T>(byRank: ReadonlyMap<number, T>, emptySlot: () => T): T[] {
+  let maxRank = 0;
+  for (const rank of byRank.keys()) {
+    if (rank > maxRank) maxRank = rank;
+  }
+  const slots: T[] = [];
+  for (let rank = 1; rank <= Math.min(maxRank, OCR_LIMITS.maxListItems); rank += 1) {
+    slots.push(byRank.get(rank) ?? emptySlot());
+  }
+  return slots;
+}
+
+function parseArtistsSection(rawLines: readonly OcrLine[], anchorX0: number | null): OcrArtistItem[] {
+  const { entries } = parseRankedEntries(rawLines, anchorX0);
+  const byRank = new Map<number, OcrArtistItem>();
+  for (const entry of entries) {
+    byRank.set(entry.rank, {
+      value: entry.text,
+      confidence: toFieldConfidence(entry.confidence, entry.noisyRank || entry.ambiguous),
+    });
+  }
+  return fillRankSlots(byRank, () => ({ value: "", confidence: "low" }));
 }
 
 function splitInlineTrackTitleArtist(raw: string): { title: string; artist: string } | null {
@@ -707,8 +921,8 @@ function splitInlineTrackTitleArtist(raw: string): { title: string; artist: stri
   return null;
 }
 
-function parseTracksSection(rawLines: readonly OcrLine[]): OcrTrackItem[] {
-  const { entries, mergedLines } = parseRankedEntries(rawLines);
+function parseTracksSection(rawLines: readonly OcrLine[], anchorX0: number | null): OcrTrackItem[] {
+  const { entries, mergedLines } = parseRankedEntries(rawLines, anchorX0);
   if (entries.length === 0) return [];
 
   // Satır sırasına göre her girişin bir sonraki girişe kadar olan alt satırlarını topla
@@ -764,13 +978,14 @@ function parseTracksSection(rawLines: readonly OcrLine[]): OcrTrackItem[] {
       }
     }
 
+    const rankUncertain = current.noisyRank || current.ambiguous;
     if (trailingLines.length === 1) {
       const artistLine = trailingLines[0];
       const minConf = Math.min(current.confidence, artistLine.confidence);
       trackByRank.set(current.rank, {
         title: current.text,
         artist: artistLine.text,
-        confidence: toFieldConfidence(minConf, current.noisyRank),
+        confidence: toFieldConfidence(minConf, rankUncertain),
       });
     } else if (trailingLines.length > 1) {
       // Birden fazla alt satır belirsizlik işareti; ilk alt satırı düşük güvenle al
@@ -787,22 +1002,19 @@ function parseTracksSection(rawLines: readonly OcrLine[]): OcrTrackItem[] {
         trackByRank.set(current.rank, {
           title: inlineSplit.title,
           artist: inlineSplit.artist,
-          confidence: toFieldConfidence(current.confidence, current.noisyRank),
+          confidence: toFieldConfidence(current.confidence, rankUncertain),
         });
       } else {
         trackByRank.set(current.rank, {
           title: current.text,
           artist: null,
-          confidence: toFieldConfidence(current.confidence, current.noisyRank),
+          confidence: toFieldConfidence(current.confidence, rankUncertain),
         });
       }
     }
   }
 
-  return [...trackByRank.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .slice(0, OCR_LIMITS.maxListItems)
-    .map(([, track]) => track);
+  return fillRankSlots(trackByRank, () => ({ title: "", artist: null, confidence: "low" }));
 }
 
 interface ParsedNumberCandidate {
@@ -1420,10 +1632,16 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
   }
 
   const topArtists = sectionLines.has("top_artists")
-    ? parseArtistsSection(sectionLines.get("top_artists") ?? [])
+    ? parseArtistsSection(
+        sectionLines.get("top_artists") ?? [],
+        sectionAnchor.get("top_artists")?.x0 ?? null,
+      )
     : [];
   const topTracks = sectionLines.has("top_tracks")
-    ? parseTracksSection(sectionLines.get("top_tracks") ?? [])
+    ? parseTracksSection(
+        sectionLines.get("top_tracks") ?? [],
+        sectionAnchor.get("top_tracks")?.x0 ?? null,
+      )
     : [];
 
   const minutesAnchor = sectionAnchor.get("minutes");
@@ -1466,16 +1684,18 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
 }
 
 function artistListScore(items: readonly OcrArtistItem[], isDedicated: boolean): number {
-  if (items.length === 0) return 0;
-  const highCount = items.filter((item) => item.confidence === "high").length;
-  return items.length * 10 + highCount * 2 + (isDedicated ? 5 : 0);
+  const filled = items.filter((item) => item.value.length > 0);
+  if (filled.length === 0) return 0;
+  const highCount = filled.filter((item) => item.confidence === "high").length;
+  return filled.length * 10 + highCount * 2 + (isDedicated ? 5 : 0);
 }
 
 function trackListScore(items: readonly OcrTrackItem[], isDedicated: boolean): number {
-  if (items.length === 0) return 0;
-  const withArtist = items.filter((item) => item.artist !== null).length;
-  const highCount = items.filter((item) => item.confidence === "high").length;
-  return items.length * 10 + withArtist * 8 + highCount * 2 + (isDedicated ? 5 : 0);
+  const filled = items.filter((item) => item.title.length > 0);
+  if (filled.length === 0) return 0;
+  const withArtist = filled.filter((item) => item.artist !== null).length;
+  const highCount = filled.filter((item) => item.confidence === "high").length;
+  return filled.length * 10 + withArtist * 8 + highCount * 2 + (isDedicated ? 5 : 0);
 }
 
 function scalarScore(confidence: FieldConfidence, isDedicated: boolean): number {

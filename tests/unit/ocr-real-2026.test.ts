@@ -64,9 +64,8 @@ describe("parser on real Spotify Wrapped 2026 OCR dumps", () => {
     expect(draft.topTracks[3]).toMatchObject({ title: "muamma", artist: "LilZey" });
     expect(draft.topTracks[4]).toEqual({ title: "Prens", artist: "Jefe", confidence: "high" });
 
-    // Çıkarılan sıralar düşük güvenli olduğu için tarayıcı renk geçişini de dener ve daha iyisini seçer
-    expect(shouldRunColorSecondPass(draft)).toBe(true);
-    expect(draftQualityScore(parseWrappedOcr([songsAccent]))).toBeGreaterThan(draftQualityScore(draft));
+    // Beş sıranın tamamı dolu: ikinci geçiş sırayı düzeltemez, düşük donanımlı telefonda koşmaz
+    expect(shouldRunColorSecondPass(draft)).toBe(false);
   });
 
   it("takes the centred ranked list under the artist cards, ignoring card names and fan numbers", () => {
@@ -77,13 +76,15 @@ describe("parser on real Spotify Wrapped 2026 OCR dumps", () => {
       expect(draft.minutes).toBeNull();
     }
 
-    // Birinci geçişte "Ouzo" düşük güvenli okunur → renk geçişi denenir ve tamamı yüksek güvenli olan seçilir
-    const primaryDraft = parseWrappedOcr([artistsPrimary]);
-    const accentDraft = parseWrappedOcr([artistsAccent]);
-    expect(shouldRunColorSecondPass(primaryDraft)).toBe(true);
-    expect(accentDraft.topArtists.every((a) => a.confidence === "high")).toBe(true);
-    expect(shouldRunColorSecondPass(accentDraft)).toBe(false);
-    expect(draftQualityScore(accentDraft)).toBeGreaterThan(draftQualityScore(primaryDraft));
+    // Kart süslerinden okunan "3 KanyeWest" (güven 80) 3. sıra için rakip aday: liste düzenli
+    // aralıklı olduğundan doğru satır seçilir ama 3. sıra yüksek güvenle gösterilmez. Kart süsleri
+    // ikinci bir artan liste oluşturmadığından diğer sıralar yüksek güvenli kalır.
+    for (const dump of [artistsPrimary, artistsAccent]) {
+      const draft = parseWrappedOcr([dump]);
+      expect(draft.topArtists.map((a) => a.confidence)).toEqual(["high", "high", "low", "high", "high"]);
+      // Beş sıra dolu olduğundan yalnız düşük güvenli öğe ikinci geçişi tetiklemez
+      expect(shouldRunColorSecondPass(draft)).toBe(false);
+    }
   });
 
   it("never turns artist-card fan numbers into minutes, even without a recognised heading", () => {
@@ -111,10 +112,39 @@ describe("parser on real Spotify Wrapped 2026 OCR dumps", () => {
     expect(draft.topGenre).toEqual({ value: expected.topGenre, confidence: "high" });
   });
 
+  it("never shows the other summary column at high confidence when one heading is misread", () => {
+    // Gerçek özet kartı: "Top Songs" başlığı "Tap Sengs" okunursa iki sütun da sanatçı bölümüne düşer
+    const headingLost: OcrPage = {
+      ...summaryPrimary,
+      lines: summaryPrimary.lines.map((l) => (l.text === "Top Songs" ? { ...l, text: "Tap Sengs" } : l)),
+    };
+    // Sanatçı sütununda bir satırın güveni şarkı sütunundan düşük olsa bile sütunlar karışmaz
+    const headingLostLowRow2: OcrPage = {
+      ...headingLost,
+      lines: headingLost.lines.map((l) => (l.text === "2 Jefe" ? { ...l, confidence: 80 } : l)),
+    };
+    const songTitles = new Set(EXPECTED.summary.topTracks);
+    for (const page of [headingLost, headingLostLowRow2]) {
+      const draft = parseWrappedOcr([page]);
+      expect(draft.topArtists.map((a) => a.value)).toEqual(EXPECTED.summary.topArtists);
+      expect(draft.topArtists.every((a) => a.confidence === "low")).toBe(true);
+      expect(draft.topArtists.some((a) => songTitles.has(a.value))).toBe(false);
+      expect(draft.topTracks).toEqual([]);
+    }
+  });
+
   it("combines the three real cards into a complete draft (artists from songs card)", () => {
-    const chosen = [songsPrimary, songsAccent, artistsPrimary, artistsAccent, summaryPrimary].filter(
-      (dump) => dump.chosenByRunOcr,
-    );
+    // runOcr ile aynı seçim: birinci geçiş; zayıfsa ve ikinci geçiş dökümü varsa puanı yüksek olan
+    const pick = (primary: RealDump, second: RealDump | null): RealDump => {
+      const firstDraft = parseWrappedOcr([primary]);
+      if (second === null || !shouldRunColorSecondPass(firstDraft)) return primary;
+      return draftQualityScore(parseWrappedOcr([second])) > draftQualityScore(firstDraft) ? second : primary;
+    };
+    const chosen = [
+      pick(songsPrimary, songsAccent),
+      pick(artistsPrimary, artistsAccent),
+      pick(summaryPrimary, null),
+    ];
     expect(chosen.map((dump) => dump.image)).toEqual(["top-songs.png", "top-artists.png", "summary.png"]);
 
     const draft = parseWrappedOcr(chosen);

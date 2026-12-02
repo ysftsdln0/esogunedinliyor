@@ -536,3 +536,159 @@ describe("parseWrappedOcr", () => {
   });
 });
 
+
+describe("ranked list ambiguity (review regressions)", () => {
+  const values = (draft: ReturnType<typeof parseWrappedOcr>) =>
+    draft.topArtists.map((a) => `${a.value}[${a.confidence}]`);
+
+  it("never fills a single-heading list from a higher-confidence second column", () => {
+    const artists = ["Kanye West", "Jefe", "Yung Ouzo", "Drake", "Motive"];
+    const songs = ["TOPSHOTTA", "HAYALE DALDIM", "Carnival", "Sicko Mode", "Gece"];
+    const lines: OcrLine[] = [line("Top Artists", 1000, { x0: 60, x1: 400, height: 40 })];
+    for (let i = 0; i < 5; i += 1) {
+      const y = 1080 + i * 60;
+      lines.push(line(`${i + 1} ${artists[i]}`, y, { x0: 60, x1: 480, height: 36, confidence: i === 1 ? 70 : 85 }));
+      lines.push(line(`${i + 1} ${songs[i]}`, y, { x0: 560, x1: 1000, height: 36, confidence: 95 }));
+    }
+    const draft = parseWrappedOcr([{ lines }]);
+    // Sütun hizası ve başlığa yakınlık sol sütunu seçer; iki liste olduğundan hiçbiri yüksek güvenli değil
+    expect(draft.topArtists.map((a) => a.value)).toEqual(artists);
+    expect(draft.topArtists.every((a) => a.confidence === "low")).toBe(true);
+
+    // Sol sütunda bir sıra eksikse sağ sütun daha uzun olsa da hiçbir değer yüksek güvenle gösterilmez
+    const missingLeft3 = lines.filter((l) => l.text !== "3 Yung Ouzo");
+    const draft2 = parseWrappedOcr([{ lines: missingLeft3 }]);
+    expect(draft2.topArtists.length).toBeGreaterThan(0);
+    expect(draft2.topArtists.every((a) => a.confidence === "low")).toBe(true);
+  });
+
+  it("prefers the evenly spaced list over higher-confidence decorative rank lines above it", () => {
+    const lines: OcrLine[] = [line("My Top Artists", 140, { x0: 306, x1: 776, height: 46 })];
+    lines.push(line("1 Spotify Premium", 400, { x0: 300, x1: 700, height: 36, confidence: 96 }));
+    lines.push(line("2 Your Year", 460, { x0: 300, x1: 700, height: 36, confidence: 96 }));
+    const artists = ["Kanye West", "Jefe", "Yung Ouzo", "Drake", "Motive"];
+    artists.forEach((a, i) =>
+      lines.push(line(`${i + 1} ${a}`, 1338 + i * 78, { x0: 380, x1: 720, height: 36, confidence: 80 })),
+    );
+    const draft = parseWrappedOcr([{ lines }]);
+    expect(draft.topArtists.map((a) => a.value)).toEqual(artists);
+    expect(draft.topArtists.every((a) => a.confidence === "low")).toBe(true);
+
+    // Gerçek listenin 1. sırası kaybolsa da süs satırı 1. sıraya yüksek güvenle yerleşmez
+    const withoutRank1 = lines.filter((l) => l.text !== "1 Kanye West");
+    const draft2 = parseWrappedOcr([{ lines: withoutRank1 }]);
+    expect(draft2.topArtists.some((a) => a.confidence === "high")).toBe(false);
+    expect(draft2.topArtists.slice(1).map((a) => a.value)).toEqual(artists.slice(1));
+  });
+
+  it("keeps real one-character names after a clean rank digit and separator", () => {
+    const lines: OcrLine[] = [line("Top Artists", 100, { x0: 100, x1: 400 })];
+    ["嵐", "M", "Ado", "X Japan", "IU"].forEach((a, i) => lines.push(line(`${i + 1}. ${a}`, 200 + i * 80)));
+    expect(values(parseWrappedOcr([{ lines }]))).toEqual([
+      "嵐[high]",
+      "M[high]",
+      "Ado[high]",
+      "X Japan[high]",
+      "IU[high]",
+    ]);
+
+    const songs: OcrLine[] = [
+      line("Top Songs", 100, { x0: 100, x1: 400 }),
+      line("1. 7", 200),
+      line("Prince", 240),
+      line("2. X", 320),
+      line("21 Savage", 360),
+      line("3. 22", 440),
+      line("Taylor Swift", 480),
+    ];
+    expect(parseWrappedOcr([{ lines: songs }]).topTracks).toEqual([
+      { title: "7", artist: "Prince", confidence: "high" },
+      { title: "X", artist: "21 Savage", confidence: "high" },
+      { title: "22", artist: "Taylor Swift", confidence: "high" },
+    ]);
+  });
+
+  it("pairs a clean standalone rank digit with a confident one-character name but not with cover crumbs", () => {
+    const lines: OcrLine[] = [line("Top Artists", 100, { x0: 100, x1: 400 })];
+    ["Alpha", "M", "Gamma"].forEach((a, i) => {
+      lines.push(line(String(i + 1), 200 + i * 80, { x0: 60, x1: 80 }));
+      lines.push(line(a, 200 + i * 80, { x0: 140, x1: a.length === 1 ? 160 : 400 }));
+    });
+    expect(values(parseWrappedOcr([{ lines }]))).toEqual(["Alpha[high]", "M[high]", "Gamma[high]"]);
+
+    const crumb = lines.map((l) => (l.text === "M" ? { ...l, confidence: 30 } : l));
+    const draft = parseWrappedOcr([{ lines: crumb }]);
+    expect(draft.topArtists.map((a) => a.value)).toEqual(["Alpha", "", "Gamma"]);
+    expect(draft.topArtists[1].confidence).toBe("low");
+  });
+
+  it("keeps positional ranks when a whole row is lost and infers unreadable digits from the row pitch", () => {
+    const build = (rowCount: number, unreadable: string, unreadableConfidence: number) => {
+      const lines: OcrLine[] = [line("My Top Songs", 394, { x0: 315, x1: 766, height: 46 })];
+      const ys = [611, 844, 1077, 1310, 1543].slice(0, rowCount);
+      const titles = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"];
+      ys.forEach((y, i) => {
+        if (i === 2) return; // 3. satır tümden kayıp
+        const isUnreadable = i === 3;
+        lines.push(
+          line(isUnreadable ? unreadable : String(i + 1), y, {
+            x0: 82,
+            x1: 104,
+            height: 36,
+            confidence: isUnreadable ? unreadableConfidence : 92,
+          }),
+        );
+        lines.push(line(titles[i], y - 20, { x0: 419, x1: 700, height: 28 }));
+        lines.push(line(`Artist ${titles[i]}`, y + 27, { x0: 419, x1: 700, height: 33 }));
+      });
+      return parseWrappedOcr([{ lines }]).topTracks;
+    };
+
+    expect(build(5, "=", 12)).toEqual([
+      { title: "Alpha", artist: "Artist Alpha", confidence: "high" },
+      { title: "Beta", artist: "Artist Beta", confidence: "high" },
+      { title: "", artist: null, confidence: "low" },
+      { title: "Delta", artist: "Artist Delta", confidence: "low" },
+      { title: "Epsilon", artist: "Artist Epsilon", confidence: "high" },
+    ]);
+    expect(build(4, "9", 30)).toEqual([
+      { title: "Alpha", artist: "Artist Alpha", confidence: "high" },
+      { title: "Beta", artist: "Artist Beta", confidence: "high" },
+      { title: "", artist: null, confidence: "low" },
+      { title: "Delta", artist: "Artist Delta", confidence: "low" },
+    ]);
+  });
+
+  it("does not infer a rank for a gutter crumb that sits off the row pitch", () => {
+    const lines: OcrLine[] = [line("Top Artists", 100, { x0: 100, x1: 400 })];
+    ["Alpha", "Beta", "Gamma", "Delta"].forEach((a, i) => {
+      lines.push(line(String(i + 1), 200 + i * 80, { x0: 60, x1: 80 }));
+      lines.push(line(a, 200 + i * 80, { x0: 140, x1: 400 }));
+    });
+    // Satır aralığının yarısında kalan "»" 5. sıra sayılmaz
+    lines.push(line("»", 480, { x0: 60, x1: 80, confidence: 40 }));
+    lines.push(line("Halfway", 480, { x0: 140, x1: 400 }));
+    expect(parseWrappedOcr([{ lines }]).topArtists.map((a) => a.value)).toEqual([
+      "Alpha",
+      "Beta",
+      "Gamma",
+      "Delta",
+    ]);
+  });
+
+  it("pairs an inferred rank with the upper title line even when cover debris widens the artist line", () => {
+    const lines: OcrLine[] = [line("My Top Songs", 394, { x0: 315, x1: 766, height: 46 })];
+    const ys = [611, 844, 1077, 1310, 1543];
+    const titles = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"];
+    ys.forEach((y, i) => {
+      lines.push(line(i === 2 ? "=" : String(i + 1), y, { x0: 82, x1: 104, height: 36, confidence: i === 2 ? 12 : 92 }));
+      lines.push(line(titles[i], y - 20, { x0: 419, x1: 700, height: 28 }));
+      // 3. satırın sanatçı kutusu kapak kırıntısıyla sola, sıra sütununa doğru uzamış
+      lines.push(line(`Artist ${titles[i]}`, y + 27, { x0: i === 2 ? 130 : 419, x1: 700, height: 33 }));
+    });
+    const tracks = parseWrappedOcr([{ lines }]).topTracks;
+    // Kırıntıyla uzamış sanatçı kutusu hizasız kalır: sanatçı boş bırakılır, başlık sanılmaz
+    expect(tracks[2]).toEqual({ title: "Gamma", artist: null, confidence: "low" });
+    expect(tracks.map((t) => t.title)).toEqual(titles);
+  });
+});

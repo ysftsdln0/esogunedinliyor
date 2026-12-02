@@ -436,11 +436,23 @@ describe("tesseract line conversion", () => {
         topArtists: five.map((value) => ({ value, confidence: "high" as const })),
       }),
     ).toBe(false);
+    // Beş sıra dolu: yalnız düşük güvenli öğe ikinci geçişi tetiklemez (düşük donanımda maliyet)
     expect(
       shouldRunColorSecondPass({
         ...base,
         recognizedCards: ["top_artists"],
         topArtists: five.map((value, idx) => ({ value, confidence: idx === 4 ? ("low" as const) : ("high" as const) })),
+      }),
+    ).toBe(false);
+    // Okunamayan sıra için bırakılan boş yuva ikinci geçişi tetikler
+    expect(
+      shouldRunColorSecondPass({
+        ...base,
+        recognizedCards: ["top_artists"],
+        topArtists: five.map((value, idx) => ({
+          value: idx === 2 ? "" : value,
+          confidence: idx === 2 ? ("low" as const) : ("high" as const),
+        })),
       }),
     ).toBe(true);
     expect(
