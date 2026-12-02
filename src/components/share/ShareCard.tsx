@@ -10,7 +10,7 @@ import {
   formatYears,
   minutesToYears,
 } from "@/lib/format";
-import { SHARE_IMAGE_SIZE } from "@/lib/share";
+import { SHARE_IMAGE_SIZE } from "@/components/share/share-client";
 import type { CampusStats, PersonalStats } from "@/lib/types";
 
 type ShareCardProps = {
