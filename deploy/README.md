@@ -28,14 +28,30 @@ openssl rand -hex 32
 | `DATABASE_URL` | `postgres://<rol>:<parola>@db:5432/<veritabanı>`. Yukarıdaki üç değerle eşleşmeli. |
 | `POSTGRES_PORT` | Yerel geliştirme Compose dosyasının host portu. Üretim Compose bunu okumaz. |
 | `DATA_SOURCE` | Canlı PostgreSQL verisi için boş bırak. `demo` önizleme içindir. |
-| `APP_SECRET` | `openssl rand -base64 48` çıktısı. Oturum ve istek doğrulamada kullanılır. Değişirse mevcut panel oturumları geçersiz olur. |
+| `APP_SECRET` | `openssl rand -base64 48` çıktısı. Oturum, istek doğrulama ve ALTCHA bot doğrulamasının imza anahtarlarında kullanılır. Değişirse mevcut panel oturumları ve açık doğrulama kutuları geçersiz olur. |
 | `APP_ORIGIN` | `https://<alan-adı>` biçiminde kamusal origin. URL yolu ve sorgu ekleme. |
 | `TRUST_PROXY` | `1`. Nginx, uygulamanın okuduğu `X-Real-IP` başlığını TCP bağlantısının adresinden yazar. |
 | `KVKK_CONTROLLER_NAME`, `KVKK_CONTACT` | Aydınlatma metnindeki veri sorumlusu adı ve iletişim bilgisi. Her ikisi de dolduğunda yükleme açılabilir. |
-| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile widget anahtarları. İzin verilen hostname listesine `APP_ORIGIN` içindeki alan adını, şema veya port eklemeden yaz. |
-| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify uygulamasının Client Credentials bilgileri. Bunlar boşsa katalog eşleştirmesi ve kapak görselleri atlanır. |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify uygulamasının Client Credentials bilgileri. Yalnızca sunucu kullanır. Bunlar boşsa katalog eşleştirmesi ve kapak görselleri atlanır. |
 | `ADMIN_PASSWORD_HASH` | Aşağıdaki komutun ürettiği scrypt özeti. Boşsa panel girişi kapalıdır. |
-| `MOCK_EXTERNAL`, `NOW_OVERRIDE` | Üretimde satırları kaldır veya boş bırak. Sahte dış servisler ve sabit saat geliştirme ve E2E içindir. |
+| `MOCK_EXTERNAL`, `NOW_OVERRIDE` | Üretimde satırları kaldır veya boş bırak. Sahte dış servisler, kolay ALTCHA zorluğu ve sabit saat geliştirme ve E2E içindir. |
+
+Eski kurulumdan geliyorsan `.env` içindeki `TURNSTILE_SITE_KEY` ve `TURNSTILE_SECRET_KEY` satırlarını sil; artık okunmazlar.
+
+## Tarayıcı yalnızca bu sunucuyla konuşur
+
+Ziyaretçinin tarayıcısı hiçbir üçüncü tarafa istek göndermez. CSP bunu zorlar: `img-src 'self' data: blob:`, `connect-src 'self'`, `frame-src 'none'`; hiçbir direktifte dış host yoktur.
+
+- **Kapaklar.** Spotify araması sunucudan yapılır ve yalnızca sanatçı/şarkı adı taşır. Bulunan kapak adresi yalnızca `https://i.scdn.co/image/<hex>` biçimindeyse sunucu onu gönderim kaydedildikten sonra indirir: yönlendirme izlenmez, 4 sn zaman aşımı, en fazla 1 MiB, `Content-Type` ve magic byte JPEG/PNG/WebP olmalı. Baytlar `cover_images` tablosunda saklanır ve `/kapak/<id>` yolundan bir yıl `immutable` önbellek ve `ETag` ile sunulur. Yanıt indirmeyi en fazla 1,5 sn bekler, kalan indirmeler yanıttan sonra biter. İndirme başarısızsa kart kapaksız (duotone) görünür ve panelde `cover_fetch_fail` olayı oluşur. Hiçbir gönderimin başvurmadığı kapaklar saatlik temizlikte silinir.
+- **Eski satırların kapakları.** Bu sürüme geçince bir kez çalıştır (tekrar çalıştırmak güvenlidir, yalnızca eksikler indirilir). `database` ağı internal olduğu için bu araç servisi `default` ağına da bağlanır:
+
+  ```sh
+  docker compose --profile tools run --rm --build covers-backfill
+  ```
+
+- **Bot doğrulaması.** Cloudflare Turnstile yerine kendi sunucumuzda çalışan ALTCHA (proof-of-work) kullanılır. Widget betiği uygulama paketiyle aynı origin’den gelir, meydan okuma bir Server Action ile alınır (ayrı API yolu yok), çözüm tarayıcıda Web Worker’larda hesaplanır. Meydan okuma 10 dakika geçerlidir ve bir kez kullanılabilir (kullanılan imzaların özeti `bot_check_replays` tablosunda süre dolana kadar tutulur, temizlik siler). Başarısız doğrulamalar IP başına saatte 10 ile sınırlıdır.
+- **Zorluk.** Deneme başına PBKDF2-SHA256 1000 yineleme, gizli sayaç 1200–3000 (`src/server/bot-check.ts`). Ölçüm (Playwright Chromium, gerçek widget, Apple M3 Max, 1 worker, 9 çözüm): en az 120 ms, ortalama 202 ms, en çok 283 ms; 4 worker’la 105/178/252 ms. Chromium’un CPU yavaşlatması worker’lara uygulanmadığı için düşük uç telefon ölçülemedi; tek çekirdek farkı yaklaşık 8× (Cortex-A55 sınıfı) varsayımıyla tahmin 1,0 / 1,6 / 2,3 sn. Gerçek telefonda ölçüp gerekirse sayaç aralığını değiştir; süre aralıkla doğru orantılıdır.
+- **Nginx POST sınırı.** Doğrulama kutusu açıldığında meydan okuma için bir Server Action POST’u gider; gönderim formu böylece IP başına iki POST kullanır. Örnekteki `10r/m` (burst 10) sınırını kampüs NAT’ına göre değerlendir.
 
 Panel parolasını gizli istemde iki kez yaz. Docker seçeneği, araç imajındaki aynı `admin:hash` betiğini çalıştırır. Komutu kullanmadan önce tablodaki zorunlu `.env` değerlerini doldur.
 
@@ -85,7 +101,9 @@ docker compose logs -f --tail=100 app db cleanup backup
 `cleanup` ilk başlatmada ve ardından saatte bir `npm run cleanup` çalıştırır.
 Her hız sınırı kovasının kendi penceresi dolmuş sayaçları silinir. İşlem
 kayıtları 30, gönderimler 365 gün sonra temizlenir. Gönderim silindiğinde
-sanatçı ve şarkı sıraları ile satırdaki içerik parmak izi aynı işlemde silinir. Temizlik site trafiğine
+sanatçı ve şarkı sıraları ile satırdaki içerik parmak izi aynı işlemde silinir.
+Ardından hiçbir gönderimin başvurmadığı kapak görselleri ve süresi dolan ALTCHA
+tekrar oynatma kayıtları silinir. Temizlik site trafiğine
 bağlı değildir. Son çalışmayı `docker compose logs --tail=20 cleanup` ile
 kontrol edebilirsin.
 

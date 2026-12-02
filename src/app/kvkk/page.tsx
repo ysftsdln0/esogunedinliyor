@@ -143,6 +143,13 @@ async function KvkkBody() {
         <h2 className="headline-wide text-lg uppercase text-ink">
           5. Yurt Dışına Aktarım ve Üçüncü Taraf Hizmetler
         </h2>
+        <p className="text-sm leading-relaxed text-ink/85">
+          Tarayıcın yalnızca bu sitenin kendi sunucusuyla konuşur: sayfalar,
+          görseller, kapaklar, okuma dosyaları ve bot doğrulaması aynı
+          sunucudan gelir. Tarayıcından Spotify, Cloudflare veya başka bir
+          üçüncü tarafa istek gitmez; IP adresin ve tarayıcı bilgilerin
+          yalnızca bu sunucuya ulaşır.
+        </p>
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink/85">
           <li>
             <strong className="font-semibold text-ink">
@@ -154,33 +161,36 @@ async function KvkkBody() {
           </li>
           <li>
             <strong className="font-semibold text-ink">
-              Spotify katalog araması (ABD):
+              Spotify katalog araması (sunucudan, yurt dışı):
             </strong>{" "}
             Onayladığın sanatçı ve şarkı adları, kişiyle ilişkilendirilmeden
             yalnızca yazım birliği sağlamak ve kapak görseli bulmak için
-            sunucumuz tarafından Spotify Web API’de aranır. Bu aramada fakülte,
-            sınıf, dakika, IP adresin veya sana özgü başka bir bilgi Spotify’a
-            gönderilmez.
+            sunucumuz tarafından Spotify Web API’de aranır. Bu istek
+            tarayıcından değil sunucumuzdan gider ve yalnızca sanatçı/şarkı
+            adlarını taşır; fakülte, sınıf, dakika, IP adresin veya sana özgü
+            başka bir bilgi Spotify’a gönderilmez.
           </li>
           <li>
             <strong className="font-semibold text-ink">
-              Spotify kapak görselleri (ABD):
+              Kapak görselleri:
             </strong>{" "}
-            Sanatçı ve şarkı kapakları tarayıcına doğrudan Spotify’ın görsel
-            sunucularından yüklenir. Her web isteğinde olduğu gibi bu sunucular
-            IP adresini ve tarayıcı bilgilerini (tarayıcı türü, isteğin geldiği
-            site adresi) görür. Hesap bilgisi veya formda girdiğin veriler bu
-            isteklerle Spotify’a gönderilmez.
+            Sanatçı ve şarkı kapaklarını sunucumuz Spotify’ın görsel
+            sunucusundan bir kez indirir, kendi veritabanında saklar ve sana
+            kendi sunucumuzdan gösterir. Bu indirme sırasında Spotify’a senin
+            hakkında hiçbir bilgi gitmez; tarayıcın Spotify’a bağlanmaz. Artık
+            hiçbir gönderimde geçmeyen kapaklar saatlik temizlikte silinir.
           </li>
           <li>
             <strong className="font-semibold text-ink">
-              Cloudflare Turnstile (ABD):
+              Bot doğrulaması:
             </strong>{" "}
-            Otomatik bot isteklerini engellemek için gönderim adımında
-            kullanılır; doğrulama kutusu tarayıcına Cloudflare’den yüklenir.
-            Her web isteğinde olduğu gibi Cloudflare de bu sırada IP adresini ve
-            tarayıcı bilgilerini görür. Formda girdiğin veriler Cloudflare’e
-            gönderilmez.
+            Otomatik bot isteklerini engellemek için gönderim adımında kendi
+            sunucumuzda çalışan ALTCHA kullanılır. Tarayıcın birkaç saniyelik
+            küçük bir hesaplama yapar ve sonucu yalnızca bizim sunucumuza
+            gönderir; doğrulama için üçüncü taraf hizmet, çerez veya parmak
+            izi kullanılmaz. Aynı doğrulamanın tekrar kullanılmasını önlemek
+            için yalnızca doğrulamanın tek yönlü özeti, geçerlilik süresi (10
+            dakika) dolana kadar tutulur.
           </li>
         </ul>
       </section>
