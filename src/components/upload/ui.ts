@@ -31,7 +31,7 @@ export const hint = "text-xs font-medium text-cream/75";
 
 export const errorText = "flex items-center gap-1.5 text-xs font-semibold text-danger";
 
-const fieldBase = `w-full rounded-xl border bg-night-deep px-3.5 text-sm font-medium text-cream placeholder:text-cream/50 transition-colors hover:border-cream/75 focus:border-salmon ${focusRing} [color-scheme:dark]`;
+const fieldBase = `w-full rounded-xl border bg-night-deep px-3.5 text-sm font-medium text-cream placeholder:text-cream/50 transition-colors hover:border-cream/75 focus:border-salmon ${focusRing} [color-scheme:dark] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-cream/45`;
 
 export type FieldTone = "default" | "error" | "low" | "unread";
 

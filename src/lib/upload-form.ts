@@ -1,4 +1,5 @@
 import type { OcrDraft } from "@/lib/ocr/types";
+import { MAX_DEPARTMENT_ID_LENGTH } from "@/lib/departments";
 import { normalizeGenre, normalizeName } from "@/lib/normalize";
 import {
   CLASS_YEARS,
@@ -12,6 +13,7 @@ import {
   type ActionError,
   type ClassYear,
   type EntryMethod,
+  type FacultyOption,
   type SubmitErrorCode,
   type SubmitInput,
 } from "@/lib/upload-contract";
@@ -38,6 +40,8 @@ export interface UploadFormTrackValue {
 
 export interface UploadFormValues {
   facultyId: string;
+  /** Seçilen fakülteye ait bölüm; seçilmediyse boş. */
+  departmentId: string;
   classYear: ClassYear | "";
   artists: UploadFormArtistValue[];
   tracks: UploadFormTrackValue[];
@@ -221,12 +225,13 @@ function validateNameValue(value: string): string | null {
 
 /**
  * İstemci tarafı doğrulaması: `src/server/upload.ts` içindeki `submitSchema` ve
- * fakülte/onay/bot doğrulaması kurallarını birebir yansıtır. Böylece geçersiz formlar
+ * fakülte/bölüm/onay/bot doğrulaması kurallarını birebir yansıtır. Böylece geçersiz formlar
  * sunucuya gönderilmez ve 60/saat/IP `rejected` hız sınırı boşa tüketilmez.
+ * `faculties`, sayfanın DB'den okuduğu fakülte + bölüm listesidir.
  */
 export function validateUploadForm(
   values: UploadFormValues,
-  validFacultyIds: ReadonlySet<string>,
+  faculties: readonly Pick<FacultyOption, "id" | "departments">[],
 ): ClientValidationResult {
   if (!values.kvkkConsent) {
     return actionError("consent_required");
@@ -242,10 +247,21 @@ export function validateUploadForm(
   const fieldErrors: Record<string, string> = {};
 
   // Fakülte
+  const faculty = faculties.find((item) => item.id === values.facultyId);
   if (values.facultyId.length === 0) {
     fieldErrors.facultyId = "Fakülte seç.";
-  } else if (values.facultyId.length > 64 || !validFacultyIds.has(values.facultyId)) {
+  } else if (values.facultyId.length > 64 || !faculty) {
     fieldErrors.facultyId = "Geçerli bir fakülte seç.";
+  }
+
+  // Bölüm: zorunlu ve seçilen fakülteye ait olmalı
+  if (values.departmentId.length === 0) {
+    fieldErrors.departmentId = "Bölüm seç.";
+  } else if (
+    values.departmentId.length > MAX_DEPARTMENT_ID_LENGTH ||
+    !faculty?.departments.some((department) => department.id === values.departmentId)
+  ) {
+    fieldErrors.departmentId = "Geçerli bir bölüm seç.";
   }
 
   // Sınıf
@@ -390,6 +406,7 @@ export function validateUploadForm(
     payload: {
       botCheckPayload: values.botCheckPayload,
       facultyId: values.facultyId,
+      departmentId: values.departmentId,
       classYear: parsedClassYear,
       topArtists,
       topTracks,

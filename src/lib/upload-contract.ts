@@ -146,6 +146,11 @@ export interface SubmitInput {
   botCheckPayload: string;
   /** `faculties.id` (ör. `muhendislik-mimarlik`). */
   facultyId: string;
+  /**
+   * `departments.id` (ör. `bilgisayar-muhendisligi`); zorunlu ve `facultyId`
+   * fakültesine ait olmalı. Listede olmayanlar için `<fakülte-id>-diger`.
+   */
+  departmentId: string;
   classYear: ClassYear | null;
   /** 1–5 sanatçı adı, sırayla; boş veya tekrarlı ad olamaz. */
   topArtists: string[];
@@ -190,10 +195,18 @@ export type BotChallengeResult = ActionResult<BotChallenge, "upload_closed" | "o
 // Yükleme durumu
 // ---------------------------------------------------------------------------
 
+export interface DepartmentOption {
+  id: string;
+  name: string;
+  shortName: string;
+}
+
 export interface FacultyOption {
   id: string;
   name: string;
   shortName: string;
+  /** Fakültenin bölümleri, ada göre sıralı; "Diğer bölüm" en sonda. */
+  departments: DepartmentOption[];
 }
 
 export interface UploadStatus {

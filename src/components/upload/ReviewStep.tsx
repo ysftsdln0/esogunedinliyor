@@ -59,6 +59,8 @@ interface ReviewStepProps {
   ocrYear: number | null;
   unreadableNotices: string[];
   facultyId: string;
+  /** Seçilen fakülteye ait bölüm; fakülte değişince üst bileşen sıfırlar. */
+  departmentId: string;
   classYear: ClassYear | "";
   minutesInput: string;
   minutesConfidence: FieldConfidence | null;
@@ -78,6 +80,7 @@ interface ReviewStepProps {
   /** Her doğrulama hatasında artar; ilk hatalı alana odaklanılır. */
   errorFocusKey: number;
   onFacultyChange: (value: string) => void;
+  onDepartmentChange: (value: string) => void;
   onClassYearChange: (value: ClassYear | "") => void;
   onMinutesChange: (value: string) => void;
   onTopGenreChange: (value: string) => void;
@@ -200,6 +203,7 @@ export function ReviewStep({
   ocrYear,
   unreadableNotices,
   facultyId,
+  departmentId,
   classYear,
   minutesInput,
   minutesConfidence,
@@ -216,6 +220,7 @@ export function ReviewStep({
   submitError,
   errorFocusKey,
   onFacultyChange,
+  onDepartmentChange,
   onClassYearChange,
   onMinutesChange,
   onTopGenreChange,
@@ -235,6 +240,8 @@ export function ReviewStep({
 }: ReviewStepProps) {
   const fieldErrors = submitError?.fieldErrors ?? {};
   const formRef = useRef<HTMLFormElement>(null);
+  const departmentOptions =
+    faculties.find((f) => f.id === facultyId)?.departments ?? [];
 
   // Doğrulama hatasından sonra ilk hatalı alanı görünür yapıp odaklan.
   useEffect(() => {
@@ -373,7 +380,7 @@ export function ReviewStep({
           </div>
         )}
 
-      {/* Fakülte & Sınıf hızlı düzenleme */}
+      {/* Fakülte, bölüm & sınıf hızlı düzenleme */}
       <div className={`${ui.subPanel} grid gap-4 sm:grid-cols-2`}>
         <div className="space-y-1.5">
           <label
@@ -406,6 +413,44 @@ export function ReviewStep({
             >
               <WarningTriangleIcon />
               <span>{fieldErrors.facultyId}</span>
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="review-department"
+            className={ui.label}
+          >
+            Bölüm <span className={ui.requiredMark}>*</span>
+          </label>
+          <select
+            id="review-department"
+            value={departmentId}
+            disabled={!facultyId}
+            aria-invalid={Boolean(fieldErrors.departmentId) || undefined}
+            aria-describedby={
+              fieldErrors.departmentId ? "review-department-error" : undefined
+            }
+            onChange={(event) => onDepartmentChange(event.target.value)}
+            className={ui.field(fieldErrors.departmentId ? "error" : "default")}
+          >
+            <option value="">
+              {facultyId ? "Bölüm seç…" : "Önce fakülte seç…"}
+            </option>
+            {departmentOptions.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+          {fieldErrors.departmentId && (
+            <p
+              id="review-department-error"
+              className={ui.errorText}
+            >
+              <WarningTriangleIcon />
+              <span>{fieldErrors.departmentId}</span>
             </p>
           )}
         </div>

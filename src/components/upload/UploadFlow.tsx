@@ -26,6 +26,7 @@ import {
 } from "@/components/upload/ReviewStep";
 import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
+import { defaultDepartmentId } from "@/lib/departments";
 import type { FieldConfidence, OcrDraft } from "@/lib/ocr/types";
 import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
@@ -114,8 +115,12 @@ export function UploadFlow({
 
   // Step 1
   const [facultyId, setFacultyId] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
   const [classYear, setClassYear] = useState<ClassYear | "">("");
-  const [step1Error, setStep1Error] = useState<string | null>(null);
+  const [step1Errors, setStep1Errors] = useState<{
+    facultyId?: string;
+    departmentId?: string;
+  }>({});
 
   // Step 2 (OCR)
   const [images, setImages] = useState<SelectedImageItem[]>([]);
@@ -166,10 +171,17 @@ export function UploadFlow({
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrRunIdRef = useRef(0);
 
-  const validFacultyIds = useMemo(
-    () => new Set(faculties.map((f) => f.id)),
-    [faculties],
+  const departmentOptions = useMemo(
+    () => faculties.find((f) => f.id === facultyId)?.departments ?? [],
+    [faculties, facultyId],
   );
+
+  /** Fakülte değişince bölüm sıfırlanır (tek bölümlü fakültede o bölüm seçilir). */
+  function changeFaculty(value: string) {
+    setFacultyId(value);
+    const departments = faculties.find((f) => f.id === value)?.departments ?? [];
+    setDepartmentId(defaultDepartmentId(departments));
+  }
 
   useEffect(() => {
     imagesRef.current = images;
@@ -227,11 +239,14 @@ export function UploadFlow({
 
   function handleStep1Next(event: FormEvent) {
     event.preventDefault();
+    const errors: { facultyId?: string; departmentId?: string } = {};
     if (!facultyId) {
-      setStep1Error("Devam etmek için fakülteni seç.");
-      return;
+      errors.facultyId = "Devam etmek için fakülteni seç.";
+    } else if (!departmentOptions.some((d) => d.id === departmentId)) {
+      errors.departmentId = "Devam etmek için bölümünü seç.";
     }
-    setStep1Error(null);
+    setStep1Errors(errors);
+    if (errors.facultyId || errors.departmentId) return;
     goToStep(2);
   }
 
@@ -604,6 +619,7 @@ export function UploadFlow({
     const validation = validateUploadForm(
       {
         facultyId,
+        departmentId,
         classYear,
         artists: artists.map((a) => ({ value: a.value, ocrSlot: a.ocrSlot })),
         tracks: tracks.map((t) => ({
@@ -618,7 +634,7 @@ export function UploadFlow({
         entryMethod,
         ocrDraft,
       },
-      validFacultyIds,
+      faculties,
     );
 
     if (!validation.ok) {
@@ -797,8 +813,8 @@ export function UploadFlow({
               Seni tanıyalım
             </h1>
             <p className={ui.lead}>
-              E-posta veya hesap yok. Fakülte kapışması için yalnızca fakülteni
-              ve istersen sınıfını soruyoruz.
+              E-posta veya hesap yok. Fakülte ve bölüm kapışması için yalnızca
+              fakülteni, bölümünü ve istersen sınıfını soruyoruz.
             </p>
           </div>
 
@@ -815,11 +831,18 @@ export function UploadFlow({
                 name="facultyId"
                 required
                 value={facultyId}
+                aria-invalid={Boolean(step1Errors.facultyId) || undefined}
+                aria-describedby={
+                  step1Errors.facultyId ? "faculty-select-error" : undefined
+                }
                 onChange={(event) => {
-                  setFacultyId(event.target.value);
-                  setStep1Error(null);
+                  changeFaculty(event.target.value);
+                  setStep1Errors({});
                 }}
-                className={ui.field(step1Error ? "error" : "default", "h-12")}
+                className={ui.field(
+                  step1Errors.facultyId ? "error" : "default",
+                  "h-12",
+                )}
               >
                 <option value="">Fakülte seç…</option>
                 {faculties.map((faculty) => (
@@ -836,12 +859,67 @@ export function UploadFlow({
                 Fakülte listesi yüklenemedi. Sayfayı yenileyip tekrar dene.
               </p>
             )}
-            {step1Error && (
-              <p role="alert" className={ui.errorText}>
-                {step1Error}
+            {step1Errors.facultyId && (
+              <p
+                id="faculty-select-error"
+                role="alert"
+                className={ui.errorText}
+              >
+                {step1Errors.facultyId}
               </p>
             )}
           </div>
+
+          {faculties.length > 0 && (
+            <div className="space-y-2">
+              <label htmlFor="department-select" className={ui.label}>
+                Bölümün <span className={ui.requiredMark}>*</span>
+              </label>
+              <select
+                id="department-select"
+                name="departmentId"
+                required
+                disabled={!facultyId}
+                value={departmentId}
+                aria-invalid={Boolean(step1Errors.departmentId) || undefined}
+                aria-describedby={
+                  step1Errors.departmentId
+                    ? "department-select-error"
+                    : "department-select-hint"
+                }
+                onChange={(event) => {
+                  setDepartmentId(event.target.value);
+                  setStep1Errors({});
+                }}
+                className={ui.field(
+                  step1Errors.departmentId ? "error" : "default",
+                  "h-12",
+                )}
+              >
+                <option value="">
+                  {facultyId ? "Bölüm seç…" : "Önce fakülte seç…"}
+                </option>
+                {departmentOptions.map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+              </select>
+              {step1Errors.departmentId ? (
+                <p
+                  id="department-select-error"
+                  role="alert"
+                  className={ui.errorText}
+                >
+                  {step1Errors.departmentId}
+                </p>
+              ) : (
+                <p id="department-select-hint" className={ui.hint}>
+                  Bölümün listede yoksa “Diğer bölüm”ü seç.
+                </p>
+              )}
+            </div>
+          )}
 
           <fieldset className="space-y-2.5">
             <legend className={ui.label}>
@@ -933,6 +1011,7 @@ export function UploadFlow({
           ocrYear={ocrDraft?.year ?? null}
           unreadableNotices={unreadableNotices}
           facultyId={facultyId}
+          departmentId={departmentId}
           classYear={classYear}
           minutesInput={minutesInput}
           minutesConfidence={minutesConfidence}
@@ -949,8 +1028,12 @@ export function UploadFlow({
           submitError={submitError}
           errorFocusKey={errorFocusKey}
           onFacultyChange={(value) => {
-            setFacultyId(value);
-            clearFieldError(["facultyId"]);
+            changeFaculty(value);
+            clearFieldError(["facultyId", "departmentId"]);
+          }}
+          onDepartmentChange={(value) => {
+            setDepartmentId(value);
+            clearFieldError(["departmentId"]);
           }}
           onClassYearChange={(value) => {
             setClassYear(value);

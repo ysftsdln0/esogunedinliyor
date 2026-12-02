@@ -82,6 +82,7 @@ async function seedSubmissions(count: number, base = BASE_NOW, offset = 0) {
     const manual = index % 4 === 0;
     const { issuedToken } = await submitWrappedCore(submitContext(db, { now, ip }), submitInput({
       facultyId: index < 11 ? "tip" : "hukuk",
+      departmentId: index < 11 ? "tip" : index === 11 ? "hukuk" : "hukuk-diger",
       classYear: index % 2 === 0 ? "1" : null,
       topArtists: index % 3 === 0 ? ["Tarkan", "Sezen Aksu"] : ["Sezen Aksu", "Duman"],
       minutes: 10_000 + offset + index,

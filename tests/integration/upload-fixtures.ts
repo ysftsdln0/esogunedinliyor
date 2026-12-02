@@ -50,6 +50,7 @@ export function submitInput(overrides: Record<string, unknown> = {}, seed = 0) {
   return {
     botCheckPayload: "ok",
     facultyId: "muhendislik-mimarlik",
+    departmentId: "bilgisayar-muhendisligi",
     classYear: "3",
     topArtists: ["Sezen Aksu", "Tarkan", "Duman", "Manga", "Mor ve Ötesi"],
     topTracks: [

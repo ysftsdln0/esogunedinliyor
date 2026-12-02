@@ -3,13 +3,14 @@ import "server-only";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import type { PersonalStats } from "../lib/types";
-import type { FacultyOption, UploadStatus } from "../lib/upload-contract";
+import { sortDepartments } from "../lib/departments";
+import type { DepartmentOption, FacultyOption, UploadStatus } from "../lib/upload-contract";
 import { getKvkkController, getNow } from "./config";
 import { CARD_COOKIE } from "./cookies";
 import { isWellFormedToken } from "./crypto";
 import { getDb } from "./db";
 import { findSubmissionIdByToken, lookupCard } from "./card-lookup";
-import { faculties } from "./schema";
+import { departments, faculties } from "./schema";
 import { computePersonalStats } from "./stats";
 
 /** Yükleme formunun açık olup olmadığı ve `/kvkk` için veri sorumlusu bilgisi. */
@@ -22,14 +23,26 @@ export async function getUploadStatus(): Promise<UploadStatus> {
   };
 }
 
-/** Yükleme adım 1'de gösterilecek ESOGÜ fakülteleri (DB'den). */
+/** Yükleme adım 1'de gösterilecek ESOGÜ fakülteleri ve bölümleri (DB'den). */
 export async function getFaculties(): Promise<FacultyOption[]> {
   await connection();
   if (!process.env.DATABASE_URL) return [];
-  const rows = await getDb()
-    .select({ id: faculties.id, name: faculties.name, shortName: faculties.shortName })
-    .from(faculties);
-  return rows.sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  const db = getDb();
+  const [facultyRows, departmentRows] = await Promise.all([
+    db.select({ id: faculties.id, name: faculties.name, shortName: faculties.shortName }).from(faculties),
+    db.select({
+      id: departments.id, facultyId: departments.facultyId, name: departments.name, shortName: departments.shortName,
+    }).from(departments),
+  ]);
+  const byFaculty = new Map<string, DepartmentOption[]>();
+  for (const { facultyId, ...department } of departmentRows) {
+    const list = byFaculty.get(facultyId) ?? [];
+    list.push(department);
+    byFaculty.set(facultyId, list);
+  }
+  return facultyRows
+    .map((faculty) => ({ ...faculty, departments: sortDepartments(byFaculty.get(faculty.id) ?? []) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
 }
 
 /** `/sen/[token]` sayfası için. Geçersiz veya bilinmeyen token `null` döner (sayfa 404 göstermeli). */
