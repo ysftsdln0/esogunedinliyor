@@ -31,9 +31,9 @@ export function TopTracksCard({ campus }: { campus: CampusStats }) {
         variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
-        className="flex h-full flex-col"
+        className="flex h-full flex-col justify-center-safe"
       >
-        <div className="mt-[16cqw] shrink-0">
+        <div className="mt-[8cqw] shrink-0">
           <WrappedHeading className="text-[7.6cqw]">Top şarkılar</WrappedHeading>
         </div>
 
@@ -72,7 +72,7 @@ export function TopTracksCard({ campus }: { campus: CampusStats }) {
         {rest.length > 0 && (
           <m.ol
             variants={stagger(0.45, 0.05)}
-            className="mt-auto grid shrink-0 grid-cols-2 gap-x-[5cqw] gap-y-[1.6cqw] pb-[1cqw]"
+            className="mt-[7cqw] grid shrink-0 grid-cols-2 gap-x-[5cqw] gap-y-[1.6cqw] pb-[1cqw]"
           >
             {rest.map((track) => (
               <m.li key={track.rank} variants={stepIn} className="flex min-w-0 items-baseline gap-[2.4cqw]">

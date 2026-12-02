@@ -49,6 +49,15 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
     })),
   ].slice(0, 5);
   const count = formatNumber(campus.participants);
+  const minutesLabel = `${formatNumber(campus.totalMinutes)} dk`;
+  const yearsLabel = `${formatYears(years)} yıl`;
+  // İki sütun yan yana; uzun dakika sayısı komşu sütuna taşmasın.
+  const statSize = fitSize(
+    minutesLabel.length >= yearsLabel.length ? minutesLabel : yearsLabel,
+    7.2,
+    72,
+    "cqw",
+  );
 
   return (
     <CardShell className="bg-night text-salmon">
@@ -101,14 +110,20 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
           <m.div variants={rise} className="grid grid-cols-2 gap-[5cqw]">
             <div className="min-w-0">
               <p className="text-[3.8cqw] font-normal">Toplam dinleme</p>
-              <p className="mt-[1.4cqw] whitespace-nowrap text-[7.2cqw] font-bold leading-none tracking-tight tabular-nums">
+              <p
+                style={{ fontSize: statSize }}
+                className="mt-[1.4cqw] whitespace-nowrap font-bold leading-none tracking-tight tabular-nums"
+              >
                 <CountUp value={campus.totalMinutes} duration={1} delay={0.15} /> dk
               </p>
             </div>
             <div className="min-w-0">
               <p className="text-[3.8cqw] font-normal">Arka arkaya</p>
-              <p className="mt-[1.4cqw] whitespace-nowrap text-[7.2cqw] font-bold leading-none tracking-tight tabular-nums">
-                {formatYears(years)} yıl
+              <p
+                style={{ fontSize: statSize }}
+                className="mt-[1.4cqw] whitespace-nowrap font-bold leading-none tracking-tight tabular-nums"
+              >
+                {yearsLabel}
               </p>
             </div>
           </m.div>
@@ -216,7 +231,7 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
         variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
-        className="flex h-full flex-col"
+        className="flex h-full flex-col justify-center-safe"
       >
         <WrappedHeading className="text-[7.6cqw]">Top 10 sanatçı</WrappedHeading>
 
@@ -233,7 +248,7 @@ export function TopArtistsCard({ campus }: { campus: CampusStats }) {
 
         <m.ol
           variants={stagger(0.3, 0.05)}
-          className="mt-[3cqw] flex min-h-0 flex-1 flex-col justify-center gap-[1.2cqw]"
+          className="mt-[5cqw] flex shrink-0 flex-col gap-[1.2cqw]"
         >
           {/* Ekran okuyucular için ilk beş de listede; görsel deste aria-hidden. */}
           {deck.map((artist) => (
