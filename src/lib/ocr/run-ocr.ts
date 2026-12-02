@@ -60,7 +60,7 @@ function groupWordsByGap(words: readonly TesseractWordLike[]): TesseractWordLike
 
 const JUNK_MAX_CONFIDENCE = 70;
 const JUNK_SHORT_MAX_CONFIDENCE = 30;
-const SEPARATOR_WORD_RE = /^[-–—•·:&+/]+$/;
+const SEPARATOR_WORD_RE = /^[-–—•·:&+/×]+$/;
 
 /**
  * Kapak/fotoğraf kalıntısından okunan kelime kırıntısı mı? Yalnız çok kelimeli bir grupta
@@ -69,41 +69,103 @@ const SEPARATOR_WORD_RE = /^[-–—•·:&+/]+$/;
  * - diğerlerinin iki katından uzun ve düşük güvenli kelime (kapak kenarı): "WN", "="
  * - en çok iki karakterli ve çok düşük güvenli ya da çok küçük kelime: "=a", "e”", "yi"
  */
-function isJunkWord(word: TesseractWordLike, others: readonly TesseractWordLike[]): boolean {
+/**
+ * Kırıntı türü: `symbol` (harf/rakamsız simge) ve `tall` (kapak kenarı) ad parçası olamaz;
+ * `short` (en çok iki karakterli harf/rakam: "=a", "DJ") ise gerçek bir kelime de olabilir.
+ */
+type JunkKind = "symbol" | "tall" | "short";
+
+function classifyJunkWord(
+  word: TesseractWordLike,
+  others: readonly TesseractWordLike[],
+): JunkKind | null {
   const confidence = Number.isFinite(word.confidence) ? word.confidence : 0;
-  if (confidence >= JUNK_MAX_CONFIDENCE || others.length === 0) return false;
+  if (confidence >= JUNK_MAX_CONFIDENCE || others.length === 0) return null;
 
   const text = word.text;
   const hasAlnum = /[\p{L}\p{N}]/u.test(text);
-  if (!hasAlnum && !SEPARATOR_WORD_RE.test(text)) return true;
+  if (!hasAlnum && !SEPARATOR_WORD_RE.test(text)) return "symbol";
 
   const othersMedianHeight = medianOf(others.map(wordHeight));
-  if (wordHeight(word) > othersMedianHeight * 2) return true;
+  if (wordHeight(word) > othersMedianHeight * 2) return "tall";
 
   const short = [...text].length <= 2;
-  if (short && confidence < JUNK_SHORT_MAX_CONFIDENCE) return true;
-  if (short && wordHeight(word) < othersMedianHeight * 0.45) return true;
-  return false;
+  if (short && confidence < JUNK_SHORT_MAX_CONFIDENCE) return "short";
+  if (short && wordHeight(word) < othersMedianHeight * 0.45) return "short";
+  return null;
 }
 
-function dropJunkWords(group: readonly TesseractWordLike[]): TesseractWordLike[] {
-  if (group.length < 2) return [...group];
-  const kept = group.filter((word) => !isJunkWord(word, group.filter((other) => other !== word)));
-  return kept.length > 0 ? kept : [...group];
+/**
+ * Bitişiğindeki kısa kelimesi kırıntı diye atılmış satırın güven üst sınırı. Atılan kelime gerçek
+ * adın parçası olabilir ("DJ Snake" → "Snake"); kalan metin yüksek güvenle gösterilmemeli.
+ */
+const DROPPED_WORD_CONFIDENCE_CAP = 74;
+
+interface WordGroup {
+  words: TesseractWordLike[];
+  droppedJunk: boolean;
 }
 
-function wordsToLine(group: readonly TesseractWordLike[]): OcrLine {
+function dropJunkWords(group: readonly TesseractWordLike[]): {
+  kept: TesseractWordLike[];
+  droppedTextLike: TesseractWordLike[];
+} {
+  if (group.length < 2) return { kept: [...group], droppedTextLike: [] };
+  const kept: TesseractWordLike[] = [];
+  const droppedTextLike: TesseractWordLike[] = [];
+  for (const word of group) {
+    const kind = classifyJunkWord(
+      word,
+      group.filter((other) => other !== word),
+    );
+    if (kind === null) kept.push(word);
+    else if (kind === "short") droppedTextLike.push(word);
+  }
+  if (kept.length === 0) return { kept: [...group], droppedTextLike: [] };
+  return { kept, droppedTextLike };
+}
+
+/**
+ * Atılan kısa kelime, kalan satıra normal kelime aralığıyla bitişik miydi? ("DJ Snake" → "Snake")
+ * Kapak kırıntısı ile şarkı adı arasında geniş boşluk varsa ("5 > =a   Prens") satır etkilenmez.
+ */
+function touchesDroppedWord(
+  words: readonly TesseractWordLike[],
+  dropped: readonly TesseractWordLike[],
+): boolean {
+  if (dropped.length === 0 || words.length === 0) return false;
+  const gapThreshold = Math.max(WIDE_GAP_MIN_PX, medianOf(words.map(wordHeight)) * WIDE_GAP_HEIGHT_RATIO);
+  return dropped.some((junk) =>
+    words.some((word) => {
+      const horizontalGap = Math.max(junk.bbox.x0 - word.bbox.x1, word.bbox.x0 - junk.bbox.x1);
+      const verticalOverlap =
+        Math.min(junk.bbox.y1, word.bbox.y1) - Math.max(junk.bbox.y0, word.bbox.y0);
+      return horizontalGap <= gapThreshold && verticalOverlap > 0;
+    }),
+  );
+}
+
+function wordsToLine(group: WordGroup): OcrLine {
+  const { words } = group;
+  let x0 = Number.POSITIVE_INFINITY;
+  let y0 = Number.POSITIVE_INFINITY;
+  let x1 = Number.NEGATIVE_INFINITY;
+  let y1 = Number.NEGATIVE_INFINITY;
+  let confidenceSum = 0;
+  for (const word of words) {
+    x0 = Math.min(x0, word.bbox.x0);
+    y0 = Math.min(y0, word.bbox.y0);
+    x1 = Math.max(x1, word.bbox.x1);
+    y1 = Math.max(y1, word.bbox.y1);
+    confidenceSum += Number.isFinite(word.confidence) ? word.confidence : 0;
+  }
+  const meanConfidence = confidenceSum / words.length;
   return {
-    text: group.map((word) => word.text).join(" "),
-    confidence:
-      group.reduce((sum, word) => sum + (Number.isFinite(word.confidence) ? word.confidence : 0), 0) /
-      group.length,
-    bbox: {
-      x0: Math.min(...group.map((word) => word.bbox.x0)),
-      y0: Math.min(...group.map((word) => word.bbox.y0)),
-      x1: Math.max(...group.map((word) => word.bbox.x1)),
-      y1: Math.max(...group.map((word) => word.bbox.y1)),
-    },
+    text: words.map((word) => word.text).join(" "),
+    confidence: group.droppedJunk
+      ? Math.min(meanConfidence, DROPPED_WORD_CONFIDENCE_CAP)
+      : meanConfidence,
+    bbox: { x0, y0, x1, y1 },
   };
 }
 
@@ -122,13 +184,17 @@ export function splitLineAtWideGaps(words: readonly TesseractWordLike[]): OcrLin
     .sort((a, b) => a.bbox.x0 - b.bbox.x0);
   if (usable.length === 0) return null;
 
-  const result: TesseractWordLike[][] = [];
+  const result: WordGroup[] = [];
+  let keptCount = 0;
   for (const group of groupWordsByGap(usable)) {
-    result.push(...groupWordsByGap(dropJunkWords(group)));
+    const { kept, droppedTextLike } = dropJunkWords(group);
+    keptCount += kept.length;
+    for (const words of groupWordsByGap(kept)) {
+      result.push({ words, droppedJunk: touchesDroppedWord(words, droppedTextLike) });
+    }
   }
 
-  const changed =
-    result.length > 1 || result.reduce((sum, group) => sum + group.length, 0) !== usable.length;
+  const changed = result.length > 1 || keptCount !== usable.length;
   return changed ? result.map(wordsToLine) : null;
 }
 

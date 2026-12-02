@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OCR_ASSET_PATHS, OCR_LANGS, OcrError, type OcrProgress } from "@/lib/ocr";
+import {
+  HIGH_CONFIDENCE_THRESHOLD,
+  OCR_ASSET_PATHS,
+  OCR_LANGS,
+  OcrError,
+  type OcrProgress,
+} from "@/lib/ocr";
 
 const mockCreateWorker = vi.fn();
 const mockPreprocessImageFile = vi.fn();
@@ -376,6 +382,29 @@ describe("tesseract line conversion", () => {
       word("Garfunkel", 208, 330, 100, 130, 91),
     ]);
     expect(kept).toBeNull();
+    expect(
+      splitLineAtWideGaps([
+        word("Ed", 100, 150, 100, 130, 90),
+        word("×", 160, 180, 100, 130, 50),
+        word("Sia", 190, 260, 100, 130, 90),
+      ]),
+    ).toBeNull();
+  });
+
+  it("caps confidence below high when a possibly-real short word next to the name was dropped", () => {
+    // "DJ" düşük güvenle okundu ve atıldı: kalan "Snake" yüksek güvenli gösterilmemeli
+    const dj = splitLineAtWideGaps([word("DJ", 100, 150, 100, 140, 25), word("Snake", 165, 300, 100, 140, 92)]);
+    expect(dj?.map((s) => s.text)).toEqual(["Snake"]);
+    expect(dj?.[0].confidence).toBeLessThan(HIGH_CONFIDENCE_THRESHOLD);
+
+    // Kapak kırıntısı geniş boşlukla ayrıksa ("5 > =a   Prens") şarkı adının güveni korunur
+    const cover = splitLineAtWideGaps([
+      word("5", 82, 106, 1401, 1437, 95),
+      word(">", 140, 184, 1354, 1424, 25),
+      word("=a", 229, 270, 1403, 1418, 18),
+      word("Prens", 322, 460, 1380, 1407, 96),
+    ]);
+    expect(cover?.find((s) => s.text === "Prens")?.confidence).toBe(96);
   });
 
   it("keeps normal word spacing on one line and preserves original line data when not split", () => {
