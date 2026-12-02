@@ -8,7 +8,7 @@ export {
   preprocessRgbaPrimary,
   suppressLargeGraphicRegions,
 } from "./preprocess";
-export { runOcr, tesseractPageToOcrPage } from "./run-ocr";
+export { runOcr, splitLineAtWideGaps, tesseractPageToOcrPage } from "./run-ocr";
 export {
   OcrError,
   type FieldConfidence,

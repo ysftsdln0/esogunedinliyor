@@ -19,7 +19,12 @@ vi.mock("@/lib/ocr/preprocess", async (importOriginal) => {
   };
 });
 
-import { runOcr } from "@/lib/ocr/run-ocr";
+import {
+  runOcr,
+  splitLineAtWideGaps,
+  tesseractPageToOcrPage,
+} from "@/lib/ocr/run-ocr";
+import type { Page as TesseractPage } from "tesseract.js";
 
 function makeDummyFile(name: string, type = "image/png"): File {
   return new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type });
@@ -236,5 +241,97 @@ describe("runOcr", () => {
     });
 
     expect(terminate).toHaveBeenCalled();
+  });
+});
+
+describe("tesseract line conversion", () => {
+  const word = (text: string, x0: number, x1: number, y0 = 100, y1 = 130, confidence = 90) => ({
+    text,
+    confidence,
+    bbox: { x0, y0, x1, y1 },
+  });
+
+  it("splits words separated by a gap wider than 1.5× the median word height", () => {
+    const segments = splitLineAtWideGaps([
+      word("1", 84, 107),
+      word("Kanye", 130, 262),
+      word("West", 273, 387),
+      word("1", 568, 591, 100, 130, 80),
+      word("TOPSHOTTA", 611, 890, 100, 130, 100),
+    ]);
+    expect(segments?.map((s) => s.text)).toEqual(["1 Kanye West", "1 TOPSHOTTA"]);
+    expect(segments?.[0].bbox).toEqual({ x0: 84, y0: 100, x1: 387, y1: 130 });
+    expect(segments?.[1].confidence).toBe(90);
+    expect(splitLineAtWideGaps([word("  ", 0, 10)])).toBeNull();
+    expect(splitLineAtWideGaps([word("Drake,", 373, 475), word("Young", 484, 584)])).toBeNull();
+  });
+
+  it("drops album-cover remnants (tall, symbol-only, or tiny low-confidence words) and re-splits", () => {
+    // Gerçek 2026 kartı: "5 > =a Prens" → sıra rakamı ve şarkı adı ayrı satırlar
+    const cover = splitLineAtWideGaps([
+      word("5", 82, 106, 1401, 1437, 95),
+      word(">", 140, 184, 1354, 1424, 25),
+      word("=a", 229, 270, 1403, 1418, 18),
+      word("Prens", 322, 460, 1380, 1407, 96),
+    ]);
+    expect(cover?.map((s) => s.text)).toEqual(["5", "Prens"]);
+    expect(cover?.[0].bbox).toEqual({ x0: 82, y0: 1401, x1: 106, y1: 1437 });
+
+    // Kapak kenarı: sıra rakamı ile başlık arasında dev, düşük güvenli "WN"
+    const tall = splitLineAtWideGaps([
+      word("5", 83, 104, 1404, 1436, 96),
+      word("WN", 136, 288, 1364, 1496, 48),
+      word("Halcyon", 322, 473, 1384, 1418, 96),
+    ]);
+    expect(tall?.map((s) => s.text)).toEqual(["5", "Halcyon"]);
+
+    // Güvenli ayraç ve gerçek kısa kelimeler korunur
+    const kept = splitLineAtWideGaps([
+      word("Simon", 100, 180, 100, 130, 92),
+      word("&", 188, 200, 100, 130, 50),
+      word("Garfunkel", 208, 330, 100, 130, 91),
+    ]);
+    expect(kept).toBeNull();
+  });
+
+  it("keeps normal word spacing on one line and preserves original line data when not split", () => {
+    const data = {
+      text: "My Top Songs",
+      confidence: 91,
+      blocks: [
+        {
+          paragraphs: [
+            {
+              lines: [
+                {
+                  text: "My Top Songs\n",
+                  confidence: 91,
+                  bbox: { x0: 315, y0: 394, x1: 766, y1: 440 },
+                  words: [word("My", 315, 419, 395, 439), word("Top", 430, 549, 395, 439), word("Songs", 562, 766, 394, 440)],
+                },
+                {
+                  text: "23,079 Pop Rap",
+                  confidence: 95,
+                  bbox: { x0: 82, y0: 1599, x1: 859, y1: 1674 },
+                  words: [
+                    word("23,079", 82, 339, 1599, 1672),
+                    word("Pop", 568, 707, 1600, 1674),
+                    word("Rap", 724, 859, 1600, 1674),
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    } as unknown as Pick<TesseractPage, "blocks" | "text" | "confidence">;
+
+    const page = tesseractPageToOcrPage(data, 1080, 1920);
+    expect(page.lines.map((l) => l.text)).toEqual(["My Top Songs", "23,079", "Pop Rap"]);
+    expect(page.lines[0]).toEqual({
+      text: "My Top Songs",
+      confidence: 91,
+      bbox: { x0: 315, y0: 394, x1: 766, y1: 440 },
+    });
   });
 });

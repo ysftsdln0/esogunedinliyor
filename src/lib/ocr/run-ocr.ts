@@ -3,6 +3,7 @@ import { OCR_ASSET_PATHS, OCR_LANGS } from "./assets";
 import { preprocessImageFile } from "./preprocess";
 import {
   OcrError,
+  type OcrBbox,
   type OcrDraft,
   type OcrLine,
   type OcrPage,
@@ -19,9 +20,121 @@ const WORKER_INIT_FAILED_MESSAGE =
 const OCR_FAILED_MESSAGE =
   "Görseller okunurken beklenmedik bir hata oluştu. Tekrar dene ya da bilgileri elle gir.";
 
+interface TesseractWordLike {
+  text: string;
+  confidence: number;
+  bbox: OcrBbox;
+}
+
+const WIDE_GAP_HEIGHT_RATIO = 1.5;
+const WIDE_GAP_MIN_PX = 8;
+
+function medianOf(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function wordHeight(word: TesseractWordLike): number {
+  return Math.max(1, word.bbox.y1 - word.bbox.y0);
+}
+
+function groupWordsByGap(words: readonly TesseractWordLike[]): TesseractWordLike[][] {
+  if (words.length === 0) return [];
+  const medianHeight = medianOf(words.map(wordHeight));
+  const gapThreshold = Math.max(WIDE_GAP_MIN_PX, medianHeight * WIDE_GAP_HEIGHT_RATIO);
+
+  const groups: TesseractWordLike[][] = [[words[0]]];
+  for (let i = 1; i < words.length; i += 1) {
+    const current = groups[groups.length - 1];
+    const prevRight = Math.max(...current.map((word) => word.bbox.x1));
+    if (words[i].bbox.x0 - prevRight > gapThreshold) {
+      groups.push([words[i]]);
+    } else {
+      current.push(words[i]);
+    }
+  }
+  return groups;
+}
+
+const JUNK_MAX_CONFIDENCE = 70;
+const JUNK_SHORT_MAX_CONFIDENCE = 30;
+const SEPARATOR_WORD_RE = /^[-–—•·:&+/]+$/;
+
+/**
+ * Kapak/fotoğraf kalıntısından okunan kelime kırıntısı mı? Yalnız çok kelimeli bir grupta
+ * ve gruptaki diğer kelimelere göre değerlendirilir:
+ * - harf/rakam içermeyen düşük güvenli simge (ayraçlar hariç): ">", "=", "*"
+ * - diğerlerinin iki katından uzun ve düşük güvenli kelime (kapak kenarı): "WN", "="
+ * - en çok iki karakterli ve çok düşük güvenli ya da çok küçük kelime: "=a", "e”", "yi"
+ */
+function isJunkWord(word: TesseractWordLike, others: readonly TesseractWordLike[]): boolean {
+  const confidence = Number.isFinite(word.confidence) ? word.confidence : 0;
+  if (confidence >= JUNK_MAX_CONFIDENCE || others.length === 0) return false;
+
+  const text = word.text;
+  const hasAlnum = /[\p{L}\p{N}]/u.test(text);
+  if (!hasAlnum && !SEPARATOR_WORD_RE.test(text)) return true;
+
+  const othersMedianHeight = medianOf(others.map(wordHeight));
+  if (wordHeight(word) > othersMedianHeight * 2) return true;
+
+  const short = [...text].length <= 2;
+  if (short && confidence < JUNK_SHORT_MAX_CONFIDENCE) return true;
+  if (short && wordHeight(word) < othersMedianHeight * 0.45) return true;
+  return false;
+}
+
+function dropJunkWords(group: readonly TesseractWordLike[]): TesseractWordLike[] {
+  if (group.length < 2) return [...group];
+  const kept = group.filter((word) => !isJunkWord(word, group.filter((other) => other !== word)));
+  return kept.length > 0 ? kept : [...group];
+}
+
+function wordsToLine(group: readonly TesseractWordLike[]): OcrLine {
+  return {
+    text: group.map((word) => word.text).join(" "),
+    confidence:
+      group.reduce((sum, word) => sum + (Number.isFinite(word.confidence) ? word.confidence : 0), 0) /
+      group.length,
+    bbox: {
+      x0: Math.min(...group.map((word) => word.bbox.x0)),
+      y0: Math.min(...group.map((word) => word.bbox.y0)),
+      x1: Math.max(...group.map((word) => word.bbox.x1)),
+      y1: Math.max(...group.map((word) => word.bbox.y1)),
+    },
+  };
+}
+
+/**
+ * Tesseract'ın tek satır saydığı ama aralarında geniş yatay boşluk bulunan kelime gruplarını
+ * ayrı satırlara böler. Spotify 2026 kartlarında sıra numarası ile şarkı adı arasında kapak
+ * görseli, özet kartında ise iki sütun ("1 Kanye West   1 TOPSHOTTA") aynı satıra düşer.
+ * Boşluk eşiği: satırdaki kelimelerin medyan yüksekliğinin 1,5 katı. Her grupta kapak kalıntısı
+ * kırıntıları atılır ve grup yeniden bölünür. Satır bölünmez ve kırıntı yoksa `null` döner
+ * (çağıran Tesseract'ın satır verisini aynen kullanır).
+ */
+export function splitLineAtWideGaps(words: readonly TesseractWordLike[]): OcrLine[] | null {
+  const usable = words
+    .map((word) => ({ ...word, text: word.text.replace(/\r?\n/g, " ").trim() }))
+    .filter((word) => word.text.length > 0)
+    .sort((a, b) => a.bbox.x0 - b.bbox.x0);
+  if (usable.length === 0) return null;
+
+  const result: TesseractWordLike[][] = [];
+  for (const group of groupWordsByGap(usable)) {
+    result.push(...groupWordsByGap(dropJunkWords(group)));
+  }
+
+  const changed =
+    result.length > 1 || result.reduce((sum, group) => sum + group.length, 0) !== usable.length;
+  return changed ? result.map(wordsToLine) : null;
+}
+
 /**
  * Tesseract `RecognizeResult.data` çıktısını saf ayrıştırıcının beklediği
- * `OcrPage` biçimine dönüştürür.
+ * `OcrPage` biçimine dönüştürür. Kelime kutuları varsa geniş boşluklu satırlar bölünür.
  */
 export function tesseractPageToOcrPage(
   data: Pick<TesseractPage, "blocks" | "text" | "confidence">,
@@ -36,6 +149,12 @@ export function tesseractPageToOcrPage(
         for (const line of paragraph.lines) {
           const text = line.text.replace(/\r?\n/g, " ").trim();
           if (text.length === 0) continue;
+          const words: readonly TesseractWordLike[] = Array.isArray(line.words) ? line.words : [];
+          const segments = words.length > 1 ? splitLineAtWideGaps(words) : null;
+          if (segments !== null) {
+            lines.push(...segments);
+            continue;
+          }
           lines.push({
             text,
             confidence: Number.isFinite(line.confidence) ? line.confidence : 0,
