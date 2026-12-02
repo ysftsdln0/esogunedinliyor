@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type Request } from "@playwright/test";
 import { expectShareProducesPng } from "./share-helpers";
 
 const WRAPPED = {
@@ -12,6 +12,8 @@ interface NetworkLog {
   urls: string[];
   failed: string[];
   cspViolations: string[];
+  /** Başlamış ama henüz bitmemiş/başarısız olmamış http(s) istekleri */
+  inflight: Set<Request>;
 }
 
 /**
@@ -19,12 +21,18 @@ interface NetworkLog {
  * WebSocket'ler (geliştirme sunucusunun HMR'ı) da kaydedilir.
  */
 function recordNetwork(context: BrowserContext, page: Page): NetworkLog {
-  const log: NetworkLog = { urls: [], failed: [], cspViolations: [] };
+  const log: NetworkLog = { urls: [], failed: [], cspViolations: [], inflight: new Set() };
   const isNetwork = (url: string) => /^(https?|wss?):/.test(url);
   context.on("request", (request) => {
-    if (isNetwork(request.url())) log.urls.push(request.url());
+    if (!isNetwork(request.url())) return;
+    log.urls.push(request.url());
+    log.inflight.add(request);
+  });
+  context.on("requestfinished", (request) => {
+    log.inflight.delete(request);
   });
   context.on("requestfailed", (request) => {
+    log.inflight.delete(request);
     const failure = request.failure()?.errorText ?? "";
     // Gezinme sırasında iptal edilen RSC/prefetch istekleri hata değildir.
     if (isNetwork(request.url()) && !failure.includes("ERR_ABORTED")) log.failed.push(`${request.url()} ${failure}`);
@@ -36,6 +44,29 @@ function recordNetwork(context: BrowserContext, page: Page): NetworkLog {
     }
   });
   return log;
+}
+
+/**
+ * `networkidle` yerine: uçuştaki istek kalmayana ve istek günlüğü ~1 sn boyunca büyümeyene dek bekler.
+ * `networkidle` 500 ms sessizlikte erken dönebiliyor ya da HMR/prefetch yüzünden hiç dönmüyordu.
+ */
+async function waitForNetworkQuiet(log: NetworkLog, quietMs = 1_000): Promise<void> {
+  let lastCount = -1;
+  let stableSince = 0;
+  await expect
+    .poll(
+      () => {
+        const now = Date.now();
+        if (log.inflight.size > 0 || log.urls.length !== lastCount) {
+          lastCount = log.urls.length;
+          stableSince = now;
+          return false;
+        }
+        return now - stableSince >= quietMs;
+      },
+      { timeout: 20_000, intervals: [100] },
+    )
+    .toBe(true);
 }
 
 function thirdParty(log: NetworkLog, appOrigin: string): string[] {
@@ -53,11 +84,11 @@ test("the browser talks only to our own origin on /, /hikaye, a full /yukle subm
   await page.goto("/");
   const appOrigin = new URL(page.url()).origin;
   await expect(page.getByRole("link", { name: "Wrapped’ını yükle" })).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  await waitForNetworkQuiet(log);
 
   await page.goto("/hikaye");
   await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  await waitForNetworkQuiet(log);
 
   // Tam gönderim: ALTCHA meydan okuması Server Action ile gelir, tarayıcıda çözülür.
   await page.goto("/yukle");
@@ -118,7 +149,7 @@ test("the browser talks only to our own origin on /, /hikaye, a full /yukle subm
     .toBe(sharedPaths.size);
   expect(shareCoverFetches.every(({ status, type }) => status === 200 && type === "image/png")).toBe(true);
   expect([...new Set(shareCoverFetches.map(({ path }) => path))].sort()).toEqual([...sharedPaths].sort());
-  await page.waitForLoadState("networkidle");
+  await waitForNetworkQuiet(log);
 
   expect(log.urls.length).toBeGreaterThan(0);
   expect(thirdParty(log, appOrigin)).toEqual([]);
