@@ -1,20 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CoverPreviewTracker, pathsFromResponse } from "@/components/upload/cover-preview-tracker";
 import { normalizeName } from "@/lib/normalize";
 import {
   COVER_PREVIEW_PATH,
   MAX_LIST_ITEMS,
   MAX_NAME_LENGTH,
   type CoverPreviewInput,
-  type CoverPreviewResult,
 } from "@/lib/upload-contract";
 
 /** Yazmayı bıraktıktan sonra önizleme isteği için beklenen süre. */
 export const COVER_PREVIEW_DEBOUNCE_MS = 500;
-
-/** Yalnızca kendi `/kapak/<id>` yolumuz kabul edilir; başka bir değer kapak sayılmaz. */
-const COVER_PATH = /^\/kapak\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function cleanName(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -40,75 +37,93 @@ export function trackCoverKey(title: string, artist: string): string | null {
   return titleKey && artistKey ? `t:${titleKey}\u0000${artistKey}` : null;
 }
 
-function acceptPath(value: unknown): string | null {
-  return typeof value === "string" && COVER_PATH.test(value) ? value : null;
-}
+interface ArtistEntry { key: string; kind: "artist"; name: string }
+interface TrackEntry { key: string; kind: "track"; title: string; artist: string }
+type WantedEntry = ArtistEntry | TrackEntry;
 
-interface PendingBatch {
-  artists: [key: string, name: string][];
-  tracks: [key: string, title: string, artist: string][];
+/** Ekrandaki sırayla, tekilleştirilmiş, sunucunun kabul edeceği adlar. */
+function wantedEntries(
+  artistNames: readonly string[],
+  tracks: readonly { title: string; artist: string }[],
+): WantedEntry[] {
+  const entries: WantedEntry[] = [];
+  const seen = new Set<string>();
+  for (const name of artistNames) {
+    const key = artistCoverKey(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    entries.push({ key, kind: "artist", name: cleanName(name) });
+  }
+  for (const { title, artist } of tracks) {
+    const key = trackCoverKey(title, artist);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    entries.push({ key, kind: "track", title: cleanName(title), artist: cleanName(artist) });
+  }
+  return entries;
 }
 
 /**
  * Kontrol ekranındaki sanatçı/şarkı satırları için gerçek kapak yolları.
  *
- * Adlar değişince `COVER_PREVIEW_DEBOUNCE_MS` bekler, yalnızca daha önce sorulmamış
- * anahtarları tek istekte `COVER_PREVIEW_PATH`'e gönderir. Sonuçlar normalize
- * anahtarla saklanır: sıra değişince veya aynı ad geri yazılınca yeniden istek
- * gitmez. Yanıtlar anahtarla eşlendiği için geç gelen bir yanıt başka bir satırın
- * kapağını değiştiremez. Tarayıcı yalnızca aynı origin'e bağlanır; dönen değer
- * `/kapak/<id>` değilse yok sayılır. Hata, hız sınırı veya bulunamayan kayıtta
- * kapak `undefined` kalır ve satır desenli kapağı gösterir.
+ * Adlar değişince `COVER_PREVIEW_DEBOUNCE_MS` bekler, yalnızca sorulabilir
+ * anahtarları (bkz. `CoverPreviewTracker`) tek istekte `COVER_PREVIEW_PATH`'e
+ * gönderir. Yalnızca bulunan yollar saklanır: `null`, OK olmayan yanıt (hız sınırı,
+ * sunucu meşgul) veya ağ hatası anahtarı ~3 sn sonra bir kez daha sorulabilir
+ * bırakır, ikinci denemeden sonra o ad değişene kadar vazgeçilir. Sonuçlar
+ * normalize anahtarla saklanır: sıra değişince veya aynı ad geri yazılınca yeniden
+ * istek gitmez. Yanıtlar anahtarla eşlendiği için geç gelen bir yanıt başka bir
+ * satırın kapağını değiştiremez. Tarayıcı yalnızca aynı origin'e bağlanır; dönen
+ * değer `/kapak/<id>` veya `/kapak/onizleme/<id>` değilse yok sayılır. Kapak yoksa
+ * satır desenli kapağı gösterir.
  */
 export function useCoverPreview(
   artistNames: readonly string[],
   tracks: readonly { title: string; artist: string }[],
 ) {
-  const [covers, setCovers] = useState<Readonly<Record<string, string | null>>>({});
-  /** Yanıtı beklenen veya alınmış anahtarlar (tekrar istek gitmesin). */
-  const requested = useRef(new Set<string>());
+  /** Yalnızca bulunan yollar (render bunu okur). */
+  const [covers, setCovers] = useState<Readonly<Record<string, string>>>({});
+  /** Yanıt veya yeniden deneme zamanı gelince efekti yeniden değerlendirir. */
+  const [tick, setTick] = useState(0);
+  const tracker = useRef<CoverPreviewTracker | null>(null);
   const controllers = useRef(new Set<AbortController>());
 
-  // Henüz sonucu olmayan adlar; değişmedikçe aynı metin → efekt yeniden kurulmaz.
-  const pendingSignature = useMemo(() => {
-    const batch: PendingBatch = { artists: [], tracks: [] };
-    const seen = new Set<string>();
-    for (const name of artistNames) {
-      const key = artistCoverKey(name);
-      if (!key || key in covers || seen.has(key)) continue;
-      seen.add(key);
-      batch.artists.push([key, cleanName(name)]);
-    }
-    for (const { title, artist } of tracks) {
-      const key = trackCoverKey(title, artist);
-      if (!key || key in covers || seen.has(key)) continue;
-      seen.add(key);
-      batch.tracks.push([key, cleanName(title), cleanName(artist)]);
-    }
-    return batch.artists.length + batch.tracks.length > 0 ? JSON.stringify(batch) : "";
-  }, [artistNames, tracks, covers]);
+  // Aynı adlar → aynı metin → efekt yeniden kurulmaz (ör. yalnızca sıra değişince).
+  const signature = useMemo(() => JSON.stringify(wantedEntries(artistNames, tracks)), [artistNames, tracks]);
 
   useEffect(() => {
-    if (!pendingSignature) return;
+    tracker.current ??= new CoverPreviewTracker();
+    const state = tracker.current;
+    const entries = JSON.parse(signature) as WantedEntry[];
+    state.forgetExcept(new Set(entries.map(({ key }) => key)));
+
+    const ready = entries.filter(({ key }) => state.isRequestable(key, Date.now()));
+    if (ready.length === 0) {
+      // Sorulacak ad yok; yeniden denemesi bekleyen varsa zamanı gelince yeniden bak.
+      const next = state.nextRetryAt(entries.map(({ key }) => key));
+      if (next === null) return;
+      const timer = setTimeout(() => setTick((value) => value + 1), Math.max(0, next - Date.now()));
+      return () => clearTimeout(timer);
+    }
+
     const timer = setTimeout(() => {
-      const parsed = JSON.parse(pendingSignature) as PendingBatch;
-      const batch: PendingBatch = {
-        artists: parsed.artists.filter(([key]) => !requested.current.has(key)).slice(0, MAX_LIST_ITEMS),
-        tracks: parsed.tracks.filter(([key]) => !requested.current.has(key)).slice(0, MAX_LIST_ITEMS),
-      };
-      const keys = [...batch.artists.map(([key]) => key), ...batch.tracks.map(([key]) => key)];
+      const now = Date.now();
+      const requestable = ready.filter(({ key }) => state.isRequestable(key, now));
+      const artists = requestable.filter((entry): entry is ArtistEntry => entry.kind === "artist").slice(0, MAX_LIST_ITEMS);
+      const trackEntries = requestable.filter((entry): entry is TrackEntry => entry.kind === "track").slice(0, MAX_LIST_ITEMS);
+      const keys = [...artists, ...trackEntries].map(({ key }) => key);
       if (keys.length === 0) return;
-      for (const key of keys) requested.current.add(key);
+      state.begin(keys);
 
       const body: CoverPreviewInput = {
-        artists: batch.artists.map(([, name]) => name),
-        tracks: batch.tracks.map(([, title, artist]) => ({ title, artist })),
+        artists: artists.map(({ name }) => name),
+        tracks: trackEntries.map(({ title, artist }) => ({ title, artist })),
       };
       const controller = new AbortController();
       controllers.current.add(controller);
 
       void (async () => {
-        let result: Partial<CoverPreviewResult> | null;
+        let result: unknown = null;
         try {
           const response = await fetch(COVER_PREVIEW_PATH, {
             method: "POST",
@@ -118,28 +133,38 @@ export function useCoverPreview(
             cache: "no-store",
             signal: controller.signal,
           });
-          result = response.ok ? (await response.json()) as Partial<CoverPreviewResult> : {};
+          // OK olmayan yanıt (hız sınırı, meşgul, hata): tüm anahtarlar başarısız deneme sayılır.
+          if (response.ok) result = await response.json();
         } catch {
-          // Ağ hatası veya iptal: anahtarlar serbest kalır, sonraki düzenlemede yeniden sorulur.
+          // Ağ hatası veya iptal; iptal aşağıda ayrıca ele alınır.
           result = null;
         } finally {
           controllers.current.delete(controller);
         }
-        if (controller.signal.aborted) return;
-        if (result === null) {
-          for (const key of keys) requested.current.delete(key);
+        if (controller.signal.aborted) {
+          state.cancel(keys);
           return;
         }
-        const artistPaths = Array.isArray(result.artists) ? result.artists : [];
-        const trackPaths = Array.isArray(result.tracks) ? result.tracks : [];
-        const update: Record<string, string | null> = {};
-        batch.artists.forEach(([key], index) => { update[key] = acceptPath(artistPaths[index]); });
-        batch.tracks.forEach(([key], index) => { update[key] = acceptPath(trackPaths[index]); });
-        setCovers((previous) => ({ ...previous, ...update }));
+        const settledAt = Date.now();
+        const artistPaths = pathsFromResponse(result, "artists", artists.length);
+        const trackPaths = pathsFromResponse(result, "tracks", trackEntries.length);
+        const found: Record<string, string> = {};
+        artists.forEach(({ key }, index) => {
+          state.settle(key, artistPaths[index], settledAt);
+          const path = artistPaths[index];
+          if (path) found[key] = path;
+        });
+        trackEntries.forEach(({ key }, index) => {
+          state.settle(key, trackPaths[index], settledAt);
+          const path = trackPaths[index];
+          if (path) found[key] = path;
+        });
+        if (Object.keys(found).length > 0) setCovers((previous) => ({ ...previous, ...found }));
+        setTick((value) => value + 1);
       })();
     }, COVER_PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [pendingSignature]);
+  }, [signature, tick]);
 
   // Ekran kapanınca yarım kalan istekler iptal edilir.
   useEffect(() => {
@@ -152,12 +177,12 @@ export function useCoverPreview(
 
   const artistCover = useCallback((name: string): string | undefined => {
     const key = artistCoverKey(name);
-    return (key && covers[key]) || undefined;
+    return key ? covers[key] : undefined;
   }, [covers]);
 
   const trackCover = useCallback((title: string, artist: string): string | undefined => {
     const key = trackCoverKey(title, artist);
-    return (key && covers[key]) || undefined;
+    return key ? covers[key] : undefined;
   }, [covers]);
 
   return { artistCover, trackCover };
