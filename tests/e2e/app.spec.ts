@@ -225,7 +225,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(submitButton).toBeEnabled();
   });
 
-  test("/yukle kontrol ekranı sanatçı ve şarkı satırlarında aynı origin /kapak/ kapaklarını gösterir", async ({
+  test("/yukle kontrol ekranı sanatçı ve şarkı satırlarında aynı origin /kapak/onizleme/ kapaklarını gösterir", async ({
     browser,
   }) => {
     const context = await browser.newContext({
@@ -233,7 +233,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       viewport: { width: 390, height: 844 },
     });
     const page = await context.newPage();
-    const coverPath = /^\/kapak\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    // Yerel katalogda olmayan adlar: kalıcı satır yaratılmaz, 24 saatlik önizleme kapağı döner.
+    const coverPath = /^\/kapak\/onizleme\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     const previewRequests: string[] = [];
     const foreignHosts = new Set<string>();
     const appOrigin = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:3100").origin;
@@ -288,6 +289,55 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
     expect([...foreignHosts]).toEqual([]);
+    await context.close();
+  });
+
+  test("/yukle kontrol ekranı başarısız kapak önizlemesini bir kez yeniden dener, sonra vazgeçer", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      extraHTTPHeaders: { "x-real-ip": "203.0.113.71" },
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    const calls: { at: number; artists: string[] }[] = [];
+    // İlk istek sunucu meşgul/hız sınırı gibi başarısız; "E2E Yeniden" ikinci denemede bulunur,
+    // "E2E Hiç Yok" her seferinde `null` döner.
+    await page.route("**/api/kapak-onizleme", async (route) => {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { artists?: string[] };
+      calls.push({ at: Date.now(), artists: body.artists ?? [] });
+      if (calls.length === 1) {
+        await route.fulfill({ status: 503, json: { artists: [], tracks: [] } });
+        return;
+      }
+      const response = await route.fetch();
+      const json = (await response.json()) as { artists: (string | null)[]; tracks: (string | null)[] };
+      const artists = (body.artists ?? []).map((name, index) => (name === "E2E Hiç Yok" ? null : json.artists[index] ?? null));
+      await route.fulfill({ response, json: { ...json, artists } });
+    });
+
+    await goToManualEntry(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
+    const artistCovers = page.getByTestId("review-artist-cover");
+    await page.getByLabel("1. sanatçı", { exact: true }).fill("E2E Yeniden");
+    await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
+    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Hiç Yok");
+
+    await expect(artistCovers.nth(0)).toHaveAttribute("data-cover", "real", { timeout: 10_000 });
+    await expect(artistCovers.nth(0).locator("img")).toHaveAttribute("src", /^\/kapak\/onizleme\//);
+    // İlk deneme 503 aldı; yeniden deneme ~3 sn geri çekilmeyle gelir.
+    const retried = calls.filter(({ artists }) => artists.includes("E2E Yeniden"));
+    expect(retried).toHaveLength(2);
+    expect(retried[1].at - retried[0].at).toBeGreaterThanOrEqual(2_500);
+
+    // "E2E Hiç Yok": ilk deneme + bir yeniden deneme; sonra ad değişene kadar sorulmaz.
+    await expect.poll(() => calls.filter(({ artists }) => artists.includes("E2E Hiç Yok")).length, { timeout: 10_000 }).toBe(2);
+    await page.waitForTimeout(4_500);
+    expect(calls.filter(({ artists }) => artists.includes("E2E Hiç Yok"))).toHaveLength(2);
+    await expect(artistCovers.nth(1)).toHaveAttribute("data-cover", "pattern");
+
+    // Ad değişince yeni ad yeniden sorulur.
+    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Artık Var");
+    await expect(artistCovers.nth(1)).toHaveAttribute("data-cover", "real", { timeout: 10_000 });
     await context.close();
   });
 
