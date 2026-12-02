@@ -46,6 +46,11 @@ async function fillWrapped(page: Page) {
   await page.locator("#kvkk-consent").check();
 }
 
+/** ALTCHA kutusu kendi sunucumuzdan meydan okumayı alıp tarayıcıda çözene kadar bekler. */
+async function expectBotCheckVerified(page: Page) {
+  await expect(page.getByTestId("bot-check")).toHaveAttribute("data-state", "verified", { timeout: 15_000 });
+}
+
 /** Server Action gövdeleri yalnızca metin taşımalı: görsel baytı ve büyük gövde yok. */
 function recordPostBodies(page: Page): Buffer[] {
   const bodies: Buffer[] = [];
@@ -94,11 +99,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       page.getByText(/Ekran görüntülerin cihazından çıkmaz; tarayıcında okunur ve sunucuya\s+gönderilmez\./),
     ).toBeVisible();
     await expect(page.getByText(/Spotify katalog araması/)).toBeVisible();
+    await expect(page.getByText(/Tarayıcın yalnızca bu sitenin kendi sunucusuyla konuşur/)).toBeVisible();
+    await expect(page.getByText(/kendi\s+sunucumuzda çalışan ALTCHA/)).toBeVisible();
+    await expect(page.getByText(/Turnstile|\(ABD\)/)).toHaveCount(0);
     await expect(page.getByText(/Okuma taslakları|algısal/)).toHaveCount(0);
     await expect(page.getByText(/KVKK Madde 11/)).toBeVisible();
   });
 
-  test("/yukle 360px mobilde adım etiketlerini kesmez, compact Turnstile kullanır ve odak taşır", async ({
+  test("/yukle 360px mobilde adım etiketlerini kesmez, doğrulama kutusu taşmaz ve odak taşır", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 640 });
@@ -141,12 +149,16 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.locator('[aria-live="polite"]').first()).toHaveText(
       "Adım 3 / 3: Kontrol et",
     );
-    const turnstile = page.getByTestId("turnstile-mock");
-    await expect(turnstile).toHaveAttribute("data-size", "compact");
+    await expectBotCheckVerified(page);
+    const botCheck = page.getByTestId("bot-check");
     await expect(async () => {
-      const turnstileBox = await turnstile.boundingBox();
-      expect(turnstileBox).not.toBeNull();
-      expect(turnstileBox!.width).toBeLessThan(300);
+      const box = await botCheck.boundingBox();
+      const widgetBox = await botCheck.locator("altcha-widget").boundingBox();
+      expect(box).not.toBeNull();
+      expect(widgetBox).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+      expect(widgetBox!.x + widgetBox!.width).toBeLessThanOrEqual(box!.x + box!.width + 0.5);
       const pageOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth,
       );
@@ -156,7 +168,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
   test("/yukle KVKK onayı olmadan gönder düğmesi kapalı kalır", async ({ page }) => {
     await goToManualEntry(page, "muhendislik-mimarlik");
-    await expect(page.getByTestId("turnstile-mock")).toBeVisible();
+    await expectBotCheckVerified(page);
 
     const consentCheckbox = page.locator("#kvkk-consent");
     const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
@@ -184,7 +196,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.locator("#review-minutes")).toHaveValue("");
     await fillWrapped(page);
 
-    await expect(page.getByTestId("turnstile-mock")).toBeVisible();
+    await expectBotCheckVerified(page);
     await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
     // Başarı ekranı
@@ -327,7 +339,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // Tek bir alanı düzenle → ocrCorrections = 1 olmalı.
     await firstArtistInput.fill(`${originalFirstArtist} Akustik`);
     await page.locator("#kvkk-consent").check();
-    await expect(page.getByTestId("turnstile-mock")).toBeVisible();
+    await expectBotCheckVerified(page);
     await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
     await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
@@ -380,9 +392,11 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     const context = await uploadContext(browser, "203.0.113.72");
     const page = await context.newPage();
 
+    // Yalnızca gönderim action'ı sayılır; ALTCHA meydan okuması da bir Server Action'dır.
     let submitActionCalls = 0;
     page.on("request", (request: Request) => {
-      if (request.method() === "POST" && request.headers()["next-action"]) {
+      if (request.method() === "POST" && request.headers()["next-action"]
+        && (request.postData() ?? "").includes("botCheckPayload")) {
         submitActionCalls += 1;
       }
     });
@@ -425,7 +439,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     // Eksik şarkı sanatçıları varken gönderime basılınca istemci doğrulaması durdurmalı (sunucuya istek yok).
     await page.locator("#kvkk-consent").check();
-    await expect(page.getByTestId("turnstile-mock")).toBeVisible();
+    await expectBotCheckVerified(page);
     await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
     await expect(page.getByText("Bu alan boş olamaz.").first()).toBeVisible();
