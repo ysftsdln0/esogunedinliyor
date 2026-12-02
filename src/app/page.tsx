@@ -2,15 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
 import { Countdown } from "@/components/landing/Countdown";
-import { CoverWall, CoverWallFallback } from "@/components/landing/CoverWall";
 import {
   CountdownPanel,
   HeroStage,
   ParticipationPanel,
 } from "@/components/landing/HeroMotion";
 import { Marquee } from "@/components/landing/Marquee";
-import { StoryPhonePreview } from "@/components/landing/StoryPhonePreview";
-import { Sparkle, Starburst } from "@/components/story/StoryDecor";
+import { Iridescence } from "@/components/wrapped/Iridescence";
 import { REVEAL_AT, SITE } from "@/config/site";
 import { minutesToYears } from "@/lib/format";
 import { getCampusStats } from "@/lib/stats";
@@ -41,13 +39,7 @@ async function readCampusStats() {
 async function HeroDemoBadge() {
   const stats = await readCampusStats();
   if (stats?.source !== "demo") return null;
-  return <DemoBadge className="text-ink" />;
-}
-
-async function HeroCoverWall() {
-  const stats = await readCampusStats();
-  if (!stats) return <CoverWallFallback />;
-  return <CoverWall artists={stats.topArtists} />;
+  return <DemoBadge className="text-cream" />;
 }
 
 async function HeroUploadCta() {
@@ -62,21 +54,9 @@ async function HeroUploadCta() {
     return (
       <Link
         href={cardPath}
-        className="group inline-flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink bg-paper px-5 text-base font-semibold text-ink shadow-[4px_4px_0_#0b0b0b] transition-[transform,box-shadow] duration-150 ease-out hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:translate-y-px"
+        className="inline-flex h-12 items-center rounded-full border border-salmon/70 px-5 text-[15px] font-semibold sm:h-13 sm:px-7 sm:text-base text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
       >
         Kartını gör
-        <svg
-          viewBox="0 0 16 16"
-          className="size-4 transition-transform duration-150 group-hover:translate-x-1"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M3 8h10M9 4l4 4-4 4" />
-        </svg>
       </Link>
     );
   }
@@ -85,21 +65,9 @@ async function HeroUploadCta() {
     return (
       <Link
         href="/yukle"
-        className="group inline-flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink bg-paper px-5 text-base font-semibold text-ink shadow-[4px_4px_0_#0b0b0b] transition-[transform,box-shadow] duration-150 ease-out hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:translate-y-px"
+        className="inline-flex h-12 items-center rounded-full border border-salmon/70 px-5 text-[15px] font-semibold sm:h-13 sm:px-7 sm:text-base text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
       >
         Wrapped’ını yükle
-        <svg
-          viewBox="0 0 16 16"
-          className="size-4 transition-transform duration-150 group-hover:translate-x-1"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M3 8h10M9 4l4 4-4 4" />
-        </svg>
       </Link>
     );
   }
@@ -107,12 +75,9 @@ async function HeroUploadCta() {
   return (
     <span
       aria-disabled="true"
-      className="inline-flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink/30 bg-paper/55 px-4 text-sm font-medium text-ink/80 backdrop-blur-[2px]"
+      className="inline-flex items-center gap-2.5 py-1 text-sm font-medium text-salmon/85 sm:h-13 sm:rounded-full sm:border sm:border-salmon/30 sm:px-5 sm:py-0"
     >
-      <span
-        aria-hidden="true"
-        className="size-2 animate-pulse rounded-full bg-orange"
-      />
+      <span aria-hidden="true" className="size-2 rounded-full bg-salmon/70" />
       Yükleme yakında açılıyor
     </span>
   );
@@ -122,7 +87,7 @@ function UploadCtaFallback() {
   return (
     <span
       aria-hidden="true"
-      className="inline-flex h-13 w-44 rounded-xl border-2 border-ink/20 bg-paper/40"
+      className="inline-flex h-12 w-44 rounded-full border border-salmon/20 sm:h-13"
     />
   );
 }
@@ -131,7 +96,7 @@ async function Participation() {
   const stats = await readCampusStats();
   if (!stats) {
     return (
-      <p role="status" className="text-base font-semibold text-ink">
+      <p role="status" className="text-base font-semibold text-salmon">
         Katılım verisine şu an ulaşılamıyor. Birkaç dakika sonra sayfayı yenile.
       </p>
     );
@@ -150,24 +115,19 @@ async function Participation() {
 function ParticipationFallback() {
   return (
     <div aria-hidden="true">
-      <div className="h-[clamp(4.5rem,20vw,9rem)] w-3/4 rounded-xl bg-ink/12" />
-      <div className="mt-4 h-10 w-2/3 rounded-xl bg-ink/12" />
+      <div className="h-[clamp(4.5rem,20vw,9rem)] w-3/4 rounded-xl bg-salmon/10" />
+      <div className="mt-4 h-10 w-2/3 rounded-xl bg-salmon/10" />
     </div>
   );
 }
 
 export default function Home() {
   return (
-    <main className="min-h-dvh overflow-x-clip bg-paper text-ink">
+    <main className="min-h-dvh overflow-x-clip bg-night text-salmon">
       <HeroStage
         demoBadge={
           <Suspense fallback={null}>
             <HeroDemoBadge />
-          </Suspense>
-        }
-        coverWall={
-          <Suspense fallback={<CoverWallFallback />}>
-            <HeroCoverWall />
           </Suspense>
         }
         uploadCta={
@@ -177,27 +137,21 @@ export default function Home() {
         }
       />
 
-      <StoryPhonePreview />
-
       <Marquee items={MARQUEE} />
 
-      <section className="grid border-b-2 border-ink md:grid-cols-2">
+      <section className="grid md:grid-cols-2">
         <CountdownPanel
           revealLabel={revealLabel}
           countdown={<Countdown target={REVEAL_AT} />}
         />
 
-        <div className="relative isolate overflow-hidden bg-pink px-6 py-12 text-ink sm:px-10 sm:py-16 md:border-l-2 md:border-ink">
-          <Starburst
-            points={12}
-            innerRatio={0.55}
-            color="#c6f432"
-            className="absolute -bottom-16 -right-16 -z-10 size-52 opacity-45"
-          />
-          <Sparkle
-            color="#3d2bff"
-            delay="240ms"
-            className="absolute right-10 top-10 -z-10 size-7"
+        <div
+          data-testid="campus-pulse"
+          className="grain relative isolate overflow-hidden bg-night px-6 py-14 text-salmon sm:px-10 sm:py-20"
+        >
+          <Iridescence
+            variant="wave"
+            className="absolute -bottom-[30%] -right-[40%] -z-10 h-[90%] w-[120%] rotate-180 opacity-60"
           />
           <Suspense fallback={<ParticipationFallback />}>
             <Participation />
@@ -205,13 +159,13 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="flex flex-col gap-2 bg-ink px-6 py-8 text-sm font-normal text-paper/75 sm:flex-row sm:items-center sm:justify-between sm:px-10">
+      <footer className="flex flex-col gap-2 bg-night-deep px-6 py-8 text-sm font-normal text-cream/75 sm:flex-row sm:items-center sm:justify-between sm:px-10">
         <span>
-          <span className="headline-wide text-lime">{SITE.handle}</span> ·
+          <span className="headline-x text-salmon">{SITE.handle}</span> ·
           ESOGÜ öğrencileri için gönüllü bir proje
         </span>
         <div className="flex flex-wrap items-center gap-4">
-          <Link href="/kvkk" className="underline underline-offset-4 hover:text-paper">
+          <Link href="/kvkk" className="underline underline-offset-4 hover:text-cream">
             KVKK
           </Link>
           <span>{SITE.disclaimer}</span>

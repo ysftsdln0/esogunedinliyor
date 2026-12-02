@@ -93,6 +93,7 @@ test("the browser talks only to our own origin on /, /hikaye, a full /yukle subm
   // Tam gönderim: ALTCHA meydan okuması Server Action ile gelir, tarayıcıda çözülür.
   await page.goto("/yukle");
   await page.locator("#faculty-select").selectOption("fen");
+  await page.locator("#department-select").selectOption("fizik");
   await page.getByRole("button", { name: "Devam et" }).click();
   await page.getByRole("button", { name: "Elle gireceğim" }).click();
   await page.getByLabel("1. sanatçı", { exact: true }).fill(WRAPPED.artists[0]);

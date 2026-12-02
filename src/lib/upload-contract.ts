@@ -146,6 +146,11 @@ export interface SubmitInput {
   botCheckPayload: string;
   /** `faculties.id` (ör. `muhendislik-mimarlik`). */
   facultyId: string;
+  /**
+   * `departments.id` (ör. `bilgisayar-muhendisligi`); zorunlu ve `facultyId`
+   * fakültesine ait olmalı. Listede olmayanlar için `<fakülte-id>-diger`.
+   */
+  departmentId: string;
   classYear: ClassYear | null;
   /** 1–5 sanatçı adı, sırayla; boş veya tekrarlı ad olamaz. */
   topArtists: string[];
@@ -190,10 +195,18 @@ export type BotChallengeResult = ActionResult<BotChallenge, "upload_closed" | "o
 // Yükleme durumu
 // ---------------------------------------------------------------------------
 
+export interface DepartmentOption {
+  id: string;
+  name: string;
+  shortName: string;
+}
+
 export interface FacultyOption {
   id: string;
   name: string;
   shortName: string;
+  /** Fakültenin bölümleri, ada göre sıralı; "Diğer bölüm" en sonda. */
+  departments: DepartmentOption[];
 }
 
 export interface UploadStatus {
@@ -242,6 +255,20 @@ export interface DashboardFaculty {
   id: string;
   name: string;
   shortName: string;
+  /** İşaretli olmayan gönderimler. */
+  participants: number;
+  /** Katılımcı yoksa `null`. */
+  avgMinutes: number | null;
+  /** 10 kişilik gizlilik eşiğinin altında; kampüs hikâyesinde görünmez. */
+  belowThreshold: boolean;
+}
+
+export interface DashboardDepartment {
+  id: string;
+  name: string;
+  shortName: string;
+  facultyId: string;
+  facultyShortName: string;
   /** İşaretli olmayan gönderimler. */
   participants: number;
   /** Katılımcı yoksa `null`. */
@@ -299,6 +326,8 @@ export interface RecentSubmission {
   id: string;
   createdAt: string;
   facultyShortName: string;
+  /** Bölümü olmayan (bölüm alanından önceki) gönderimlerde `null`. */
+  departmentShortName: string | null;
   classYear: string | null;
   minutes: number;
   /** 1. sıradaki sanatçı; yoksa `null`. */
@@ -313,6 +342,10 @@ export interface Dashboard {
   hourly: HourlyBucket[];
   /** Tüm fakülteler, katılımcıya göre azalan. */
   faculties: DashboardFaculty[];
+  /** Tüm bölümler, katılımcıya göre azalan ("Diğer bölüm" satırları dahil). */
+  departments: DashboardDepartment[];
+  /** Bölümü belirtilmemiş (bölüm alanından önceki) işaretli olmayan gönderimler. */
+  departmentUnspecified: number;
   classYears: DashboardClassYear[];
   /** Açılış kapısından bağımsız canlı sıralama; yalnızca panelde gösterilir. */
   topArtists: DashboardRankedArtist[];

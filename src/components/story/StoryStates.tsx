@@ -3,8 +3,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
-import { Sparkle, Starburst } from "@/components/story/StoryDecor";
 import { CardShell } from "@/components/story/primitives";
+import { Iridescence } from "@/components/wrapped/Iridescence";
 import { SITE } from "@/config/site";
 
 type CloseProps = { onClose?: () => void };
@@ -57,39 +57,20 @@ function StateTopBar({ badge, onClose }: CloseProps & { badge?: ReactNode }) {
 }
 
 const EQ_BARS = [
-  { delay: "0ms", color: "#c6f432" },
-  { delay: "140ms", color: "#ff4fb6" },
-  { delay: "280ms", color: "#3d2bff" },
-  { delay: "100ms", color: "#ff7a1a" },
-  { delay: "220ms", color: "#c6f432" },
+  { delay: "0ms", color: "#ff7a52" },
+  { delay: "140ms", color: "#35ec86" },
+  { delay: "280ms", color: "#2fcaf5" },
+  { delay: "100ms", color: "#5c6cff" },
+  { delay: "220ms", color: "#f5a69a" },
 ] as const;
 
 /** Hikâye verisi yüklenirken gösterilen canlı açılış ekranı. */
 export function StoryLoading({ onClose }: CloseProps) {
   return (
-    <CardShell className="bg-ink text-paper">
-      <Starburst
-        points={14}
-        innerRatio={0.58}
-        color="#3d2bff"
-        className="absolute -right-[16cqw] -top-[10cqw] -z-10 size-[52cqw] opacity-40"
-      />
-      <Starburst
-        points={10}
-        innerRatio={0.5}
-        color="#ff4fb6"
-        reverse
-        className="absolute -bottom-[14cqw] -left-[16cqw] -z-10 size-[46cqw] opacity-35"
-      />
-      <Sparkle
-        color="#c6f432"
-        delay="180ms"
-        className="absolute left-[14cqw] top-[26cqw] -z-10 size-[6cqw]"
-      />
-      <Sparkle
-        color="#ff7a1a"
-        delay="540ms"
-        className="absolute bottom-[24cqw] right-[14cqw] -z-10 size-[6cqw]"
+    <CardShell className="bg-night text-salmon">
+      <Iridescence
+        variant="wave"
+        className="absolute -left-[30cqw] -top-[42cqw] -z-10 h-[120cqw] w-[160cqw]"
       />
 
       <StateTopBar onClose={onClose} />
@@ -112,16 +93,12 @@ export function StoryLoading({ onClose }: CloseProps) {
           ))}
         </div>
 
-        <p className="mt-[8cqw] text-[3.8cqw] font-medium text-paper/75">
+        <p className="mt-[8cqw] text-[3.8cqw] font-medium text-salmon/80">
           {SITE.handle} · {SITE.year}
         </p>
-        <p className="headline mt-[2cqw] text-[13cqw] uppercase">
-          ESOGÜ’nün sesi
-        </p>
-        <p className="headline text-[13cqw] uppercase text-lime">
-          hazırlanıyor
-        </p>
-        <p className="mt-[4cqw] text-[4cqw] font-normal text-paper/75">
+        <p className="headline-x mt-[3cqw] text-[8.4cqw]">ESOGÜ’nün sesi</p>
+        <p className="headline-x text-[8.4cqw]">hazırlanıyor</p>
+        <p className="mt-[4cqw] text-[4cqw] font-normal text-salmon/80">
           Kampüs istatistikleri yükleniyor
         </p>
       </div>
@@ -138,24 +115,21 @@ type StoryErrorProps = CloseProps & {
 export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
   return (
     <CardShell
-      className={`bg-orange text-ink ${onClose ? "pt-[calc(max(16.5cqw,48px)+var(--story-safe-top,0px))]!" : ""}`}
+      className={`bg-night text-salmon ${onClose ? "pt-[calc(max(16.5cqw,48px)+var(--story-safe-top,0px))]!" : ""}`}
     >
       <StateTopBar onClose={onClose} />
 
-      <div role="alert" data-story-tone="light" className="flex h-full flex-col">
-        <p className="text-[3.8cqw] font-medium text-ink/75">
+      <div role="alert" data-story-tone="dark" className="flex h-full flex-col">
+        <p className="text-[3.8cqw] font-medium text-salmon/80">
           Bağlantı sorunu
         </p>
-        <h1 className="headline mt-[2cqw] text-[17cqw] uppercase">
-          Bir terslik
-        </h1>
-        <p className="headline text-[17cqw] uppercase">çıktı</p>
+        <h1 className="headline-x mt-[2cqw] text-[10cqw]">Bir terslik çıktı</h1>
 
-        <div className="mt-[6cqw] border-t border-ink/20 pt-[5cqw]">
+        <div className="mt-[6cqw] border-t border-salmon/25 pt-[5cqw]">
           <p className="max-w-[82cqw] text-[4.8cqw] font-medium leading-snug">
             {message}
           </p>
-          <p className="mt-[2.4cqw] max-w-[80cqw] text-[4cqw] font-normal text-ink/80">
+          <p className="mt-[2.4cqw] max-w-[80cqw] text-[4cqw] font-normal text-salmon/80">
             İnternet bağlantını kontrol edip tekrar deneyebilirsin.
           </p>
         </div>
@@ -164,13 +138,13 @@ export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex w-full items-center justify-center rounded-[2.6cqw] bg-ink px-[6cqw] py-[3.8cqw] text-[4.4cqw] font-medium text-lime transition-[background-color,transform] duration-150 hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98]"
+            className="inline-flex w-full items-center justify-center rounded-full bg-salmon px-[6cqw] py-[3.8cqw] text-[4.4cqw] font-semibold text-night transition-[background-color,transform] duration-150 hover:bg-salmon/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
           >
             Tekrar dene
           </button>
           <ReturnAction
             onClose={onClose}
-            className="inline-flex w-full items-center justify-center rounded-[2.6cqw] border border-ink/40 px-[6cqw] py-[3.4cqw] text-[4.2cqw] font-medium transition-colors duration-150 hover:bg-ink/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            className="inline-flex w-full items-center justify-center rounded-full border border-salmon/50 px-[6cqw] py-[3.4cqw] text-[4.2cqw] font-medium transition-colors duration-150 hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
           >
             {onClose ? "Hikâyeyi kapat" : "Ana sayfaya dön"}
           </ReturnAction>
@@ -184,7 +158,7 @@ export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
 export function StoryEmpty({ isDemo, onClose }: CloseProps & { isDemo: boolean }) {
   return (
     <CardShell
-      className={`bg-blue text-paper ${onClose ? "pt-[calc(max(16.5cqw,48px)+var(--story-safe-top,0px))]!" : ""}`}
+      className={`bg-indigo text-lilac ${onClose ? "pt-[calc(max(16.5cqw,48px)+var(--story-safe-top,0px))]!" : ""}`}
     >
       <StateTopBar
         badge={isDemo ? <DemoBadge size="stage" compact={Boolean(onClose)} /> : undefined}
@@ -192,19 +166,16 @@ export function StoryEmpty({ isDemo, onClose }: CloseProps & { isDemo: boolean }
       />
 
       <div className="flex h-full flex-col">
-        <p className="text-[3.8cqw] font-medium text-lime">
+        <p className="text-[3.8cqw] font-medium text-lilac/85">
           ESOGÜ Wrapped {SITE.year}
         </p>
-        <h1 className="headline mt-[3cqw] text-[16cqw] uppercase">
-          Henüz yeterli
-        </h1>
-        <p className="headline text-[16cqw] uppercase text-lime">katılım yok</p>
+        <h1 className="headline-x mt-[3cqw] text-[9.6cqw]">Henüz yeterli katılım yok</h1>
 
-        <div className="mt-[6cqw] border-t border-paper/20 pt-[5cqw]">
+        <div className="mt-[6cqw] border-t border-lilac/25 pt-[5cqw]">
           <p className="max-w-[82cqw] text-[4.8cqw] font-medium leading-snug">
             Kampüs hikâyesi öğrenciler Wrapped’larını paylaştıkça oluşacak.
           </p>
-          <p className="mt-[2.4cqw] max-w-[80cqw] text-[4cqw] font-normal text-paper/80">
+          <p className="mt-[2.4cqw] max-w-[80cqw] text-[4cqw] font-normal text-lilac/85">
             Yükleme açıldığında ilk katılanlardan ol, kampüsün bu yılki sesini
             birlikte çıkaralım.
           </p>
@@ -213,7 +184,7 @@ export function StoryEmpty({ isDemo, onClose }: CloseProps & { isDemo: boolean }
         <div className="mt-auto">
           <ReturnAction
             onClose={onClose}
-            className="inline-flex w-full items-center justify-center rounded-[2.6cqw] bg-lime px-[6cqw] py-[3.8cqw] text-[4.4cqw] font-medium text-ink transition-[background-color,transform] duration-150 hover:bg-lime/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-[0.98]"
+            className="inline-flex w-full items-center justify-center rounded-full bg-lilac px-[6cqw] py-[3.8cqw] text-[4.4cqw] font-semibold text-indigo-deep transition-[background-color,transform] duration-150 hover:bg-lilac/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lilac active:scale-[0.98]"
           >
             {onClose ? "Hikâyeyi kapat" : "Ana sayfaya dön"}
           </ReturnAction>

@@ -4,28 +4,28 @@ export default function CardNotFound() {
   return (
     <section
       aria-label="Kart bulunamadı"
-      className="rounded-3xl border-2 border-ink bg-paper p-8 text-center text-ink shadow-[6px_6px_0_#0b0b0b]"
+      className="grain relative isolate overflow-hidden rounded-3xl bg-night p-8 text-center text-salmon ring-1 ring-cream/10"
     >
-      <p className="text-xs font-bold uppercase tracking-wider text-orange">
+      <p className="text-sm font-medium text-salmon/85">
         404 · Kayıt bulunamadı
       </p>
-      <h1 className="headline mt-2 text-[clamp(2.4rem,9vw,4rem)] uppercase">
+      <h1 className="headline-x mt-2 text-[clamp(2rem,8vw,3.4rem)] leading-[1.04]!">
         Bu kart bulunamadı
       </h1>
-      <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink/80">
+      <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-cream/85">
         Bağlantı eksik kopyalanmış olabilir veya bu anahtara ait bir gönderim
         yok. Henüz katılmadıysan Wrapped’ını hemen ekleyebilirsin.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Link
           href="/yukle"
-          className="inline-flex h-12 items-center justify-center rounded-xl border-2 border-ink bg-lime px-6 text-sm font-bold text-ink shadow-[4px_4px_0_#0b0b0b] transition-transform hover:-translate-y-0.5"
+          className="inline-flex h-12 items-center justify-center rounded-full bg-salmon px-6 text-sm font-semibold text-night transition-colors hover:bg-salmon/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
         >
           Wrapped’ını yükle
         </Link>
         <Link
           href="/"
-          className="inline-flex h-12 items-center justify-center rounded-xl border-2 border-ink bg-ink px-6 text-sm font-semibold text-paper transition-colors hover:bg-ink/90"
+          className="inline-flex h-12 items-center justify-center rounded-full border border-cream/35 px-6 text-sm font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream"
         >
           Ana sayfaya dön
         </Link>

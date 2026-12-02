@@ -1,10 +1,11 @@
-import { and, asc, count, countDistinct, eq, lte, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, eq, lte, notLike, sql } from "drizzle-orm";
 import { REVEAL_AT, SITE } from "../config/site";
-import type { CampusStats, FacultyStats, GenreShare, PersonalStats } from "../lib/types";
+import { OTHER_DEPARTMENT_SUFFIX } from "../lib/departments";
+import type { CampusStats, DepartmentStats, FacultyStats, GenreShare, PersonalStats } from "../lib/types";
 import { coverPathSql } from "./covers";
 import type { Db } from "./db";
 import { genreCanonicalKey } from "./normalize";
-import { artists, faculties, submissions, submissionArtists, submissionTracks, tracks } from "./schema";
+import { artists, departments, faculties, submissions, submissionArtists, submissionTracks, tracks } from "./schema";
 import { GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, topPercent } from "./stats-math";
 
 type ReadDb = Pick<Db, "select" | "selectDistinct">;
@@ -30,6 +31,7 @@ function campusBase(now: Date, participants: number): CampusStats {
     topTracks: [],
     genres: [],
     faculties: [],
+    departments: [],
     nicheArtists: [],
   };
 }
@@ -120,6 +122,51 @@ async function readFacultyStats(db: ReadDb, now: Date): Promise<FacultyStats[]> 
 
 const facultiesColumns = { id: faculties.id, name: faculties.name, shortName: faculties.shortName };
 
+/**
+ * `readFacultyStats` kalıbıyla bölümler: aynı `GROUP_MINIMUM` eşiği, lider sanatçı
+ * `compareRank` ile. Fakültelerin "Diğer bölüm" satırları (`<fakülte>-diger`) ve
+ * bölümü olmayan eski gönderimler hikâyede gösterilmez.
+ */
+async function readDepartmentStats(db: ReadDb, now: Date): Promise<DepartmentStats[]> {
+  const eligible = db.select({
+    id: departments.id,
+    name: departments.name,
+    shortName: departments.shortName,
+    facultyShortName: sql<string>`${faculties.shortName}`.as("faculty_short_name"),
+    participants: count(submissions.id).as("participants"),
+    avgMinutes: sql`round(avg(${submissions.minutes}))`.mapWith(Number).as("avg_minutes"),
+  })
+    .from(departments)
+    .innerJoin(faculties, eq(faculties.id, departments.facultyId))
+    .innerJoin(submissions, eq(submissions.departmentId, departments.id))
+    .where(and(included(now), notLike(departments.id, `%${OTHER_DEPARTMENT_SUFFIX}`)))
+    .groupBy(departments.id, faculties.shortName)
+    .having(sql`count(*) >= ${GROUP_MINIMUM}`)
+    .as("eligible_departments");
+
+  const [departmentRows, departmentArtists] = await Promise.all([
+    db.select().from(eligible),
+    db.select({ departmentId: eligible.id, ...artistCounts })
+      .from(submissionArtists)
+      .innerJoin(submissions, eq(submissions.id, submissionArtists.submissionId))
+      .innerJoin(eligible, eq(eligible.id, submissions.departmentId))
+      .innerJoin(artists, eq(artists.id, submissionArtists.artistId))
+      .where(included(now))
+      .groupBy(eligible.id, artists.id),
+  ]);
+
+  const leaders = new Map<string, (typeof departmentArtists)[number]>();
+  for (const artist of departmentArtists.sort(compareRank)) {
+    if (!leaders.has(artist.departmentId)) leaders.set(artist.departmentId, artist);
+  }
+  return departmentRows
+    .map((department) => {
+      const leader = leaders.get(department.id);
+      return { ...department, topArtist: leader?.name ?? "", topArtistImageUrl: leader?.imageUrl ?? undefined };
+    })
+    .sort((a, b) => b.avgMinutes - a.avgMinutes || a.id.localeCompare(b.id));
+}
+
 async function readGenres(db: ReadDb, now: Date): Promise<GenreShare[]> {
   const genre = sql<string>`btrim(regexp_replace(${submissions.topGenre}, '[[:space:]]+', ' ', 'g'))`;
   const rows = await db.select({ name: genre, participants: count() })
@@ -189,11 +236,12 @@ export async function computeCampusStats(db: Db, now: Date): Promise<CampusStats
     const base = campusBase(now, participants);
     if (!meetsGroupThreshold(participants)) return base;
 
-    const [artistRows, trackRows, genreShares, facultyStats] = await Promise.all([
+    const [artistRows, trackRows, genreShares, facultyStats, departmentStats] = await Promise.all([
       readArtistCounts(tx, now),
       readTrackCounts(tx, now),
       readGenres(tx, now),
       readFacultyStats(tx, now),
+      readDepartmentStats(tx, now),
     ]);
     return {
       ...base,
@@ -213,6 +261,7 @@ export async function computeCampusStats(db: Db, now: Date): Promise<CampusStats
       ),
       genres: genreShares,
       faculties: facultyStats,
+      departments: departmentStats,
       // Niş köşe, katılımcı bilgisi paylaşmadan 1–2 dinleyicili sanatçıları gösteren istisnadır.
       nicheArtists: selectNicheArtists(artistRows, String(SITE.year)),
     };

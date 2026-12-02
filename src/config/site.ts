@@ -1,6 +1,7 @@
 export const SITE = {
   name: "ESOGÜ Wrapped",
   handle: "esogunedinliyor",
+  byline: "by macs",
   year: 2026,
   description:
     "Eskişehir Osmangazi Üniversitesi’nin müzik yılı: kampüsün en çok dinlenen sanatçıları, şarkıları, türleri ve fakülte kapışması.",

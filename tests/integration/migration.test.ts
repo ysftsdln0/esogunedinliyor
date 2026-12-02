@@ -124,3 +124,46 @@ describe("0004 text submissions migration", () => {
       .rejects.toMatchObject({ constraint_name: "submissions_content_hash_length" });
   });
 });
+
+describe("0007 departments migration", () => {
+  it("seeds departments for every faculty, each with a catch-all row", async () => {
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS });
+    const rows = await client<{ id: string; faculty_id: string; name: string; short_name: string }[]>`
+      select id, faculty_id, name, short_name from departments order by id`;
+    expect(rows).toHaveLength(65);
+    expect(new Set(rows.map(({ id }) => id)).size).toBe(65);
+    expect(rows.every(({ id }) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(id))).toBe(true);
+    expect(rows.every(({ name, short_name: shortName }) => name.length > 0 && shortName.length > 0)).toBe(true);
+
+    const faculties = await client<{ id: string }[]>`select id from faculties order by id`;
+    expect(faculties).toHaveLength(13);
+    for (const { id } of faculties) {
+      const own = rows.filter(({ faculty_id: facultyId }) => facultyId === id);
+      expect(own.filter(({ id: departmentId }) => departmentId !== `${id}-diger`).length).toBeGreaterThanOrEqual(1);
+      expect(own.find(({ id: departmentId }) => departmentId === `${id}-diger`)).toMatchObject({
+        name: "Diğer bölüm", short_name: "Diğer",
+      });
+    }
+    expect(rows.filter(({ faculty_id: facultyId }) => facultyId === "muhendislik-mimarlik")).toHaveLength(13);
+    expect(rows.find(({ id }) => id === "bilgisayar-muhendisligi")).toEqual({
+      id: "bilgisayar-muhendisligi", faculty_id: "muhendislik-mimarlik",
+      name: "Bilgisayar Mühendisliği", short_name: "Bilgisayar Müh.",
+    });
+  });
+
+  it("enforces the department's faculty with a composite foreign key and keeps legacy NULLs", async () => {
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS });
+    const insert = (token: string, facultyId: string, departmentId: string | null) => client`
+      insert into submissions (token_hash, faculty_id, department_id, minutes, entry_method)
+      values (${Buffer.from(token.repeat(32), "hex")}, ${facultyId}, ${departmentId}, 10, 'manual')`;
+
+    await insert("51", "muhendislik-mimarlik", "bilgisayar-muhendisligi");
+    await insert("52", "fen", "fen-diger");
+    // Bölüm alanından önceki satırlar (MATCH SIMPLE): NULL bölüm kontrol edilmez.
+    await insert("53", "tip", null);
+    await expect(insert("54", "fen", "bilgisayar-muhendisligi"))
+      .rejects.toMatchObject({ code: "23503", constraint_name: "submissions_department_faculty_fk" });
+    await expect(insert("55", "fen", "yok"))
+      .rejects.toMatchObject({ code: "23503", constraint_name: "submissions_department_faculty_fk" });
+  });
+});

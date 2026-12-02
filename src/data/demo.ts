@@ -1,5 +1,6 @@
 import type {
   CampusStats,
+  DepartmentStats,
   FacultyStats,
   GenreShare,
   NicheArtist,
@@ -72,6 +73,73 @@ const faculties: FacultyStats[] = [
     participants: 118,
     avgMinutes: 26_950,
     topArtist: "Sanatçı D",
+  },
+];
+
+/** Gerçek ESOGÜ bölümlerinden örnekler; ortalama dakikaya göre azalan. Sayılar örnektir. */
+const departments: DepartmentStats[] = [
+  {
+    id: "bilgisayar-muhendisligi",
+    name: "Bilgisayar Mühendisliği",
+    shortName: "Bilgisayar Müh.",
+    facultyShortName: "Mühendislik",
+    participants: 64,
+    avgMinutes: 37_940,
+    topArtist: "Sanatçı C",
+  },
+  {
+    id: "mimarlik",
+    name: "Mimarlık",
+    shortName: "Mimarlık",
+    facultyShortName: "Mühendislik",
+    participants: 41,
+    avgMinutes: 36_210,
+    topArtist: "Sanatçı F",
+  },
+  {
+    id: "isletme",
+    name: "İşletme",
+    shortName: "İşletme",
+    facultyShortName: "İİBF",
+    participants: 58,
+    avgMinutes: 33_480,
+    topArtist: "Sanatçı A",
+  },
+  {
+    id: "makine-muhendisligi",
+    name: "Makine Mühendisliği",
+    shortName: "Makine Müh.",
+    facultyShortName: "Mühendislik",
+    participants: 52,
+    avgMinutes: 31_150,
+    topArtist: "Sanatçı H",
+  },
+  {
+    id: "ozel-egitim",
+    name: "Özel Eğitim",
+    shortName: "Özel Eğitim",
+    facultyShortName: "Eğitim",
+    participants: 33,
+    avgMinutes: 29_910,
+    topArtist: "Sanatçı A",
+  },
+  {
+    id: "hemsirelik",
+    name: "Hemşirelik",
+    shortName: "Hemşirelik",
+    facultyShortName: "Sağlık Bilimleri",
+    participants: 47,
+    avgMinutes: 28_630,
+    topArtist: "Sanatçı D",
+  },
+  {
+    id: "tip",
+    name: "Tıp",
+    shortName: "Tıp",
+    facultyShortName: "Tıp",
+    participants: 96,
+    avgMinutes: 27_880,
+    topArtist: "Sanatçı B",
   },
 ];
 
@@ -160,6 +228,7 @@ export const demoCampusStats: CampusStats = {
   topTracks,
   genres,
   faculties,
+  departments,
   nicheArtists,
 };
 
@@ -197,5 +266,6 @@ export const demoEmptyCampusStats: CampusStats = {
   topTracks: [],
   genres: [],
   faculties: [],
+  departments: [],
   nicheArtists: [],
 };

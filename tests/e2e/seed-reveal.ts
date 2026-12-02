@@ -26,6 +26,7 @@ async function main() {
       const [card] = await tx.insert(submissions).values({
         tokenHash: createHash("sha256").update(PERSONAL_TOKEN).digest(),
         facultyId: "fen",
+        departmentId: "fizik",
         minutes: 32_000,
         entryMethod: "manual",
         createdAt: new Date("2026-12-01T00:00:00Z"),

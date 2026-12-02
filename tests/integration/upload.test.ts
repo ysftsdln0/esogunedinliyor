@@ -55,7 +55,10 @@ describe("submit happy path", () => {
     const [row] = await db.select().from(submissions);
     expect(row.tokenHash.equals(sha256(issuedToken))).toBe(true);
     expect(row.tokenHash.toString("latin1")).not.toContain(issuedToken);
-    expect(row).toMatchObject({ classYear: "3", minutes: 42_000, flagged: false, entryMethod: "ocr", ocrCorrections: 2 });
+    expect(row).toMatchObject({
+      facultyId: "muhendislik-mimarlik", departmentId: "bilgisayar-muhendisligi",
+      classYear: "3", minutes: 42_000, flagged: false, entryMethod: "ocr", ocrCorrections: 2,
+    });
     const input = submitInput();
     expect(row.contentHash?.equals(contentFingerprint(input))).toBe(true);
     expect(row.contentHash?.toString("latin1")).not.toContain("Sezen");
@@ -72,6 +75,17 @@ describe("submit happy path", () => {
     const [row] = await db.select().from(submissions);
     expect(row).toMatchObject({ entryMethod: "manual", ocrCorrections: 0, topGenre: null });
     expect(await findSubmissionIdByToken(db, token)).toBe(row.id);
+  });
+
+  it("accepts a department from the chosen faculty, including its catch-all row", async () => {
+    await submitOk({ facultyId: "fen", departmentId: "kimya" }, 1);
+    await submitOk({ facultyId: "tip", departmentId: "tip-diger" }, 2, { ip: "198.51.100.8" });
+    const rows = await db.select({ facultyId: submissions.facultyId, departmentId: submissions.departmentId })
+      .from(submissions).orderBy(submissions.facultyId);
+    expect(rows).toEqual([
+      { facultyId: "fen", departmentId: "kimya" },
+      { facultyId: "tip", departmentId: "tip-diger" },
+    ]);
   });
 
   it("still returns the card link when the personal stats read fails after commit", async () => {
@@ -195,7 +209,7 @@ describe("duplicate content", () => {
     const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
     // Fakülte, sınıf, tür ve giriş yöntemi parmak izine girmez; yazım farkları normalize edilir.
     const again = await submitWrappedCore(submitContext(db, { ip: "198.51.100.20", catalog }), submitInput({
-      facultyId: "tip", classYear: null, topGenre: "Rock", entryMethod: "manual", ocrCorrections: 0,
+      facultyId: "tip", departmentId: "tip", classYear: null, topGenre: "Rock", entryMethod: "manual", ocrCorrections: 0,
       topArtists: ["SEZEN  AKSU", "tarkan", "Duman", "Manga", "Mor ve Ötesi"],
     }));
     expect(again).toEqual({
@@ -489,6 +503,22 @@ describe("refusals", () => {
     });
     const badFaculty = await submitWrappedCore(submitContext(db, { ip: "198.51.100.40" }), submitInput({ facultyId: "yok" }));
     expect(badFaculty.result).toMatchObject({ ok: false, error: { code: "invalid_input", fieldErrors: { facultyId: "Geçerli bir fakülte seç." } } });
+    // Bölüm zorunlu; var olmalı ve gönderimin fakültesine ait olmalı.
+    const departmentError = (message: string) => ({ ok: false, error: { code: "invalid_input", fieldErrors: { departmentId: message } } });
+    const noDepartment = await submitWrappedCore(submitContext(db, { ip: "198.51.100.42" }), submitInput({ departmentId: "" }));
+    expect(noDepartment.result).toMatchObject(departmentError("Bölüm seç."));
+    const missingDepartment = await submitWrappedCore(
+      submitContext(db, { ip: "198.51.100.42" }), submitInput({ departmentId: undefined }),
+    );
+    expect(missingDepartment.result).toMatchObject(departmentError("Bölüm seç."));
+    const unknownDepartment = await submitWrappedCore(
+      submitContext(db, { ip: "198.51.100.43" }), submitInput({ departmentId: "astroloji" }),
+    );
+    expect(unknownDepartment.result).toMatchObject(departmentError("Geçerli bir bölüm seç."));
+    const foreignDepartment = await submitWrappedCore(
+      submitContext(db, { ip: "198.51.100.43" }), submitInput({ facultyId: "fen", departmentId: "bilgisayar-muhendisligi" }),
+    );
+    expect(foreignDepartment.result).toMatchObject(departmentError("Geçerli bir bölüm seç."));
     const punctuation = await submitWrappedCore(submitContext(db, { ip: "198.51.100.41" }), submitInput({ topArtists: ["!!!"] }));
     expect(punctuation.result).toMatchObject({ ok: false, error: { fieldErrors: { "topArtists.0": "Geçerli bir ad gir." } } });
     expect(await db.select().from(submissions)).toHaveLength(0);

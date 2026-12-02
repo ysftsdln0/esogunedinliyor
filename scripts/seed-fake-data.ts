@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import { en, Faker } from "@faker-js/faker";
 import { asc, sql } from "drizzle-orm";
 import { REVEAL_AT } from "../src/config/site";
+import { isOtherDepartment } from "../src/lib/departments";
 import type { Db } from "../src/server/db";
 import { normalizeName } from "../src/server/normalize";
 import {
-  artists, events, faculties, submissions, submissionArtists, submissionTracks, tracks,
+  artists, departments, events, faculties, submissions, submissionArtists, submissionTracks, tracks,
 } from "../src/server/schema";
 
 interface SeedOptions {
@@ -69,6 +70,32 @@ const FACULTY_WEIGHTS: Record<string, number> = {
   "dis-hekimligi": 3,
 };
 
+/** Kalabalık bölümler; listede olmayan bölümler 4, "Diğer bölüm" satırları 1 ağırlık alır. */
+const DEPARTMENT_WEIGHTS: Record<string, number> = {
+  "bilgisayar-muhendisligi": 9,
+  "makine-muhendisligi": 7,
+  "elektrik-elektronik-muhendisligi": 7,
+  "endustri-muhendisligi": 6,
+  isletme: 7,
+  psikoloji: 6,
+  hemsirelik: 6,
+};
+
+/**
+ * Bölüm, fakültesinin bölümleri arasından gönderim anahtarının özetiyle seçilir;
+ * faker dizisini tüketmez, böylece mevcut tohumların diğer alanları değişmez.
+ */
+function pickDepartment(key: string, options: readonly { value: string; weight: number }[]): string {
+  const total = options.reduce((sum, option) => sum + option.weight, 0);
+  const roll = (createHash("sha256").update(`department:${key}`).digest().readUInt32BE(0) / 2 ** 32) * total;
+  let cumulative = 0;
+  for (const option of options) {
+    cumulative += option.weight;
+    if (roll < cumulative) return option.value;
+  }
+  return options[options.length - 1].value;
+}
+
 const YEARS = [
   { value: "hazirlik", weight: 6 },
   { value: "1", weight: 27 },
@@ -129,6 +156,18 @@ export async function seedFakeData(db: Db, { count, seed, reset = false }: SeedO
       throw new Error("Fakülte kayıtları eksik. Önce npm run db:migrate çalıştırın.");
     }
 
+    const departmentRows = await tx.select({ id: departments.id, facultyId: departments.facultyId })
+      .from(departments).orderBy(asc(departments.id));
+    const departmentsByFaculty = new Map<string, { value: string; weight: number }[]>();
+    for (const { id, facultyId } of departmentRows) {
+      const options = departmentsByFaculty.get(facultyId) ?? [];
+      options.push({ value: id, weight: isOtherDepartment(id) ? 1 : DEPARTMENT_WEIGHTS[id] ?? 4 });
+      departmentsByFaculty.set(facultyId, options);
+    }
+    if (facultyRows.some(({ id }) => !departmentsByFaculty.has(id))) {
+      throw new Error("Bölüm kayıtları eksik. Önce npm run db:migrate çalıştırın.");
+    }
+
     const artistCatalog = Array.from({ length: ARTIST_COUNT }, (_, index) => {
       const name = catalogName("Sanatçı", index);
       return { id: fixtureId(`artist:${index}`), name, nameNorm: normalizeName(name) };
@@ -162,11 +201,12 @@ export async function seedFakeData(db: Db, { count, seed, reset = false }: SeedO
       const facultyId = smallFaculty
         ? smallFacultyIds[(index - 3) % smallFacultyIds.length]
         : faker.helpers.weightedArrayElement(facultyWeights);
+      const departmentId = pickDepartment(key, departmentsByFaculty.get(facultyId) ?? []);
       const createdAt = new Date(FIRST_DATE + faker.number.int({ min: 0, max: DAY * 5 }));
       // ~%70 tarayıcıda OCR, ~%30 elle giriş; OCR'de 0–3 düzeltilmiş alan.
       const entryMethod = index % 10 < 7 ? "ocr" as const : "manual" as const;
       const row = {
-        id, minutes, facultyId, createdAt, flagged, entryMethod,
+        id, minutes, facultyId, departmentId, createdAt, flagged, entryMethod,
         ocrCorrections: entryMethod === "ocr" ? index % 4 : 0,
         tokenHash: createHash("sha256").update(`wrapped-fixture:${id}`).digest(),
         topGenre: faker.helpers.weightedArrayElement(GENRES),

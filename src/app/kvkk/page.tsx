@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { BrandWordmark } from "@/components/brand/BrandWordmark";
 import { EqualizerBars } from "@/components/story/StoryDecor";
 import { SITE } from "@/config/site";
 import { getUploadStatus } from "@/server/card";
@@ -326,14 +327,15 @@ export default function KvkkPage() {
               className="h-3"
               barClassName="w-[2.5px] rounded-full"
             />
-            <span className="headline-wide text-sm lowercase text-ink">
-              {SITE.handle}
-            </span>
+            <BrandWordmark
+              className="text-sm text-ink"
+              handleClassName="headline-wide lowercase"
+            />
           </Link>
 
           <Link
             href="/yukle"
-            className="rounded-lg border-2 border-ink bg-ink px-3.5 py-1.5 text-xs font-semibold text-lime transition-colors hover:bg-ink/90 sm:text-sm"
+            className="rounded-lg border-2 border-ink bg-ink px-3.5 py-1.5 text-xs font-semibold text-lime transition-colors hover:bg-ink/90 min-[360px]:whitespace-nowrap sm:text-sm"
           >
             Yüklemeye dön
           </Link>

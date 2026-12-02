@@ -41,9 +41,18 @@ function uploadContext(browser: Browser, ip: string) {
   return browser.newContext({ extraHTTPHeaders: { "x-real-ip": ip } });
 }
 
-async function goToManualEntry(page: Page, facultyId: string) {
-  await page.goto("/yukle");
+/** Adım 1: fakülte ve bölüm seçer. Tek bölümlü fakültede bölüm kendiliğinden seçilmiş olmalı. */
+async function chooseFacultyAndDepartment(page: Page, facultyId: string, departmentId: string) {
   await page.locator("#faculty-select").selectOption(facultyId);
+  const department = page.locator("#department-select");
+  await expect(department).toBeEnabled();
+  if ((await department.inputValue()) !== departmentId) await department.selectOption(departmentId);
+  await expect(department).toHaveValue(departmentId);
+}
+
+async function goToManualEntry(page: Page, facultyId: string, departmentId: string) {
+  await page.goto("/yukle");
+  await chooseFacultyAndDepartment(page, facultyId, departmentId);
   await page.getByRole("button", { name: "Devam et" }).click();
   await page.getByRole("button", { name: "Elle gireceğim" }).click();
   await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
@@ -86,7 +95,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(uploadLink).toHaveAttribute("href", "/yukle");
 
     // Açılış öncesi katılım panelinde 0 dk / 0 yıl yerine bekleme metni görünmeli.
-    await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
+    // Hero telefonunun vitrin modu da aynı kartı gösterebildiği için panele odaklan.
+    await expect(page.getByTestId("campus-pulse").getByText("ESOGÜ’lü katıldı")).toBeVisible();
     await expect(
       page.getByText("Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak."),
     ).toBeVisible();
@@ -148,7 +158,26 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       }
     }).toPass();
 
+    // Bölüm, fakülte seçilmeden kapalı; fakülte değişince sıfırlanır ve zorunludur.
+    const departmentSelect = page.locator("#department-select");
+    await expect(departmentSelect).toBeDisabled();
+    await expect(departmentSelect.locator("option").first()).toHaveText("Önce fakülte seç…");
+    await page.getByRole("button", { name: "Devam et" }).click();
+    await expect(page.getByText("Devam etmek için fakülteni seç.")).toBeVisible();
+    await expect(page.locator("#faculty-select")).toHaveAttribute("aria-invalid", "true");
+
+    await page.locator("#faculty-select").selectOption("tip");
+    await expect(departmentSelect).toHaveValue("tip");
     await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await expect(departmentSelect).toBeEnabled();
+    await expect(departmentSelect).toHaveValue("");
+    await expect(departmentSelect.locator("option").last()).toHaveText("Diğer bölüm");
+    await page.getByRole("button", { name: "Devam et" }).click();
+    await expect(page.getByText("Devam etmek için bölümünü seç.")).toBeVisible();
+    await expect(departmentSelect).toHaveAttribute("aria-invalid", "true");
+    await expect(departmentSelect).toHaveAttribute("aria-describedby", "department-select-error");
+
+    await departmentSelect.selectOption("bilgisayar-muhendisligi");
     await page.getByRole("button", { name: "Devam et" }).click();
 
     const step2Heading = page.getByRole("heading", { name: "Wrapped’ın" });
@@ -184,7 +213,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
   });
 
   test("/yukle KVKK onayı olmadan gönder düğmesi kapalı kalır", async ({ page }) => {
-    await goToManualEntry(page, "muhendislik-mimarlik");
+    await goToManualEntry(page, "muhendislik-mimarlik", "yazilim-muhendisligi");
     await expectBotCheckVerified(page);
 
     const consentCheckbox = page.locator("#kvkk-consent");
@@ -205,11 +234,18 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     // 1. Mutlu yol: Adım 1 → Adım 2 (elle) → Adım 3 → Kişisel kart
     await page.goto("/yukle");
-    await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await chooseFacultyAndDepartment(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
     await page.getByRole("button", { name: "3. sınıf" }).click();
     await page.getByRole("button", { name: "Devam et" }).click();
     await page.getByRole("button", { name: "Elle gireceğim" }).click();
     await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
+    // Kontrol ekranında fakülte değişirse bölüm sıfırlanır; gönderimden önce yeniden seçilir.
+    const reviewDepartment = page.locator("#review-department");
+    await expect(reviewDepartment).toHaveValue("bilgisayar-muhendisligi");
+    await page.locator("#review-faculty").selectOption("fen");
+    await expect(reviewDepartment).toHaveValue("");
+    await page.locator("#review-faculty").selectOption("muhendislik-mimarlik");
+    await reviewDepartment.selectOption("bilgisayar-muhendisligi");
     await expect(page.locator("#review-minutes")).toHaveValue("");
     await fillWrapped(page);
 
@@ -255,7 +291,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(ownCardLink).toHaveAttribute("href", cardPath);
 
     // 4. Aynı cihazdan tekrar gönderim → already_submitted + kart bağlantısı
-    await goToManualEntry(page, "tip");
+    await goToManualEntry(page, "tip", "tip");
     await expect(page.getByText("Bu cihazdan zaten gönderim yaptın.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Kartını gör" })).toHaveAttribute(
       "href",
@@ -279,7 +315,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // 5. Yeni cihazda (çerezsiz) aynı sıralı içerik → duplicate_submission reddi
     const freshContext = await uploadContext(browser, "203.0.113.62");
     const freshPage = await freshContext.newPage();
-    await goToManualEntry(freshPage, "fen");
+    await goToManualEntry(freshPage, "fen", "fizik");
     await fillWrapped(freshPage);
     await freshPage.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
@@ -321,7 +357,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // Sayfa ilk yüklenirken OCR varlıkları indirilmemeli (dinamik import).
     expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(false);
 
-    await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await chooseFacultyAndDepartment(page, "muhendislik-mimarlik", "makine-muhendisligi");
     await page.getByRole("button", { name: "Devam et" }).click();
 
     await expect(page.getByText("Görsellerin telefonundan çıkmaz")).toBeVisible();
@@ -419,7 +455,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     });
 
     await page.goto("/yukle");
-    await page.locator("#faculty-select").selectOption("fen");
+    await chooseFacultyAndDepartment(page, "fen", "fen-diger");
     await page.getByRole("button", { name: "Devam et" }).click();
 
     await page.locator("#wrapped-images-input").setInputFiles({
@@ -575,7 +611,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     });
 
     await page.goto("/yukle");
-    await page.locator("#faculty-select").selectOption("tip");
+    await chooseFacultyAndDepartment(page, "tip", "tip");
     await page.getByRole("button", { name: "Devam et" }).click();
 
     await page
@@ -662,6 +698,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     ).toBeVisible();
     await expect(page.getByText("Hat sağlığı (son 24 saat)")).toBeVisible();
     await expect(page.getByText("Fakülte dağılımı")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bölüm dağılımı" })).toBeVisible();
+    await expect(page.locator('tr[data-department-id="bilgisayar-muhendisligi"]')).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Bölüm", exact: true }).first()).toBeVisible();
     await expect(page.getByText("< 10 (gizli)").first()).toBeVisible();
     await expect(page.getByText("Canlı Top 10 Sanatçı")).toBeVisible();
     await expect(page.getByText("Canlı Top 10 Şarkı")).toBeVisible();

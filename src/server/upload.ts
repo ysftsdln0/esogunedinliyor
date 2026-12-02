@@ -1,12 +1,13 @@
 import "server-only";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   CLASS_YEARS, ENTRY_METHODS, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES, MAX_NAME_LENGTH, MAX_OCR_CORRECTIONS,
   BOT_CHECK_ACTIONS, MAX_BOT_CHECK_PAYLOAD_LENGTH, actionError,
   type SubmitResult,
 } from "../lib/upload-contract";
+import { MAX_DEPARTMENT_ID_LENGTH } from "../lib/departments";
 import type { PersonalStats } from "../lib/types";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { findSubmissionIdByToken } from "./card-lookup";
@@ -18,7 +19,7 @@ import { recordEvent } from "./events";
 import { logError } from "./log";
 import { normalizeGenre, normalizeName } from "./normalize";
 import { consumeRateLimit, peekRateLimit, type RateLimitBucket, type RateLimitCaps } from "./rate-limit";
-import { faculties, submissionArtists, submissionTracks, submissions } from "./schema";
+import { departments, faculties, submissionArtists, submissionTracks, submissions } from "./schema";
 import type { MusicCatalog } from "./spotify";
 import { computePersonalStats } from "./stats";
 import type { BotCheckVerifier } from "./bot-check";
@@ -60,6 +61,9 @@ function rejectRepeats<T>(items: readonly T[], key: (item: T) => string, message
 export const submitSchema = z.object({
   botCheckPayload: z.string().max(MAX_BOT_CHECK_PAYLOAD_LENGTH),
   facultyId: z.string().min(1, "Fakülte seç.").max(64),
+  departmentId: z.string({ error: "Bölüm seç." })
+    .min(1, "Bölüm seç.")
+    .max(MAX_DEPARTMENT_ID_LENGTH, "Geçerli bir bölüm seç."),
   classYear: z.enum(classYearValues, { error: "Geçerli bir sınıf seç." }).nullable(),
   topArtists: z.array(name)
     .min(1, "En az bir sanatçı gir.")
@@ -216,7 +220,7 @@ async function waitAtMost(work: Promise<unknown>, budgetMs: number): Promise<voi
 
 /**
  * Sıra: yükleme açık mı → KVKK onayı → ALTCHA (`submit`) → hız sınırı
- * kontrolü (hak tüketmeden) → zod + fakülte → çerezdeki kart
+ * kontrolü (hak tüketmeden) → zod + fakülte + bölüm (fakülteye ait mi) → çerezdeki kart
  * (`already_submitted`) → içerik parmak izi → tek transaction'da kayıt +
  * kanonikleştirme + başarı kotası → aykırı işaretleme → kart tokenı.
  * Origin/IP kontrolü action katmanında (`guardRequest`) bundan önce yapılır.
@@ -269,6 +273,10 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   const input = parsed.data;
   const [faculty] = await db.select({ id: faculties.id }).from(faculties).where(eq(faculties.id, input.facultyId));
   if (!faculty) return reject(actionError("invalid_input", { fieldErrors: { facultyId: "Geçerli bir fakülte seç." } }));
+  // Bölüm var olmalı VE gönderimin fakültesine ait olmalı (DB'de kompozit yabancı anahtar da korur).
+  const [department] = await db.select({ id: departments.id }).from(departments)
+    .where(and(eq(departments.id, input.departmentId), eq(departments.facultyId, input.facultyId)));
+  if (!department) return reject(actionError("invalid_input", { fieldErrors: { departmentId: "Geçerli bir bölüm seç." } }));
 
   if (context.existingCardToken && await findSubmissionIdByToken(db, context.existingCardToken)) {
     return reject(actionError("already_submitted", { cardPath: cardPathFor(context.existingCardToken) }));
@@ -304,6 +312,7 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
       const [submission] = await tx.insert(submissions).values({
         tokenHash: sha256(cardToken),
         facultyId: input.facultyId,
+        departmentId: input.departmentId,
         classYear: input.classYear,
         minutes: input.minutes,
         topGenre: input.topGenre,

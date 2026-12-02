@@ -12,10 +12,28 @@ import {
   type UploadFormTrackValue,
   type UploadFormValues,
 } from "@/lib/upload-form";
-import { MAX_GENRE_LENGTH, MAX_MINUTES, MAX_NAME_LENGTH } from "@/lib/upload-contract";
+import { defaultDepartmentId, isOtherDepartment, sortDepartments } from "@/lib/departments";
+import { MAX_GENRE_LENGTH, MAX_MINUTES, MAX_NAME_LENGTH, type FacultyOption } from "@/lib/upload-contract";
 import { submitSchema } from "@/server/upload";
 
-const VALID_FACULTIES = new Set(["muhendislik-mimarlik", "fen", "tip"]);
+const department = (id: string, name: string) => ({ id, name, shortName: name });
+const VALID_FACULTIES: FacultyOption[] = [
+  {
+    id: "muhendislik-mimarlik", name: "Mühendislik Mimarlık Fakültesi", shortName: "Mühendislik",
+    departments: [
+      department("bilgisayar-muhendisligi", "Bilgisayar Mühendisliği"),
+      department("muhendislik-mimarlik-diger", "Diğer bölüm"),
+    ],
+  },
+  {
+    id: "fen", name: "Fen Fakültesi", shortName: "Fen",
+    departments: [department("kimya", "Kimya"), department("fen-diger", "Diğer bölüm")],
+  },
+  {
+    id: "tip", name: "Tıp Fakültesi", shortName: "Tıp",
+    departments: [department("tip", "Tıp"), department("tip-diger", "Diğer bölüm")],
+  },
+];
 
 /** Elle eklenmiş satırlar (OCR yuvası yok). */
 function manualArtists(names: readonly string[]): UploadFormArtistValue[] {
@@ -50,6 +68,7 @@ function untouchedRows(draft: OcrDraft) {
 function baseForm(overrides: Partial<UploadFormValues> = {}): UploadFormValues {
   return {
     facultyId: "muhendislik-mimarlik",
+    departmentId: "bilgisayar-muhendisligi",
     classYear: "3",
     artists: manualArtists(["Kuzey Rüzgarı", "Mavi İstasyon"]),
     tracks: manualTracks([{ title: "Gece Feneri", artist: "Kuzey Rüzgarı" }]),
@@ -453,6 +472,29 @@ describe("validateUploadForm — OCR empty (unread) rank slots", () => {
   });
 });
 
+function validPayload() {
+  const res = validateUploadForm(baseForm(), VALID_FACULTIES);
+  if (!res.ok) throw new Error("Geçerli form bekleniyordu.");
+  return res.payload;
+}
+
+describe("department helpers", () => {
+  it("sorts by Turkish name with the catch-all last and preselects single-programme faculties", () => {
+    const sorted = sortDepartments([
+      department("fen-diger", "Diğer bölüm"),
+      department("istatistik", "İstatistik"),
+      department("biyoloji", "Biyoloji"),
+      department("fizik", "Fizik"),
+    ]);
+    expect(sorted.map(({ id }) => id)).toEqual(["biyoloji", "fizik", "istatistik", "fen-diger"]);
+    expect(isOtherDepartment("fen-diger")).toBe(true);
+    expect(isOtherDepartment("fizik")).toBe(false);
+    expect(defaultDepartmentId([department("tip", "Tıp"), department("tip-diger", "Diğer bölüm")])).toBe("tip");
+    expect(defaultDepartmentId(sorted)).toBe("");
+    expect(defaultDepartmentId([])).toBe("");
+  });
+});
+
 describe("validateUploadForm — parity with server submitSchema", () => {
   it("accepts a valid manual payload and matches server submitSchema", () => {
     const res = validateUploadForm(baseForm(), VALID_FACULTIES);
@@ -531,6 +573,31 @@ describe("validateUploadForm — parity with server submitSchema", () => {
       "topTracks.2.title": "Bu şarkı listede zaten var.",
       "topTracks.3.title": `En fazla ${MAX_NAME_LENGTH} karakter olabilir.`,
     });
+  });
+
+  it("requires a department from the selected faculty, with the server's messages", () => {
+    const empty = validateUploadForm(baseForm({ departmentId: "" }), VALID_FACULTIES);
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) expect(empty.error.fieldErrors).toEqual({ departmentId: "Bölüm seç." });
+    expect(submitSchema.safeParse({ ...validPayload(), departmentId: "" }).error?.issues[0])
+      .toMatchObject({ path: ["departmentId"], message: "Bölüm seç." });
+
+    // Başka fakültenin bölümü (Fen'in Kimya'sı) Mühendislik seçiliyken geçersiz.
+    const otherFaculty = validateUploadForm(baseForm({ departmentId: "kimya" }), VALID_FACULTIES);
+    expect(otherFaculty.ok).toBe(false);
+    if (!otherFaculty.ok) expect(otherFaculty.error.fieldErrors).toEqual({ departmentId: "Geçerli bir bölüm seç." });
+
+    const unknown = validateUploadForm(baseForm({ departmentId: "astroloji" }), VALID_FACULTIES);
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.error.fieldErrors?.departmentId).toBe("Geçerli bir bölüm seç.");
+
+    const tooLong = validateUploadForm(baseForm({ departmentId: "x".repeat(65) }), VALID_FACULTIES);
+    expect(tooLong.ok).toBe(false);
+    if (!tooLong.ok) expect(tooLong.error.fieldErrors?.departmentId).toBe("Geçerli bir bölüm seç.");
+
+    const other = validateUploadForm(baseForm({ departmentId: "muhendislik-mimarlik-diger" }), VALID_FACULTIES);
+    expect(other.ok).toBe(true);
+    if (other.ok) expect(other.payload.departmentId).toBe("muhendislik-mimarlik-diger");
   });
 
   it("rejects empty artists and non-integer or negative minutes", () => {

@@ -274,6 +274,7 @@ describe("submission input", () => {
   const valid = {
     botCheckPayload: "ok",
     facultyId: "fen",
+    departmentId: "fizik",
     classYear: null,
     topArtists: ["Sezen Aksu", "Tarkan"],
     topTracks: [{ title: "Gülümse", artist: "Sezen Aksu" }],

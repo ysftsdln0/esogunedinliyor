@@ -1,13 +1,20 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import {
-  EqualizerBars,
-  SoundRings,
-  Sparkle,
-  Starburst,
-  WaveRibbon,
-} from "@/components/story/StoryDecor";
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { EqualizerBars } from "@/components/story/StoryDecor";
+import { Iridescence } from "@/components/wrapped/Iridescence";
 import { SITE } from "@/config/site";
 import "./story-phone-preview.css";
 
@@ -16,25 +23,49 @@ const loadStoryStage = () =>
     default: mod.StoryStage,
   }));
 
-function StoryPhoneLoading() {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="absolute inset-0 flex flex-col items-center justify-center gap-[5cqw] bg-ink px-[7cqw] text-center text-paper"
-    >
-      <EqualizerBars
-        count={5}
-        colors={["#c6f432", "#ff4fb6", "#3d2bff", "#ff7a1a", "#c6f432"]}
-        className="h-[14cqw] gap-[2cqw]!"
-        barClassName="w-[3.2cqw] rounded-[1cqw]"
-      />
-      <p className="headline text-[11cqw] uppercase text-lime">Hazırlanıyor</p>
-    </div>
-  );
-}
+const loadStoryAttract = () =>
+  import("@/components/story/StoryAttract").then((mod) => ({
+    default: mod.StoryAttract,
+  }));
 
 const LazyStoryStage = lazy(loadStoryStage);
+const LazyStoryAttract = lazy(loadStoryAttract);
+
+type IdleWindow = Window & {
+  requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  cancelIdleCallback?: (id: number) => void;
+};
+
+/**
+ * Sayfa `load` olayından sonra ilk boş anda `true` olur. Ağır parçalar (three.js,
+ * hikâye kartları) ilk boyamayla ve LCP metniyle bant genişliği yarışmasın diye
+ * buna bağlanır.
+ */
+function useIdleAfterLoad(): boolean {
+  const [idle, setIdle] = useState(false);
+
+  useEffect(() => {
+    const win = window as IdleWindow;
+    let idleId: number | undefined;
+    let timeoutId: number | undefined;
+    const markIdle = () => setIdle(true);
+    const schedule = () => {
+      if (win.requestIdleCallback) idleId = win.requestIdleCallback(markIdle, { timeout: 2000 });
+      else timeoutId = window.setTimeout(markIdle, 200);
+    };
+
+    if (document.readyState === "complete") schedule();
+    else window.addEventListener("load", schedule, { once: true });
+
+    return () => {
+      window.removeEventListener("load", schedule);
+      if (idleId !== undefined) win.cancelIdleCallback?.(idleId);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+  }, []);
+
+  return idle;
+}
 
 function useElementInView(
   ref: RefObject<Element | null>,
@@ -65,21 +96,143 @@ function useElementInView(
   return inView;
 }
 
+type HeroStoryContextValue = {
+  /** Gerçek hikâye telefonda oynuyor mu? */
+  started: boolean;
+  /** Her başlatmada artar; hikâyeyi baştan kurmak için anahtar. */
+  run: number;
+  start: () => void;
+  stop: () => void;
+  phone: RefObject<HTMLDivElement | null>;
+};
+
+const HeroStoryContext = createContext<HeroStoryContextValue | null>(null);
+
+function useHeroStory(): HeroStoryContextValue {
+  const value = useContext(HeroStoryContext);
+  if (!value) throw new Error("HeroStoryProvider eksik.");
+  return value;
+}
+
+/** Hero metnindeki düğme ile telefonun aynı hikâye durumunu paylaşmasını sağlar. */
+export function HeroStoryProvider({ children }: { children: ReactNode }) {
+  const phone = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState({ started: false, run: 0 });
+
+  const start = useCallback(() => {
+    setState((current) => ({ started: true, run: current.run + 1 }));
+  }, []);
+  const stop = useCallback(() => {
+    setState((current) => ({ ...current, started: false }));
+  }, []);
+
+  const value = useMemo(
+    () => ({ ...state, start, stop, phone }),
+    [state, start, stop],
+  );
+
+  return <HeroStoryContext.Provider value={value}>{children}</HeroStoryContext.Provider>;
+}
+
+function warmStoryStage() {
+  void loadStoryStage().catch(() => {
+    // Tıklamada dynamic import yeniden dener.
+  });
+}
+
+/** "Hikâyeyi gör": hikâyeyi telefonun içinde baştan başlatır. */
+export function StartStoryButton({ className = "" }: { className?: string }) {
+  const { start, phone } = useHeroStory();
+
+  function onClick() {
+    start();
+    const node = phone.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > window.innerHeight) {
+      const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      node.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onPointerEnter={warmStoryStage}
+      onFocus={warmStoryStage}
+      className={className}
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className="shrink-0">
+        <path d="M4 2.5v11L13 8z" />
+      </svg>
+      Hikâyeyi gör
+    </button>
+  );
+}
+
+function StoryPhoneLoading() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="absolute inset-0 flex flex-col items-center justify-center gap-[5cqw] bg-night px-[7cqw] text-center text-salmon"
+    >
+      <EqualizerBars
+        count={5}
+        colors={["#ff7a52", "#35ec86", "#2fcaf5", "#5c6cff", "#f5a69a"]}
+        className="h-[14cqw] gap-[2cqw]!"
+        barClassName="w-[3.2cqw] rounded-[1cqw]"
+      />
+      <p className="headline-x text-[8cqw]">Hazırlanıyor</p>
+    </div>
+  );
+}
+
+/**
+ * Hafif poster: JS ve görsel dosyası olmadan ilk boyamada görünen ekran.
+ * Vitrin kartları yüklenince üstüne biner.
+ */
+function StoryPhonePoster() {
+  return (
+    <div className="story-phone-idle grain absolute inset-0 isolate flex flex-col items-center overflow-hidden bg-night px-[7cqw] text-center text-salmon">
+      <Iridescence
+        variant="wave"
+        className="absolute -left-[30cqw] -top-[30cqw] -z-10 h-[120cqw] w-[160cqw]"
+      />
+      <span className="mt-[58cqw] text-[clamp(10px,3.6cqw,13px)] font-medium text-cream/85">
+        {SITE.name} {SITE.year}
+      </span>
+      <p className="headline-x mt-[3cqw] text-[9.5cqw] leading-[1.02]!">
+        Kampüsün<br />
+        hikâyesi
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Hero'daki telefon. Önce CSS poster çizilir; sayfa yüklenip boşta kalınca
+ * three.js gövdesi ve sessiz vitrin modu gelir. Telefona ya da "Hikâyeyi gör"e
+ * dokununca gerçek hikâye telefonun içinde baştan başlar.
+ */
 export function StoryPhonePreview() {
+  const { started, run, start, stop, phone } = useHeroStory();
   const scene = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const redraw = useRef<(() => void) | null>(null);
-  const enteredViewport = useElementInView(scene, { once: true, threshold: 0.05 });
+  const idle = useIdleAfterLoad();
+  const nearViewport = useElementInView(scene, { once: true, threshold: 0 });
   const inView = useElementInView(screen, { threshold: 0.25 });
-  const [started, setStarted] = useState(false);
+  const ready = idle && nearViewport;
 
   useEffect(() => {
     const surface = canvas.current;
     const chassis = frame.current;
     const container = scene.current;
-    if (!enteredViewport || !surface || !chassis || !container) return;
+    if (!ready || !surface || !chassis || !container) return;
 
     let cancelled = false;
     let dispose: (() => void) | undefined;
@@ -91,7 +244,7 @@ export function StoryPhonePreview() {
         dispose = model.dispose;
       }
     }).catch(() => {
-      // Loading or GPU initialization can fail. The CSS frame is already visible.
+      // Yükleme ya da GPU başlatma başarısız olabilir; CSS gövde zaten görünür.
     });
 
     return () => {
@@ -99,218 +252,104 @@ export function StoryPhonePreview() {
       redraw.current = null;
       dispose?.();
     };
-  }, [enteredViewport]);
+  }, [ready]);
 
-  // Telefon bölümü ekrana yaklaşınca hikâye oynatıcısını boş zamanda önceden indir.
+  // Hikâye oynatıcısını boş zamanda önceden indir.
   useEffect(() => {
-    if (!enteredViewport) return;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
+    if (ready) warmStoryStage();
+  }, [ready]);
+
+  // Eğik duruştan düze geçişte 3B gövde CSS dönüşümünü kare kare izler.
+  useEffect(() => {
+    const chassis = frame.current;
+    if (!chassis) return;
+    let loop = 0;
+    const follow = () => {
+      redraw.current?.();
+      loop = requestAnimationFrame(follow);
     };
-    const prefetch = () => {
-      void loadStoryStage().catch(() => {
-        // Etkileşim anında dynamic import tekrar dener.
-      });
+    const begin = (event: TransitionEvent) => {
+      if (event.target !== chassis || event.propertyName !== "transform") return;
+      cancelAnimationFrame(loop);
+      loop = requestAnimationFrame(follow);
     };
-    if (win.requestIdleCallback) {
-      const id = win.requestIdleCallback(prefetch, { timeout: 500 });
-      return () => win.cancelIdleCallback?.(id);
-    }
-    const id = window.setTimeout(prefetch, 150);
-    return () => window.clearTimeout(id);
-  }, [enteredViewport]);
+    const end = (event: TransitionEvent) => {
+      if (event.target !== chassis || event.propertyName !== "transform") return;
+      cancelAnimationFrame(loop);
+      loop = 0;
+      redraw.current?.();
+    };
+    chassis.addEventListener("transitionrun", begin);
+    chassis.addEventListener("transitionend", end);
+    chassis.addEventListener("transitioncancel", end);
+    return () => {
+      cancelAnimationFrame(loop);
+      chassis.removeEventListener("transitionrun", begin);
+      chassis.removeEventListener("transitionend", end);
+      chassis.removeEventListener("transitioncancel", end);
+    };
+  }, []);
 
   useEffect(() => {
     redraw.current?.();
-  }, [started]);
-
-  function setPlaying(playing: boolean) {
-    screen.current?.focus({ preventScroll: true });
-    setStarted(playing);
-  }
-
-  function warmStoryStage() {
-    void loadStoryStage().catch(() => {
-      // Tıklamada dynamic import yükler.
-    });
-  }
+    // Başlat/kapat sonrası odak, kaldırılan düğmeyle birlikte kaybolmasın.
+    if (run > 0) screen.current?.focus({ preventScroll: true });
+  }, [started, run]);
 
   return (
-    <section
-      id="kampus-hikayesi"
-      aria-labelledby="story-preview-title"
-      className="story-phone-section relative isolate overflow-hidden border-t-2 border-ink bg-paper text-ink"
-    >
-      {/* Telefon bölümünün etrafındaki canlı Wrapped kenar grafikleri */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        <Starburst
-          points={14}
-          innerRatio={0.62}
-          color="#c6f432"
-          className="absolute -left-24 -top-24 size-64 opacity-80 sm:size-80"
-        />
-        <Starburst
-          points={10}
-          innerRatio={0.5}
-          color="#ff7a1a"
-          reverse
-          className="absolute -bottom-20 -right-20 size-56 opacity-75 sm:size-72"
-        />
-        <WaveRibbon
-          color="#ff4fb6"
-          className="absolute bottom-12 left-6 hidden h-7 w-48 rotate-3 opacity-85 md:block"
-        />
-        <Sparkle
-          color="#3d2bff"
-          delay="120ms"
-          className="absolute left-[44%] top-14 hidden size-8 md:block"
-        />
-        <Sparkle
-          color="#ff4fb6"
-          delay="550ms"
-          className="absolute right-[10%] top-16 size-6"
-        />
-        <Sparkle
-          color="#0b0b0b"
-          delay="820ms"
-          className="absolute bottom-16 left-[42%] hidden size-5 md:block"
-        />
-      </div>
-
-      <div className="story-phone-layout">
-        <div className="scroll-reveal-left relative z-10 flex flex-col items-center text-center md:items-start md:text-left">
-          <span className="mb-4 inline-flex items-center gap-2 rounded-full border-2 border-ink bg-lime px-3.5 py-1 text-xs font-bold uppercase tracking-wide text-ink shadow-[3px_3px_0_#0b0b0b]">
-            <EqualizerBars
-              count={4}
-              colors={["#3d2bff", "#ff4fb6", "#ff7a1a", "#0b0b0b"]}
-              className="h-3"
-              barClassName="w-[2.5px] rounded-full"
-            />
-            Etkileşimli önizleme
-          </span>
-
-          <h2
-            id="story-preview-title"
-            className="headline text-[clamp(2.4rem,6.5vw,6.5rem)] leading-[0.98]! uppercase"
-          >
-            Kampüsün <br className="hidden md:block" />
-            <span className="text-blue">hikâyesi</span>
-          </h2>
-          <p className="mt-4 hidden max-w-xs text-base font-medium leading-relaxed text-ink/80 md:block">
-            ESOGÜ’nün müzik yılını telefonun ekranından izle — dokun, basılı tut, kartlar arasında atla.
-          </p>
-
-          <div className="mt-6 hidden flex-wrap gap-2 md:flex" aria-hidden="true">
-            <span className="rounded-lg border-2 border-ink bg-pink px-3 py-1.5 text-xs font-bold uppercase text-ink shadow-[2px_2px_0_#0b0b0b]">
-              8 renkli kart
-            </span>
-            <span className="rounded-lg border-2 border-ink bg-orange px-3 py-1.5 text-xs font-bold uppercase text-ink shadow-[2px_2px_0_#0b0b0b]">
-              Paylaşım posteri
-            </span>
-          </div>
-        </div>
-
-        <div ref={scene} className="story-phone-scene">
-          {/* Telefonun hemen arkasından yayılan canlı ses halkaları */}
-          <div className="pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[min(92vw,460px)] -translate-x-1/2 -translate-y-1/2 opacity-30">
-            <SoundRings color="#3d2bff" className="size-full" />
-          </div>
-
-          <canvas ref={canvas} className="story-phone-model" aria-hidden="true" />
-          <div
-            ref={frame}
-            role="group"
-            aria-label="Hikâye telefonu"
-            className="story-phone-frame"
-            data-playing={started}
-          >
-            <div
-              ref={screen}
-              tabIndex={-1}
-              className="story-phone-screen"
-            >
-              <div className="story-phone-island" aria-hidden="true" />
-              {started ? (
-                <Suspense fallback={<StoryPhoneLoading />}>
-                  <LazyStoryStage active={inView} onClose={() => setPlaying(false)} />
-                </Suspense>
-              ) : (
-                <div className="story-phone-idle relative isolate flex h-full flex-col items-center justify-center gap-[5.5cqw] overflow-hidden bg-blue px-[7cqw] text-center text-paper">
-                  {/* Ekran içi hareketli Wrapped açılış grafikleri */}
-                  <Starburst
-                    points={12}
-                    innerRatio={0.55}
-                    color="#ff4fb6"
-                    className="absolute -right-[18cqw] -top-[10cqw] -z-10 size-[52cqw] opacity-85"
-                  />
-                  <Starburst
-                    points={10}
-                    innerRatio={0.5}
-                    color="#ff7a1a"
-                    reverse
-                    className="absolute -bottom-[14cqw] -left-[16cqw] -z-10 size-[44cqw] opacity-90"
-                  />
-                  <Sparkle
-                    color="#c6f432"
-                    delay="0ms"
-                    className="absolute left-[12cqw] top-[24cqw] size-[7cqw]"
-                  />
-                  <Sparkle
-                    color="#f4f1ea"
-                    delay="450ms"
-                    className="absolute bottom-[22cqw] right-[12cqw] size-[6cqw]"
-                  />
-
-                  <EqualizerBars
-                    count={5}
-                    colors={["#c6f432", "#ff4fb6", "#ff7a1a", "#f4f1ea", "#c6f432"]}
-                    className="h-[11cqw] gap-[1.8cqw]!"
-                    barClassName="w-[2.4cqw] rounded-full"
-                  />
-
-                  <span className="rounded-full border border-paper/30 bg-ink/40 px-[3.5cqw] py-[1.2cqw] text-[clamp(10px,3.6cqw,13px)] font-semibold text-lime">
-                    {SITE.name} {SITE.year}
-                  </span>
-
-                  <p className="headline text-[clamp(1.75rem,14.5cqw,3.6rem)] leading-[0.94]! uppercase drop-shadow-[0_3px_0_rgba(11,11,11,0.45)]">
-                    ESOGÜ<br />
-                    <span className="text-lime">ne dinliyor?</span>
-                  </p>
-
-                  <span
+    <div ref={phone} className="story-phone-scene-wrap">
+      <div ref={scene} className="story-phone-scene">
+        <canvas ref={canvas} className="story-phone-model" aria-hidden="true" />
+        <div
+          ref={frame}
+          role="group"
+          aria-label="Hikâye telefonu"
+          className="story-phone-frame"
+          data-playing={started}
+        >
+          <div ref={screen} tabIndex={-1} className="story-phone-screen">
+            <div className="story-phone-island" aria-hidden="true" />
+            {started ? (
+              <Suspense fallback={<StoryPhoneLoading />}>
+                <LazyStoryStage key={run} active={inView} onClose={stop} />
+              </Suspense>
+            ) : (
+              <>
+                <StoryPhonePoster />
+                {ready && (
+                  <Suspense fallback={null}>
+                    <LazyStoryAttract playing={inView} />
+                  </Suspense>
+                )}
+                <span aria-hidden="true" className="story-phone-cta">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    fill="currentColor"
                     aria-hidden="true"
-                    className="story-phone-cta inline-flex min-h-11 animate-cta-pulse items-center gap-2 rounded-[3cqw] border-2 border-ink bg-lime px-[5.8cqw] py-2.5 text-[clamp(12px,4.4cqw,16px)] font-bold text-ink shadow-[4px_4px_0_#0b0b0b]"
+                    className="story-phone-cta-icon shrink-0"
                   >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 16 16"
-                      fill="currentColor"
-                      aria-hidden="true"
-                      className="story-phone-cta-icon shrink-0"
-                    >
-                      <path d="M4 2.5v11L13 8z" />
-                    </svg>
-                    Hikâyeyi oynat
-                  </span>
-                </div>
-              )}
-              <div className="story-phone-home-bar" aria-hidden="true" />
-            </div>
-            {!started && (
-              <button
-                type="button"
-                onClick={() => setPlaying(true)}
-                onPointerEnter={warmStoryStage}
-                onFocus={warmStoryStage}
-                aria-label="Hikâyeyi oynat"
-                className="story-phone-play-hit"
-              />
+                    <path d="M4 2.5v11L13 8z" />
+                  </svg>
+                  Dokun, başlat
+                </span>
+              </>
             )}
+            <div className="story-phone-home-bar" aria-hidden="true" />
           </div>
+          {!started && (
+            <button
+              type="button"
+              onClick={start}
+              onPointerEnter={warmStoryStage}
+              onFocus={warmStoryStage}
+              aria-label="Hikâyeyi oynat"
+              className="story-phone-play-hit"
+            />
+          )}
         </div>
       </div>
-    </section>
+    </div>
   );
 }

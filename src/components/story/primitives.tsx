@@ -46,7 +46,24 @@ export function CardLead({
   );
 }
 
-/** Tüm kartların ortak tam ekran zemini. */
+/** Wrapped 2026 tarzı ortalanmış geniş başlık ("Top şarkılar" gibi). */
+export function WrappedHeading({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span className="block shrink-0 overflow-hidden pb-[0.08em] pt-[0.18em] -mb-[0.06em] -mt-[0.16em]">
+      <m.span variants={lineUp} className={`headline-x block text-center leading-[1.02]! ${className}`}>
+        {children}
+      </m.span>
+    </span>
+  );
+}
+
+/** Tüm kartların ortak tam ekran zemini (grenli). */
 export function CardShell({
   children,
   className = "",
@@ -56,7 +73,7 @@ export function CardShell({
 }) {
   return (
     <div
-      className={`absolute inset-0 isolate overflow-hidden px-[6cqw] pb-[calc(5.5cqw+var(--story-safe-bottom,0px))] pt-[calc(15.5cqw+var(--story-safe-top,0px))] ${className}`}
+      className={`grain absolute inset-0 isolate overflow-hidden px-[6cqw] pb-[calc(5.5cqw+var(--story-safe-bottom,0px))] pt-[calc(15.5cqw+var(--story-safe-top,0px))] ${className}`}
     >
       {children}
     </div>
