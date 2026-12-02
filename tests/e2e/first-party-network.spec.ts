@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expectShareProducesPng } from "./share-helpers";
 
 const WRAPPED = {
   artists: ["Ağ Testi Grup Bir", "Ağ Testi Grup İki"],
@@ -99,9 +100,7 @@ test("the browser talks only to our own origin on /, /hikaye, a full /yukle subm
   expect((await page.request.get("/kapak/00000000-0000-4000-8000-000000000000")).status()).toBe(404);
 
   // Paylaşım görseli: html-to-image, kapakları PNG'ye gömmek için aynı origin'den `fetch` eder
-  // (eskiden i.scdn.co'dan çekiyordu). Gömme adımını, yani bu fetch'lerin başarılı
-  // döndüğünü doğrularız. Not: başsız Chromium'da PNG üretiminin son adımı bu
-  // değişiklikten önce de (d0c8c7a) bitmiyor; indirme beklenmez.
+  // (eskiden i.scdn.co'dan çekiyordu) ve masaüstünde geçerli bir PNG indirir.
   const shareCoverFetches: { path: string; status: number; type: string }[] = [];
   page.on("response", (response) => {
     const request = response.request();
@@ -114,7 +113,7 @@ test("the browser talks only to our own origin on /, /hikaye, a full /yukle subm
   await expect(sharedCovers.first()).toBeAttached();
   const sharedPaths = new Set(await sharedCovers.evaluateAll((images) => images.map((image) => image.getAttribute("src") ?? "")));
   expect(sharedPaths.size).toBeGreaterThan(0);
-  await page.getByRole("button", { name: "Story’de paylaş" }).first().click();
+  await expectShareProducesPng(page);
   await expect.poll(() => new Set(shareCoverFetches.map(({ path }) => path)).size, { timeout: 20_000 })
     .toBe(sharedPaths.size);
   expect(shareCoverFetches.every(({ status, type }) => status === 200 && type === "image/png")).toBe(true);

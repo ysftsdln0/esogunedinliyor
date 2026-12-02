@@ -1,5 +1,8 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, test, type Browser, type Page, type Request } from "@playwright/test";
+import { expect, test, webkit, type Browser, type Page, type Request } from "@playwright/test";
+import { PERSONAL_CARD_PATH } from "./reveal-fixture";
+import { expectShareProducesPng } from "./share-helpers";
 
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "e2e-admin-pass-2026";
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -582,5 +585,82 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page).toHaveURL(/\/panel\/giris$/);
     await page.goto("/panel");
     await expect(page).toHaveURL(/\/panel\/giris$/);
+  });
+
+  test("/sen/<token> ve /hikaye paylaşım düğmeleri geçerli PNG indirir", async ({ page }) => {
+    await page.goto(PERSONAL_CARD_PATH);
+    await expectShareProducesPng(page);
+
+    await page.goto("/hikaye");
+    await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expectShareProducesPng(page);
+  });
+
+  test("paylaşım görseli zaman aşımında Türkçe hata gösterir ve tekrar dene ile kurtarır", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await page.goto(PERSONAL_CARD_PATH);
+    await page.waitForLoadState("networkidle");
+
+    let releaseBlocked: () => void = () => {};
+    const blocked = new Promise<void>((resolveBlocked) => {
+      releaseBlocked = resolveBlocked;
+    });
+    await page.route("**/_next/static/media/*.woff2", async (route) => {
+      await blocked;
+      await route.continue().catch(() => undefined);
+    });
+
+    const fontFetchPromise = page.waitForRequest("**/_next/static/media/*.woff2");
+    const shareButton = page.getByRole("button", { name: "Story’de paylaş" });
+    await shareButton.click();
+    await expect(page.getByRole("button", { name: "Hazırlanıyor" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await fontFetchPromise;
+
+    await page.clock.fastForward(15_100);
+
+    const retryButton = page.getByRole("button", {
+      name: "Görsel hazırlanamadı. Tekrar dene.",
+    });
+    await expect(retryButton).toBeVisible();
+
+    releaseBlocked();
+    await page.unroute("**/_next/static/media/*.woff2");
+    await page.clock.resume();
+
+    await expectShareProducesPng(page, "Görsel hazırlanamadı. Tekrar dene.");
+  });
+
+  test("WebKit üzerinde /sen/<token> ve /hikaye paylaşım düğmeleri geçerli PNG indirir", async ({
+    baseURL,
+  }) => {
+    test.skip(!existsSync(webkit.executablePath()), "Playwright WebKit ikilisi kurulu değil.");
+    const browser = await webkit.launch({ headless: true, channel: undefined });
+    try {
+      const context = await browser.newContext({
+        baseURL,
+        acceptDownloads: true,
+        locale: "tr-TR",
+        timezoneId: "Europe/Istanbul",
+      });
+      const page = await context.newPage();
+
+      await page.goto(PERSONAL_CARD_PATH);
+      await expectShareProducesPng(page);
+
+      await page.goto("/hikaye");
+      await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
+      await page.keyboard.press("ArrowRight");
+      await expectShareProducesPng(page);
+
+      await context.close();
+    } finally {
+      await browser.close();
+    }
   });
 });
