@@ -14,7 +14,7 @@ import {
 import { computePersonalStats } from "../../src/server/stats";
 import { lockSubmissions } from "../../src/server/submit-lock";
 import { submitWrappedCore } from "../../src/server/upload";
-import { connectTestDb } from "./database";
+import { advisoryWaiters, connectTestDb, waitFor } from "./database";
 import { BASE_NOW, resetUploadTables, stubUploadEnv, submitContext, submitInput } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
@@ -321,20 +321,6 @@ describe("cover backfill and retention", () => {
 });
 
 describe("cover pruning vs a concurrent submission", () => {
-  async function advisoryWaiters(): Promise<number> {
-    const rows = await db.execute<{ count: number }>(sql`select count(*)::int as count from pg_locks
-      where locktype = 'advisory' and not granted`);
-    return rows[0]?.count ?? 0;
-  }
-
-  async function waitFor(condition: () => Promise<boolean>): Promise<void> {
-    const deadline = Date.now() + 5_000;
-    while (!(await condition())) {
-      if (Date.now() > deadline) throw new Error("koşul 5 sn içinde gerçekleşmedi");
-      await new Promise((resolve) => { setTimeout(resolve, 10); });
-    }
-  }
-
   it("keeps a stored cover that a submission commits a reference to while pruning runs", async () => {
     // Kapağı saklı ama henüz hiçbir gönderimin başvurmadığı sanatçı (ör. eski bir önizleme).
     const [artist] = await db.insert(artists).values({
@@ -368,7 +354,7 @@ describe("cover pruning vs a concurrent submission", () => {
       await pruneGate;
     });
     // Kilitsiz kodda silme hemen yapılır (commit edilmemiş); kilitle budama beklemededir.
-    await waitFor(async () => pruned !== null || await advisoryWaiters() > 0);
+    await waitFor(async () => pruned !== null || await advisoryWaiters(db) > 0);
 
     // 3) Gönderim commit eder ve gönderim akışındaki gibi kapak senkronunu çalıştırır.
     commitSubmit();

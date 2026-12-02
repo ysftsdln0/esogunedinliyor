@@ -22,8 +22,9 @@ type DeleteDb = Pick<Db, "execute" | "delete">;
  * `tracks`) kişisel veri olmadığı için kalır.
  */
 export async function removeSubmissions(tx: DeleteDb, where: SQL | undefined): Promise<{ deleted: number; coversPruned: number }> {
-  // Kilit silmeden önce alınır: gönderim transaction'ı kilidi tutarken bu transaction'ın
-  // satır kilitlerini beklemesin (kilit sırası hep aynı: önce gönderim kilidi).
+  // Kilit sırası: gönderim kilidini alan her transaction (gönderim, Spotify yeniden
+  // eşleştirmesi, panel silme, saklama işi) onu satır kilitlerinden önce, ilk iş olarak
+  // alır. Çağıran daha önce aldıysa buradaki ikinci alış zararsızdır.
   await lockSubmissions(tx);
   const deleted = await tx.delete(submissions).where(where).returning({ id: submissions.id });
   const coversPruned = await pruneUnreferencedCovers(tx);
@@ -43,6 +44,10 @@ export async function cleanupExpiredData(db: Db, now: Date): Promise<void> {
   const submissionCutoff = new Date(now.getTime() - 365 * DAY_MS);
   const eventCutoff = new Date(now.getTime() - 30 * DAY_MS);
   await db.transaction(async (tx) => {
+    // İlk iş gönderim kilidi: gönderim transaction'ı kilidi tutarken `submit` sayacını
+    // artırır. Sayaçlar kilitten önce budansaydı, UTC gün sınırında iki transaction
+    // birbirini beklerdi (deadlock).
+    await lockSubmissions(tx);
     await pruneRateLimits(tx, now);
     await tx.delete(events).where(lte(events.createdAt, eventCutoff));
     await removeSubmissions(tx, lte(submissions.createdAt, submissionCutoff));
