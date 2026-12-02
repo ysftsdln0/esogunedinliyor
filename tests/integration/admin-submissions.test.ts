@@ -1,8 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { count, eq } from "drizzle-orm";
+import { getDashboard } from "../../src/server/admin";
 import { findSubmissionIdByToken } from "../../src/server/card-lookup";
+import { ADMIN_COOKIE } from "../../src/server/cookies";
 import { hashPassword } from "../../src/server/password";
-import { events, submissions } from "../../src/server/schema";
+import {
+  artists, coverImages, events, submissionArtists, submissions, submissionTracks, tracks,
+} from "../../src/server/schema";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import { resetUploadTables, stubUploadEnv, submitContext, submitInput } from "./upload-fixtures";
@@ -33,6 +37,7 @@ vi.mock("next/cache", () => ({
 
 const { db, close } = connectTestDb();
 const PASSWORD = "panel-parolasi-2026";
+const UNKNOWN_ID = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 let passwordHash = "";
@@ -96,6 +101,125 @@ afterAll(async () => {
   const shared = (globalThis as typeof globalThis & { wrappedDb?: { $client: { end: () => Promise<void> } } }).wrappedDb;
   await shared?.$client.end();
   await close();
+});
+
+async function rowCount(table: typeof submissionArtists | typeof submissionTracks, submissionId: string) {
+  const [row] = await db.select({ n: count() }).from(table).where(eq(table.submissionId, submissionId));
+  return row.n;
+}
+
+async function coverNames() {
+  const artistCovers = await db.select({ name: artists.name }).from(coverImages)
+    .innerJoin(artists, eq(artists.id, coverImages.refId)).where(eq(coverImages.kind, "artist"));
+  const trackCovers = await db.select({ title: tracks.title }).from(coverImages)
+    .innerJoin(tracks, eq(tracks.id, coverImages.refId)).where(eq(coverImages.kind, "track"));
+  return {
+    artists: artistCovers.map(({ name }) => name).sort(),
+    tracks: trackCovers.map(({ title }) => title).sort(),
+  };
+}
+
+describe("deleteSubmission", () => {
+  it("deletes the submission, cascades its ranks, prunes orphaned covers and drops it from stats", async () => {
+    const tarkan = await seed({
+      topArtists: ["Tarkan", "Sezen Aksu"],
+      topTracks: [{ title: "Kuzu Kuzu", artist: "Tarkan" }],
+    });
+    const sezen = await seed({
+      topArtists: ["Sezen Aksu", "Duman"],
+      topTracks: [{ title: "Gülümse", artist: "Sezen Aksu" }],
+    });
+    expect(await coverNames()).toEqual({ artists: ["Duman", "Sezen Aksu", "Tarkan"], tracks: ["Gülümse", "Kuzu Kuzu"] });
+    await login();
+
+    expect(await actions.deleteSubmission({ submissionId: tarkan.id, confirm: true }))
+      .toEqual({ ok: true, data: { submissionId: tarkan.id } });
+
+    expect(await db.select().from(submissions).where(eq(submissions.id, tarkan.id))).toEqual([]);
+    expect(await rowCount(submissionArtists, tarkan.id)).toBe(0);
+    expect(await rowCount(submissionTracks, tarkan.id)).toBe(0);
+    expect(await rowCount(submissionArtists, sezen.id)).toBe(2);
+    expect(await rowCount(submissionTracks, sezen.id)).toBe(1);
+    // Tarkan ve "Kuzu Kuzu" artık hiçbir gönderimde yok; Sezen Aksu öbür gönderimde kaldığı için kapağı durur.
+    expect(await coverNames()).toEqual({ artists: ["Duman", "Sezen Aksu"], tracks: ["Gülümse"] });
+    // Katalog satırları (kişisel veri değil) kalır.
+    expect(await db.select({ id: artists.id }).from(artists).where(eq(artists.name, "Tarkan"))).toHaveLength(1);
+
+    // Token artık hiçbir karta açılmaz; kampüs istatistiği önbelleği düşürüldü.
+    expect(await findSubmissionIdByToken(db, tarkan.token)).toBeNull();
+    expect(request.updatedTags).toEqual(["campus-stats"]);
+
+    const dashboard = await getDashboard(db, new Date());
+    expect(dashboard.counters.total).toBe(1);
+    expect(dashboard.recent.map(({ id }) => id)).toEqual([sezen.id]);
+    expect(dashboard.topArtists.map(({ name }) => name)).toEqual(["Sezen Aksu", "Duman"]);
+    expect(dashboard.topTracks.map(({ title }) => title)).toEqual(["Gülümse"]);
+
+    const deletions = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "submission_deleted"));
+    expect(deletions.map(({ meta }) => meta)).toEqual([{ source: "admin", coversPruned: 2 }]);
+    const serialized = JSON.stringify(deletions);
+    for (const secret of [tarkan.id, tarkan.token, "203.0.113", "198.51.100", "Tarkan", "Kuzu"]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it("returns not_found for a repeated or unknown delete without writing another event", async () => {
+    const { id } = await seed({});
+    await login();
+    expect(await actions.deleteSubmission({ submissionId: id, confirm: true })).toMatchObject({ ok: true });
+    expect(await actions.deleteSubmission({ submissionId: id, confirm: true }))
+      .toMatchObject({ ok: false, error: { code: "not_found", message: "Kayıt bulunamadı." } });
+    expect(await actions.deleteSubmission({ submissionId: UNKNOWN_ID, confirm: true }))
+      .toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await db.select().from(events).where(eq(events.type, "submission_deleted"))).toHaveLength(1);
+    expect(request.updatedTags).toEqual(["campus-stats"]);
+  });
+
+  it("handles two concurrent deletes of the same submission", async () => {
+    const { id } = await seed({});
+    await login();
+    const results = await Promise.all([
+      actions.deleteSubmission({ submissionId: id, confirm: true }),
+      actions.deleteSubmission({ submissionId: id, confirm: true }),
+    ]);
+    expect(results.map((result) => (result.ok ? "ok" : result.error.code)).sort()).toEqual(["not_found", "ok"]);
+    expect(await db.select().from(submissions)).toEqual([]);
+  });
+
+  it("rejects missing sessions, foreign origins and invalid input without deleting", async () => {
+    const { id } = await seed({});
+
+    expect(await actions.deleteSubmission({ submissionId: id, confirm: true }))
+      .toMatchObject({ ok: false, error: { code: "unauthorized" } });
+    request.cookies.set(ADMIN_COOKIE, "v1.9999999999999.nonce.forged");
+    expect(await actions.deleteSubmission({ submissionId: id, confirm: true }))
+      .toMatchObject({ ok: false, error: { code: "unauthorized" } });
+
+    await login();
+    request.headers = new Headers({ host: "wrapped.test", origin: "https://evil.test", "x-real-ip": "203.0.113.5" });
+    expect(await actions.deleteSubmission({ submissionId: id, confirm: true }))
+      .toMatchObject({ ok: false, error: { code: "origin_rejected" } });
+    request.headers = new Headers({ host: "wrapped.test", "x-real-ip": "203.0.113.5" });
+    expect(await actions.deleteSubmission({ submissionId: id, confirm: true }))
+      .toMatchObject({ ok: false, error: { code: "origin_rejected" } });
+    sameOrigin();
+
+    for (const input of [
+      { submissionId: "nope", confirm: true },
+      { submissionId: id },
+      { submissionId: id, confirm: false },
+      { submissionId: id, confirm: "true" },
+      { submissionId: id, confirm: true, extra: 1 },
+      null,
+      "x",
+    ]) {
+      expect(await actions.deleteSubmission(input)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    }
+
+    expect(await db.select({ id: submissions.id }).from(submissions)).toEqual([{ id }]);
+    expect(await db.select().from(events).where(eq(events.type, "submission_deleted"))).toEqual([]);
+    expect(request.updatedTags).toEqual([]);
+  });
 });
 
 describe("listSubmissions", () => {
@@ -227,6 +351,14 @@ describe("listSubmissions", () => {
 
     // Arama hiçbir olay yazmaz (token olaylara geçmez).
     expect(await db.select({ n: count() }).from(events)).toEqual(eventsBefore);
+  });
+
+  it("finds a deleted submission's token no more", async () => {
+    const { middle } = await seedCatalog();
+    await login();
+    expect(await actions.deleteSubmission({ submissionId: middle.id, confirm: true })).toMatchObject({ ok: true });
+    expect(await list({ query: `/sen/${middle.token}` })).toMatchObject({ total: 0, items: [] });
+    expect(await list()).toMatchObject({ total: 2 });
   });
 
   it("rejects missing sessions, foreign origins and out-of-bounds input", async () => {

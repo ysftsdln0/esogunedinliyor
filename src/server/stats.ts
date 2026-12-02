@@ -10,6 +10,11 @@ import { departmentVisibility, GROUP_MINIMUM, meetsGroupThreshold, selectNicheAr
 type ReadDb = Pick<Db, "select" | "selectDistinct">;
 
 const TOP_LIMIT = 10;
+/**
+ * Açılış sonrası kampüs istatistiği önbelleğinin etiketi (`src/lib/stats.ts`). Gönderim
+ * kalıcı olarak silinince `updateTag` ile hemen düşürülür; aksi hâlde ~5 dk bekler.
+ */
+export const CAMPUS_STATS_CACHE_TAG = "campus-stats";
 const GENRE_MINIMUM = 30;
 const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
 const included = (now: Date) => and(eq(submissions.flagged, false), lte(submissions.createdAt, now));

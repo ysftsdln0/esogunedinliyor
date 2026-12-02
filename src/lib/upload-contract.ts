@@ -15,6 +15,7 @@
  * - `setFlagged(input)`           → `SetFlaggedResult`   (`src/server/actions/admin.ts`)
  * - `fetchDashboard()`            → `DashboardResult`    (`src/server/actions/admin.ts`)
  * - `listSubmissions(input)`      → `ListSubmissionsResult` (`src/server/actions/admin.ts`)
+ * - `deleteSubmission(input)`     → `DeleteSubmissionResult` (`src/server/actions/admin.ts`)
  *
  * Sunucu bileşenlerinden çağrılan (action olmayan) fonksiyonlar:
  * - `getUploadStatus()`, `getCardByToken(token)`, `getOwnCardPath()`,
@@ -236,7 +237,7 @@ export type SetFlaggedResult = ActionResult<{ submissionId: string; flagged: boo
   "unauthorized" | "origin_rejected" | "invalid_input" | "not_found" | "server_misconfigured">;
 
 // ---------------------------------------------------------------------------
-// Gönderim listesi
+// Gönderim listesi ve kalıcı silme
 // ---------------------------------------------------------------------------
 
 /** Panel gönderim listesinde sayfa başına satır (varsayılan ve üst sınır). */
@@ -297,6 +298,14 @@ export interface SubmissionListPage {
 
 export type ListSubmissionsResult = ActionResult<SubmissionListPage,
   "unauthorized" | "origin_rejected" | "invalid_input" | "server_misconfigured">;
+
+/** Kalıcı silme; `confirm` arayüzdeki onay diyaloğundan gelir ve `true` olmalı. */
+export interface DeleteSubmissionInput {
+  submissionId: string;
+  confirm: true;
+}
+export type DeleteSubmissionResult = ActionResult<{ submissionId: string },
+  "unauthorized" | "origin_rejected" | "invalid_input" | "not_found" | "server_misconfigured">;
 
 export interface DashboardCounters {
   /** İşaretliler dahil tüm gönderimler. */

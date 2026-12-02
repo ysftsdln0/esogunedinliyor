@@ -11,6 +11,7 @@ import { isWellFormedToken } from "./crypto";
 import type { Db } from "./db";
 import { recordEvent } from "./events";
 import { normalizeName } from "./normalize";
+import { removeSubmissions } from "./retention";
 import { artists, departments, events, faculties, submissionArtists, submissions, submissionTracks, tracks } from "./schema";
 import { compareRank, readArtistCounts, readTrackCounts } from "./stats";
 import { departmentVisibility, GROUP_MINIMUM } from "./stats-math";
@@ -394,4 +395,17 @@ export async function listSubmissionsPage(db: Db, now: Date, filters: Submission
       topTracks: tracksBy.get(row.id) ?? [],
     })),
   };
+}
+
+/**
+ * Gönderimi kalıcı olarak siler (panel, KVKK talebi). Saklama işiyle aynı yol
+ * (`removeSubmissions`): tek transaction; sıralar CASCADE ile, token özeti ve içerik
+ * parmak izi satırla birlikte gider, artık kullanılmayan kapaklar temizlenir.
+ * Bulunamazsa (ör. ikinci kez silme) `false`. Olay meta'sı kişisel veri içermez.
+ */
+export async function deleteSubmissionById(db: Db, submissionId: string): Promise<boolean> {
+  const { deleted, coversPruned } = await db.transaction((tx) => removeSubmissions(tx, eq(submissions.id, submissionId)));
+  if (deleted === 0) return false;
+  await recordEvent(db, "submission_deleted", { source: "admin", coversPruned });
+  return true;
 }

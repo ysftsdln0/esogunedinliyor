@@ -1,20 +1,22 @@
 "use server";
 
+import { updateTag } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import {
   ADMIN_FORM_FIELDS, MAX_SUBMISSION_PAGE, MAX_SUBMISSION_PAGE_SIZE, MAX_SUBMISSION_QUERY_LENGTH,
   SUBMISSION_FLAG_FILTERS, SUBMISSION_PAGE_SIZE, actionError,
-  type DashboardResult, type ListSubmissionsResult, type LoginResult, type SetFlaggedResult,
+  type DashboardResult, type DeleteSubmissionResult, type ListSubmissionsResult, type LoginResult, type SetFlaggedResult,
 } from "../../lib/upload-contract";
-import { getDashboard, listSubmissionsPage, setSubmissionFlagged } from "../admin";
+import { deleteSubmissionById, getDashboard, listSubmissionsPage, setSubmissionFlagged } from "../admin";
 import { attemptLogin, verifySessionValue } from "../admin-auth";
 import { ConfigError, getNow } from "../config";
 import { ADMIN_COOKIE, adminCookieOptions } from "../cookies";
 import { getDb } from "../db";
 import { logError } from "../log";
 import { guardRequest } from "../request-guard";
+import { CAMPUS_STATS_CACHE_TAG } from "../stats";
 
 async function hasSession(): Promise<boolean> {
   return verifySessionValue((await cookies()).get(ADMIN_COOKIE)?.value, getNow());
@@ -127,6 +129,31 @@ export async function listSubmissions(input: unknown): Promise<ListSubmissionsRe
     return { ok: true, data: await listSubmissionsPage(getDb(), getNow(), parsed.data) };
   } catch (error) {
     logError("submission_list_failed", error);
+    if (error instanceof ConfigError) return actionError("server_misconfigured");
+    throw new PanelActionError();
+  }
+}
+
+const deleteSubmissionInput = z.strictObject({ submissionId: z.string().uuid(), confirm: z.literal(true) });
+
+/**
+ * Gönderimi KALICI olarak siler (geri alınamaz; KVKK silme talepleri için). Oturum +
+ * Origin zorunlu, `confirm: true` şart. Tek transaction; ikinci istek `not_found` döner.
+ * Kampüs istatistiği önbelleği hemen düşürülür.
+ */
+export async function deleteSubmission(input: unknown): Promise<DeleteSubmissionResult> {
+  const guard = await guardRequest(await headers());
+  if (!guard.ok) return actionError(guard.code);
+  try {
+    if (!(await hasSession())) return actionError("unauthorized");
+    const parsed = deleteSubmissionInput.safeParse(input);
+    if (!parsed.success) return actionError("invalid_input");
+    const { submissionId } = parsed.data;
+    if (!(await deleteSubmissionById(getDb(), submissionId))) return actionError("not_found");
+    updateTag(CAMPUS_STATS_CACHE_TAG);
+    return { ok: true, data: { submissionId } };
+  } catch (error) {
+    logError("submission_delete_failed", error);
     if (error instanceof ConfigError) return actionError("server_misconfigured");
     throw new PanelActionError();
   }
