@@ -76,6 +76,24 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Tek seferlik: eski satırların kapaklarını sunucuya indirir.
+  # `docker compose --profile tools run --rm covers-backfill`
+  # i.scdn.co'ya çıkabilmesi için `default` ağına da bağlıdır (`database` ağı internal).
+  covers-backfill:
+    build:
+      context: .
+      target: tooling
+    profiles: ["tools"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+    command: ["npm", "run", "covers:backfill"]
+    networks: [default, database]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
   backup:
     image: postgres:17
     entrypoint: ["sh", "/usr/local/bin/wrapped-backup", "schedule"]
