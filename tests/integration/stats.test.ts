@@ -125,7 +125,7 @@ describe("populated campus", () => {
     expect(campus.topTracks.map(({ title }) => title)).toEqual(["Şarkı B", "Şarkı A"]);
     expect(campus.faculties.map(({ id }) => id)).toEqual(["tip", "egitim"]);
     expect(campus.faculties[0]).toMatchObject({
-      participants: 10, avgMinutes: 25_500, topArtist: "Sanatçı B",
+      avgMinutes: 25_500, topArtist: "Sanatçı B",
       // Spotify kaynak adresi değil, kendi sunucumuzdaki kapak yolu.
       topArtistImageUrl: `/kapak/${cover.id}`,
     });
@@ -392,7 +392,6 @@ describe("populated campus", () => {
       const tipFaculty = campus.faculties.find(({ id }) => id === "tip");
       expect(tipFaculty).toMatchObject({
         id: "tip",
-        participants: 10,
         avgMinutes: 25_500,
         topArtist: "Sanatçı B",
       });
@@ -453,21 +452,77 @@ describe("department stats", () => {
     expect(campus.departments).toEqual([
       {
         id: "makine-muhendisligi", name: "Makine Mühendisliği", shortName: "Makine Müh.",
-        facultyShortName: "Mühendislik", participants: 10, avgMinutes: 30_000,
+        facultyShortName: "Mühendislik", avgMinutes: 30_000,
         topArtist: "Bölüm İkincisi", topArtistImageUrl: undefined,
       },
       {
         id: "bilgisayar-muhendisligi", name: "Bilgisayar Mühendisliği", shortName: "Bilgisayar Müh.",
-        facultyShortName: "Mühendislik", participants: 12, avgMinutes: 20_000,
+        facultyShortName: "Mühendislik", avgMinutes: 20_000,
         topArtist: "Bölüm Lideri", topArtistImageUrl: undefined,
       },
     ]);
     // Fakülte istatistiği bölümsüz eski satırları saymaya devam eder.
     expect(campus.faculties.map(({ id }) => id).sort()).toEqual(["fen", "muhendislik-mimarlik"]);
+    // Fakülte ve bölüm katılımcı sayıları fark saldırısına malzeme olmasın diye istemciye gitmez.
+    for (const group of [...campus.faculties, ...campus.departments]) expect(group).not.toHaveProperty("participants");
   });
 
   it("keeps departments behind the reveal gate", async () => {
     expect((await computeCampusStats(db, beforeReveal)).departments).toEqual([]);
+  });
+});
+
+describe("department complementary suppression", () => {
+  let row = 0;
+  function people(departmentId: string | null, facultyId: string, count: number, minutes: number) {
+    return Array.from({ length: count }, () => {
+      row += 1;
+      return { ...submission(900 + row, facultyId), id: fixedUuid("42000000", row), departmentId, minutes };
+    });
+  }
+  async function campusDepartmentsFor(rows: ReturnType<typeof people>) {
+    await clearStatsFixtures(db);
+    await db.insert(submissions).values(rows);
+    return (await computeCampusStats(db, reveal)).departments.map(({ id }) => id);
+  }
+
+  afterAll(async () => {
+    await clearStatsFixtures(db);
+  });
+
+  it("hides a department whose faculty residual would expose a single person", async () => {
+    // Fakülte 13 kişi, bölüm 12 kişi: fark tek "Diğer" kişinin dakikasını verirdi.
+    expect(await campusDepartmentsFor([...people("tip", "tip", 12, 30_000), ...people("tip-diger", "tip", 1, 90_000)]))
+      .not.toContain("tip");
+  });
+
+  it("hides a department when legacy rows without a department form a small residual", async () => {
+    expect(await campusDepartmentsFor([...people("tip", "tip", 12, 30_000), ...people(null, "tip", 2, 90_000)]))
+      .not.toContain("tip");
+  });
+
+  it("publishes the department when the whole faculty chose it", async () => {
+    expect(await campusDepartmentsFor(people("tip", "tip", 12, 30_000))).toEqual(["tip"]);
+  });
+
+  it("also hides the smallest visible department next to a below-threshold one", async () => {
+    // 15 + 12 görünür, 4 kişi eşik altı → artık 4; en küçük görünür (makine, 12) da gizlenir.
+    const departments = await campusDepartmentsFor([
+      ...people("bilgisayar-muhendisligi", "muhendislik-mimarlik", 15, 20_000),
+      ...people("makine-muhendisligi", "muhendislik-mimarlik", 12, 30_000),
+      ...people("endustri-muhendisligi", "muhendislik-mimarlik", 4, 40_000),
+    ]);
+    expect(departments).toEqual(["bilgisayar-muhendisligi"]);
+  });
+
+  it("keeps every department when the residual reaches the group minimum", async () => {
+    const departments = await campusDepartmentsFor([
+      ...people("bilgisayar-muhendisligi", "muhendislik-mimarlik", 15, 20_000),
+      ...people("makine-muhendisligi", "muhendislik-mimarlik", 12, 30_000),
+      ...people("endustri-muhendisligi", "muhendislik-mimarlik", 4, 40_000),
+      ...people("muhendislik-mimarlik-diger", "muhendislik-mimarlik", 6, 40_000),
+    ]);
+    expect(departments).toEqual(["makine-muhendisligi", "bilgisayar-muhendisligi"]);
   });
 });
 

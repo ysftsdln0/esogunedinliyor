@@ -52,7 +52,6 @@ export interface FacultyStats {
   name: string;
   /** Kartlarda kullanılan kısa ad (ör. "Mühendislik"). */
   shortName: string;
-  participants: number;
   /** Katılımcı başına ortalama yıllık dinleme dakikası. */
   avgMinutes: number;
   /** Fakültenin en çok dinlediği sanatçı. */
@@ -62,8 +61,9 @@ export interface FacultyStats {
 }
 
 /**
- * Bölüm bazında özet. Fakülteyle aynı 10 kişilik gizlilik eşiği uygulanır;
- * fakültelerin "Diğer bölüm" satırları burada yer almaz.
+ * Bölüm bazında özet. Fakülteyle aynı 10 kişilik gizlilik eşiğine ek olarak
+ * tamamlayıcı gizleme uygulanır (`departmentVisibility`); fakültelerin "Diğer bölüm"
+ * satırları burada yer almaz. Katılımcı sayısı fark saldırısını önlemek için yoktur.
  */
 export interface DepartmentStats {
   /** Kalıcı, URL-dostu kimlik (ör. "bilgisayar-muhendisligi"). */
@@ -74,7 +74,6 @@ export interface DepartmentStats {
   shortName: string;
   /** Bağlı olduğu fakültenin kısa adı (ör. "Mühendislik"). */
   facultyShortName: string;
-  participants: number;
   /** Katılımcı başına ortalama yıllık dinleme dakikası. */
   avgMinutes: number;
   /** Bölümün en çok dinlediği sanatçı. */

@@ -22,7 +22,6 @@ const faculties: FacultyStats[] = [
     id: "muhendislik-mimarlik",
     name: "Mühendislik-Mimarlık Fakültesi",
     shortName: "Mühendislik",
-    participants: 312,
     avgMinutes: 34_880,
     topArtist: "Sanatçı C",
   },
@@ -30,7 +29,6 @@ const faculties: FacultyStats[] = [
     id: "tip",
     name: "Tıp Fakültesi",
     shortName: "Tıp",
-    participants: 168,
     avgMinutes: 27_410,
     topArtist: "Sanatçı B",
   },
@@ -38,7 +36,6 @@ const faculties: FacultyStats[] = [
     id: "iibf",
     name: "İktisadi ve İdari Bilimler Fakültesi",
     shortName: "İİBF",
-    participants: 214,
     avgMinutes: 31_960,
     topArtist: "Sanatçı A",
   },
@@ -46,7 +43,6 @@ const faculties: FacultyStats[] = [
     id: "fen-edebiyat",
     name: "Fen-Edebiyat Fakültesi",
     shortName: "Fen-Edebiyat",
-    participants: 197,
     avgMinutes: 38_120,
     topArtist: "Sanatçı F",
   },
@@ -54,7 +50,6 @@ const faculties: FacultyStats[] = [
     id: "egitim",
     name: "Eğitim Fakültesi",
     shortName: "Eğitim",
-    participants: 143,
     avgMinutes: 29_340,
     topArtist: "Sanatçı A",
   },
@@ -62,7 +57,6 @@ const faculties: FacultyStats[] = [
     id: "ziraat",
     name: "Ziraat Fakültesi",
     shortName: "Ziraat",
-    participants: 88,
     avgMinutes: 30_270,
     topArtist: "Sanatçı H",
   },
@@ -70,11 +64,34 @@ const faculties: FacultyStats[] = [
     id: "saglik-bilimleri",
     name: "Sağlık Bilimleri Fakültesi",
     shortName: "Sağlık Bilimleri",
-    participants: 118,
     avgMinutes: 26_950,
     topArtist: "Sanatçı D",
   },
 ];
+
+/**
+ * Demo katılımcı sayıları. Hikâye tipleri fakülte/bölüm katılımcı sayısını taşımaz
+ * (fark saldırısı); kampüs toplamları bunlardan hesaplanır.
+ */
+export const demoFacultyParticipants: Readonly<Record<string, number>> = {
+  "muhendislik-mimarlik": 312,
+  tip: 168,
+  iibf: 214,
+  "fen-edebiyat": 197,
+  egitim: 143,
+  ziraat: 88,
+  "saglik-bilimleri": 118,
+};
+
+export const demoDepartmentParticipants: Readonly<Record<string, { facultyId: string; participants: number }>> = {
+  "bilgisayar-muhendisligi": { facultyId: "muhendislik-mimarlik", participants: 64 },
+  mimarlik: { facultyId: "muhendislik-mimarlik", participants: 41 },
+  isletme: { facultyId: "iibf", participants: 58 },
+  "makine-muhendisligi": { facultyId: "muhendislik-mimarlik", participants: 52 },
+  "ozel-egitim": { facultyId: "egitim", participants: 33 },
+  hemsirelik: { facultyId: "saglik-bilimleri", participants: 47 },
+  tip: { facultyId: "tip", participants: 96 },
+};
 
 /** Gerçek ESOGÜ bölümlerinden örnekler; ortalama dakikaya göre azalan. Sayılar örnektir. */
 const departments: DepartmentStats[] = [
@@ -83,7 +100,6 @@ const departments: DepartmentStats[] = [
     name: "Bilgisayar Mühendisliği",
     shortName: "Bilgisayar Müh.",
     facultyShortName: "Mühendislik",
-    participants: 64,
     avgMinutes: 37_940,
     topArtist: "Sanatçı C",
   },
@@ -92,7 +108,6 @@ const departments: DepartmentStats[] = [
     name: "Mimarlık",
     shortName: "Mimarlık",
     facultyShortName: "Mühendislik",
-    participants: 41,
     avgMinutes: 36_210,
     topArtist: "Sanatçı F",
   },
@@ -101,7 +116,6 @@ const departments: DepartmentStats[] = [
     name: "İşletme",
     shortName: "İşletme",
     facultyShortName: "İİBF",
-    participants: 58,
     avgMinutes: 33_480,
     topArtist: "Sanatçı A",
   },
@@ -110,7 +124,6 @@ const departments: DepartmentStats[] = [
     name: "Makine Mühendisliği",
     shortName: "Makine Müh.",
     facultyShortName: "Mühendislik",
-    participants: 52,
     avgMinutes: 31_150,
     topArtist: "Sanatçı H",
   },
@@ -119,7 +132,6 @@ const departments: DepartmentStats[] = [
     name: "Özel Eğitim",
     shortName: "Özel Eğitim",
     facultyShortName: "Eğitim",
-    participants: 33,
     avgMinutes: 29_910,
     topArtist: "Sanatçı A",
   },
@@ -128,7 +140,6 @@ const departments: DepartmentStats[] = [
     name: "Hemşirelik",
     shortName: "Hemşirelik",
     facultyShortName: "Sağlık Bilimleri",
-    participants: 47,
     avgMinutes: 28_630,
     topArtist: "Sanatçı D",
   },
@@ -137,15 +148,15 @@ const departments: DepartmentStats[] = [
     name: "Tıp",
     shortName: "Tıp",
     facultyShortName: "Tıp",
-    participants: 96,
     avgMinutes: 27_880,
     topArtist: "Sanatçı B",
   },
 ];
 
-const participants = faculties.reduce((sum, f) => sum + f.participants, 0);
+const facultyCount = (id: string) => demoFacultyParticipants[id] ?? 0;
+const participants = faculties.reduce((sum, f) => sum + facultyCount(f.id), 0);
 const totalMinutes = faculties.reduce(
-  (sum, f) => sum + f.participants * f.avgMinutes,
+  (sum, f) => sum + facultyCount(f.id) * f.avgMinutes,
   0,
 );
 

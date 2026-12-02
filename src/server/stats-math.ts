@@ -1,10 +1,70 @@
 import { createHash } from "node:crypto";
+import { type DepartmentVisibility, isOtherDepartment } from "../lib/departments";
 import type { NicheArtist } from "../lib/types";
 
 export const GROUP_MINIMUM = 10;
 
 export function meetsGroupThreshold(participants: number, minimum = GROUP_MINIMUM): boolean {
   return participants >= minimum;
+}
+
+export type { DepartmentVisibility };
+
+export interface DepartmentGroup {
+  id: string;
+  facultyId: string;
+  participants: number;
+}
+
+/**
+ * Tamamlayıcı gizleme (complementary suppression).
+ *
+ * Fakülte toplamından (katılımcı × ortalama) yayımlanan bölümlerin toplamı çıkarılınca
+ * kalan "artık" grup — "Diğer bölüm", eşik altı bölümler ve bölümü olmayan eski
+ * gönderimler — hesaplanabilir. Her fakülte için
+ * `artık = fakültenin tüm uygun katılımcıları − yayımlanan bölümlerin katılımcıları`
+ * ve `0 < artık < minimum` olduğu sürece o fakültenin yayımlanan en küçük bölümü
+ * (katılımcıya göre; eşitlikte kimliği alfabetik olarak önce gelen) gizlenir. Kural
+ * fakültenin kendisi yayımlansın ya da yayımlanmasın aynıdır. Gizlenen bölüm en az
+ * `minimum` kişi olduğundan bir düşürme artığı her zaman eşiğin üstüne çıkarır; döngü
+ * bu varsayıma dayanmadan yine de her adımda yeniden denetler.
+ *
+ * `facultyParticipants` her fakültenin işaretsiz tüm gönderim sayısıdır (bölümü `NULL`
+ * ve "Diğer bölüm" dahil); `departments` en az bir gönderimi olan bölümlerdir.
+ */
+export function departmentVisibility(
+  departments: readonly DepartmentGroup[],
+  facultyParticipants: ReadonlyMap<string, number>,
+  minimum = GROUP_MINIMUM,
+): Map<string, DepartmentVisibility> {
+  const result = new Map<string, DepartmentVisibility>();
+  const candidates = new Map<string, DepartmentGroup[]>();
+  for (const department of departments) {
+    if (isOtherDepartment(department.id)) {
+      result.set(department.id, "other");
+    } else if (!meetsGroupThreshold(department.participants, minimum)) {
+      result.set(department.id, "below-threshold");
+    } else {
+      result.set(department.id, "visible");
+      const list = candidates.get(department.facultyId) ?? [];
+      list.push(department);
+      candidates.set(department.facultyId, list);
+    }
+  }
+
+  for (const [facultyId, list] of candidates) {
+    // Büyükten küçüğe; gizlenecek aday her zaman sondaki.
+    const visible = [...list].sort((a, b) => b.participants - a.participants || b.id.localeCompare(a.id));
+    const published = visible.reduce((sum, { participants }) => sum + participants, 0);
+    let residual = (facultyParticipants.get(facultyId) ?? 0) - published;
+    while (residual > 0 && !meetsGroupThreshold(residual, minimum)) {
+      const dropped = visible.pop();
+      if (!dropped) break;
+      residual += dropped.participants;
+      result.set(dropped.id, "complementary");
+    }
+  }
+  return result;
 }
 
 export function topPercent(
