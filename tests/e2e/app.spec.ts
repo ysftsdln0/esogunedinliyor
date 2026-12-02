@@ -698,6 +698,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     ).toBeVisible();
     await expect(page.getByText("Hat sağlığı (son 24 saat)")).toBeVisible();
     await expect(page.getByText("Fakülte dağılımı")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bölüm dağılımı" })).toBeVisible();
+    await expect(page.locator('tr[data-department-id="bilgisayar-muhendisligi"]')).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Bölüm", exact: true }).first()).toBeVisible();
     await expect(page.getByText("< 10 (gizli)").first()).toBeVisible();
     await expect(page.getByText("Canlı Top 10 Sanatçı")).toBeVisible();
     await expect(page.getByText("Canlı Top 10 Şarkı")).toBeVisible();

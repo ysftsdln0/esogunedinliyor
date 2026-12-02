@@ -263,6 +263,20 @@ export interface DashboardFaculty {
   belowThreshold: boolean;
 }
 
+export interface DashboardDepartment {
+  id: string;
+  name: string;
+  shortName: string;
+  facultyId: string;
+  facultyShortName: string;
+  /** İşaretli olmayan gönderimler. */
+  participants: number;
+  /** Katılımcı yoksa `null`. */
+  avgMinutes: number | null;
+  /** 10 kişilik gizlilik eşiğinin altında; kampüs hikâyesinde görünmez. */
+  belowThreshold: boolean;
+}
+
 export interface DashboardClassYear {
   /** `null` = belirtilmemiş. */
   classYear: string | null;
@@ -312,6 +326,8 @@ export interface RecentSubmission {
   id: string;
   createdAt: string;
   facultyShortName: string;
+  /** Bölümü olmayan (bölüm alanından önceki) gönderimlerde `null`. */
+  departmentShortName: string | null;
   classYear: string | null;
   minutes: number;
   /** 1. sıradaki sanatçı; yoksa `null`. */
@@ -326,6 +342,10 @@ export interface Dashboard {
   hourly: HourlyBucket[];
   /** Tüm fakülteler, katılımcıya göre azalan. */
   faculties: DashboardFaculty[];
+  /** Tüm bölümler, katılımcıya göre azalan ("Diğer bölüm" satırları dahil). */
+  departments: DashboardDepartment[];
+  /** Bölümü belirtilmemiş (bölüm alanından önceki) işaretli olmayan gönderimler. */
+  departmentUnspecified: number;
   classYears: DashboardClassYear[];
   /** Açılış kapısından bağımsız canlı sıralama; yalnızca panelde gösterilir. */
   topArtists: DashboardRankedArtist[];

@@ -1,13 +1,13 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, gt, gte, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
 import { REVEAL_AT } from "../config/site";
 import type {
-  Dashboard, DashboardClassYear, DashboardFaculty, HourlyBucket, PipelineHealth, RecentSubmission,
+  Dashboard, DashboardClassYear, DashboardDepartment, DashboardFaculty, HourlyBucket, PipelineHealth, RecentSubmission,
 } from "../lib/upload-contract";
 import type { Db } from "./db";
 import { recordEvent } from "./events";
-import { artists, events, faculties, submissionArtists, submissions } from "./schema";
+import { artists, departments, events, faculties, submissionArtists, submissions } from "./schema";
 import { compareRank, readArtistCounts, readTrackCounts } from "./stats";
 import { GROUP_MINIMUM } from "./stats-math";
 
@@ -62,6 +62,40 @@ async function readFaculties(db: Db, now: Date): Promise<DashboardFaculty[]> {
   return rows
     .map((row) => ({ ...row, avgMinutes: row.participants > 0 ? row.avgMinutes : null, belowThreshold: row.participants < GROUP_MINIMUM }))
     .sort((a, b) => b.participants - a.participants || a.name.localeCompare(b.name, "tr"));
+}
+
+/** Tüm bölümler ("Diğer bölüm" dahil); işaretli olmayan gönderimlerle, katılımcıya göre azalan. */
+async function readDepartments(db: Db, now: Date): Promise<DashboardDepartment[]> {
+  const rows = await db.select({
+    id: departments.id,
+    name: departments.name,
+    shortName: departments.shortName,
+    facultyId: departments.facultyId,
+    facultyShortName: faculties.shortName,
+    participants: count(submissions.id),
+    avgMinutes: sql<number | null>`round(avg(${submissions.minutes}))`.mapWith((value) => (value === null ? null : Number(value))),
+  })
+    .from(departments)
+    .innerJoin(faculties, eq(faculties.id, departments.facultyId))
+    .leftJoin(submissions, and(
+      eq(submissions.departmentId, departments.id),
+      eq(submissions.flagged, false),
+      notFuture(now),
+    ))
+    .groupBy(departments.id, faculties.shortName);
+  return rows
+    .map((row) => ({ ...row, avgMinutes: row.participants > 0 ? row.avgMinutes : null, belowThreshold: row.participants < GROUP_MINIMUM }))
+    .sort((a, b) => b.participants - a.participants
+      || a.facultyShortName.localeCompare(b.facultyShortName, "tr")
+      || a.name.localeCompare(b.name, "tr"));
+}
+
+/** Bölüm alanından önceki (bölümü `NULL`) işaretli olmayan gönderimler. */
+async function readDepartmentUnspecified(db: Db, now: Date): Promise<number> {
+  const [row] = await db.select({ count: count() })
+    .from(submissions)
+    .where(and(isNull(submissions.departmentId), eq(submissions.flagged, false), notFuture(now)));
+  return row.count;
 }
 
 async function readClassYears(db: Db, now: Date): Promise<DashboardClassYear[]> {
@@ -122,6 +156,7 @@ async function readRecent(db: Db, now: Date): Promise<RecentSubmission[]> {
     id: submissions.id,
     createdAt: submissions.createdAt,
     facultyShortName: faculties.shortName,
+    departmentShortName: departments.shortName,
     classYear: submissions.classYear,
     minutes: submissions.minutes,
     topArtist: artists.name,
@@ -129,6 +164,7 @@ async function readRecent(db: Db, now: Date): Promise<RecentSubmission[]> {
   })
     .from(submissions)
     .innerJoin(faculties, eq(faculties.id, submissions.facultyId))
+    .leftJoin(departments, eq(departments.id, submissions.departmentId))
     .leftJoin(submissionArtists, and(eq(submissionArtists.submissionId, submissions.id), eq(submissionArtists.rank, 1)))
     .leftJoin(artists, eq(artists.id, submissionArtists.artistId))
     .where(notFuture(now))
@@ -142,10 +178,14 @@ async function readRecent(db: Db, now: Date): Promise<RecentSubmission[]> {
  * sonra çağrılmalıdır (`getAdminDashboard` / `fetchDashboard`).
  */
 export async function getDashboard(db: Db, now: Date): Promise<Dashboard> {
-  const [counters, hourly, facultyRows, classYears, artistRows, trackRows, pipeline, recent] = await Promise.all([
+  const [
+    counters, hourly, facultyRows, departmentRows, departmentUnspecified, classYears, artistRows, trackRows, pipeline, recent,
+  ] = await Promise.all([
     readCounters(db, now),
     readHourly(db, now),
     readFaculties(db, now),
+    readDepartments(db, now),
+    readDepartmentUnspecified(db, now),
     readClassYears(db, now),
     readArtistCounts(db, now),
     readTrackCounts(db, now),
@@ -157,6 +197,8 @@ export async function getDashboard(db: Db, now: Date): Promise<Dashboard> {
     counters,
     hourly,
     faculties: facultyRows,
+    departments: departmentRows,
+    departmentUnspecified,
     classYears,
     topArtists: artistRows.sort(compareRank).slice(0, TOP_LIMIT).map(({ name, listeners, firstPlaceCount }, index) => ({
       rank: index + 1, name, listeners, firstPlaceCount,

@@ -255,7 +255,29 @@ describe("getDashboard", () => {
     });
 
     expect(dashboard.recent).toHaveLength(13);
-    expect(dashboard.recent[0]).toMatchObject({ minutes: 10_000, flagged: true, facultyShortName: "Tıp", topArtist: "Tarkan", classYear: "1" });
+    expect(dashboard.recent[0]).toMatchObject({
+      minutes: 10_000, flagged: true, facultyShortName: "Tıp", departmentShortName: "Tıp", topArtist: "Tarkan", classYear: "1",
+    });
+
+    // Tüm bölümler ("Diğer bölüm" dahil) panelde; katılımcıya göre azalan, işaretliler hariç.
+    expect(dashboard.departments).toHaveLength(65);
+    expect(dashboard.departments.slice(0, 3)).toEqual([
+      {
+        id: "tip", name: "Tıp", shortName: "Tıp", facultyId: "tip", facultyShortName: "Tıp",
+        participants: 10, avgMinutes: 10_006, belowThreshold: false,
+      },
+      {
+        id: "hukuk-diger", name: "Diğer bölüm", shortName: "Diğer", facultyId: "hukuk", facultyShortName: "Hukuk",
+        participants: 1, avgMinutes: 10_012, belowThreshold: true,
+      },
+      {
+        id: "hukuk", name: "Hukuk", shortName: "Hukuk", facultyId: "hukuk", facultyShortName: "Hukuk",
+        participants: 1, avgMinutes: 10_011, belowThreshold: true,
+      },
+    ]);
+    expect(dashboard.departments.find(({ id }) => id === "bilgisayar-muhendisligi"))
+      .toMatchObject({ participants: 0, avgMinutes: null, belowThreshold: true });
+    expect(dashboard.departmentUnspecified).toBe(0);
     expect(JSON.stringify(dashboard)).not.toMatch(/198\.51\.100/);
   });
 
@@ -277,12 +299,27 @@ describe("getDashboard", () => {
     expect(pipeline).toMatchObject({ submissions: 2, ocrSubmissions: 1, manualSubmissions: 1, ocrShare: 0.5, avgOcrCorrections: 1 });
   });
 
+  it("counts legacy submissions without a department as unspecified", async () => {
+    await seedSubmissions(1);
+    await db.insert(submissions).values([
+      { tokenHash: Buffer.alloc(32, 1), facultyId: "fen", minutes: 100, entryMethod: "manual", createdAt: BASE_NOW },
+      { tokenHash: Buffer.alloc(32, 2), facultyId: "fen", minutes: 200, entryMethod: "manual", createdAt: BASE_NOW, flagged: true },
+    ]);
+    const dashboard = await getDashboard(db, BASE_NOW);
+    expect(dashboard.departmentUnspecified).toBe(1);
+    expect(dashboard.departments.reduce((sum, { participants }) => sum + participants, 0)).toBe(1);
+    const legacy = dashboard.recent.find(({ minutes }) => minutes === 100);
+    expect(legacy).toMatchObject({ facultyShortName: "Fen", departmentShortName: null });
+  });
+
   it("handles an empty database", async () => {
     const dashboard = await getDashboard(db, BASE_NOW);
     expect(dashboard.counters.total).toBe(0);
     expect(dashboard.hourly.every(({ count }) => count === 0)).toBe(true);
     expect(dashboard.topArtists).toEqual([]);
     expect(dashboard.recent).toEqual([]);
+    expect(dashboard.departmentUnspecified).toBe(0);
+    expect(dashboard.departments.every(({ participants, avgMinutes }) => participants === 0 && avgMinutes === null)).toBe(true);
     expect(dashboard.pipeline).toMatchObject({ submissions: 0, ocrShare: null, avgOcrCorrections: null });
     expect(dashboard.pipeline.spotifyMatchRate).toBeNull();
     expect(await db.execute(sql`select 1`)).toHaveLength(1);

@@ -480,6 +480,74 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
           </section>
         </div>
 
+        {/* Bölüm tablosu */}
+        <section className="rounded-xl border border-neutral-200 bg-white p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold text-neutral-900">
+              Bölüm dağılımı
+            </h2>
+            <span className="text-xs text-neutral-500">
+              İşaretliler hariç · 10 altı gizlilik eşiği altında · “Diğer” hikâyede gösterilmez
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-neutral-600">
+            Bölümü belirtilmemiş (eski) gönderim:{" "}
+            <span className="font-semibold tabular-nums text-neutral-900">
+              {formatNumber(data.departmentUnspecified)}
+            </span>
+          </p>
+          {data.departments.length === 0 ? (
+            <p className="py-8 text-center text-sm text-neutral-500">
+              Bölüm verisi bulunamadı.
+            </p>
+          ) : (
+            <div className="mt-4 max-h-[28rem] overflow-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b border-neutral-200 text-xs text-neutral-500">
+                    <th className="pb-2 pr-3 font-medium">Bölüm</th>
+                    <th className="pb-2 pr-3 font-medium">Fakülte</th>
+                    <th className="pb-2 pr-3 text-right font-medium">Katılımcı</th>
+                    <th className="pb-2 pr-3 text-right font-medium">Ort. dakika</th>
+                    <th className="pb-2 text-right font-medium">Eşik</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {data.departments.map((department) => (
+                    <tr key={department.id} data-department-id={department.id}>
+                      <td className="py-2 pr-3 font-medium text-neutral-900">
+                        {department.name}
+                      </td>
+                      <td className="whitespace-nowrap py-2 pr-3 text-neutral-600">
+                        {department.facultyShortName}
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums text-neutral-800">
+                        {formatNumber(department.participants)}
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums text-neutral-700">
+                        {department.avgMinutes !== null
+                          ? `${formatNumber(department.avgMinutes)} dk`
+                          : "—"}
+                      </td>
+                      <td className="py-2 text-right">
+                        {department.belowThreshold ? (
+                          <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            &lt; 10 (gizli)
+                          </span>
+                        ) : (
+                          <span className="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                            Görünür
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
         {/* Canlı Top 10 Sanatçı ve Şarkı */}
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="rounded-xl border border-neutral-200 bg-white p-5">
@@ -605,6 +673,7 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
                   <tr className="border-b border-neutral-200 text-xs text-neutral-500">
                     <th className="pb-2 pr-3 font-medium">Tarih</th>
                     <th className="pb-2 pr-3 font-medium">Fakülte</th>
+                    <th className="pb-2 pr-3 font-medium">Bölüm</th>
                     <th className="pb-2 pr-3 font-medium">Sınıf</th>
                     <th className="pb-2 pr-3 text-right font-medium">Dakika</th>
                     <th className="pb-2 pr-3 font-medium">#1 Sanatçı</th>
@@ -630,6 +699,9 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
                         </td>
                         <td className="whitespace-nowrap py-2.5 pr-3 font-medium text-neutral-900">
                           {row.facultyShortName}
+                        </td>
+                        <td className="whitespace-nowrap py-2.5 pr-3 text-neutral-700">
+                          {row.departmentShortName ?? "—"}
                         </td>
                         <td className="whitespace-nowrap py-2.5 pr-3 text-neutral-700">
                           {classLabel}
