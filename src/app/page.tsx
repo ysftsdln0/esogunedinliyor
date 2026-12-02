@@ -2,14 +2,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
 import { Countdown } from "@/components/landing/Countdown";
-import { CoverWall, CoverWallFallback } from "@/components/landing/CoverWall";
 import {
   CountdownPanel,
   HeroStage,
   ParticipationPanel,
 } from "@/components/landing/HeroMotion";
 import { Marquee } from "@/components/landing/Marquee";
-import { StoryPhonePreview } from "@/components/landing/StoryPhonePreview";
 import { Iridescence } from "@/components/wrapped/Iridescence";
 import { REVEAL_AT, SITE } from "@/config/site";
 import { minutesToYears } from "@/lib/format";
@@ -44,12 +42,6 @@ async function HeroDemoBadge() {
   return <DemoBadge className="text-cream" />;
 }
 
-async function HeroCoverWall() {
-  const stats = await readCampusStats();
-  if (!stats) return <CoverWallFallback />;
-  return <CoverWall artists={stats.topArtists} />;
-}
-
 async function HeroUploadCta() {
   const [statusRead, cardPathRead] = await Promise.all([
     guardedRead("server_misconfigured", () => getUploadStatus()),
@@ -62,7 +54,7 @@ async function HeroUploadCta() {
     return (
       <Link
         href={cardPath}
-        className="inline-flex h-13 items-center rounded-full border border-salmon/70 px-7 text-base font-semibold text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
+        className="inline-flex h-12 items-center rounded-full border border-salmon/70 px-5 text-[15px] font-semibold sm:h-13 sm:px-7 sm:text-base text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
       >
         Kartını gör
       </Link>
@@ -73,7 +65,7 @@ async function HeroUploadCta() {
     return (
       <Link
         href="/yukle"
-        className="inline-flex h-13 items-center rounded-full border border-salmon/70 px-7 text-base font-semibold text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
+        className="inline-flex h-12 items-center rounded-full border border-salmon/70 px-5 text-[15px] font-semibold sm:h-13 sm:px-7 sm:text-base text-salmon transition-[background-color,transform] duration-150 ease-out hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
       >
         Wrapped’ını yükle
       </Link>
@@ -83,7 +75,7 @@ async function HeroUploadCta() {
   return (
     <span
       aria-disabled="true"
-      className="inline-flex h-13 items-center gap-2.5 rounded-full border border-salmon/30 px-5 text-sm font-medium text-salmon/85"
+      className="inline-flex items-center gap-2.5 py-1 text-sm font-medium text-salmon/85 sm:h-13 sm:rounded-full sm:border sm:border-salmon/30 sm:px-5 sm:py-0"
     >
       <span aria-hidden="true" className="size-2 rounded-full bg-salmon/70" />
       Yükleme yakında açılıyor
@@ -95,7 +87,7 @@ function UploadCtaFallback() {
   return (
     <span
       aria-hidden="true"
-      className="inline-flex h-13 w-44 rounded-full border border-salmon/20"
+      className="inline-flex h-12 w-44 rounded-full border border-salmon/20 sm:h-13"
     />
   );
 }
@@ -138,19 +130,12 @@ export default function Home() {
             <HeroDemoBadge />
           </Suspense>
         }
-        coverWall={
-          <Suspense fallback={<CoverWallFallback />}>
-            <HeroCoverWall />
-          </Suspense>
-        }
         uploadCta={
           <Suspense fallback={<UploadCtaFallback />}>
             <HeroUploadCta />
           </Suspense>
         }
       />
-
-      <StoryPhonePreview />
 
       <Marquee items={MARQUEE} />
 
@@ -160,7 +145,10 @@ export default function Home() {
           countdown={<Countdown target={REVEAL_AT} />}
         />
 
-        <div className="grain relative isolate overflow-hidden bg-night px-6 py-14 text-salmon sm:px-10 sm:py-20">
+        <div
+          data-testid="campus-pulse"
+          className="grain relative isolate overflow-hidden bg-night px-6 py-14 text-salmon sm:px-10 sm:py-20"
+        >
           <Iridescence
             variant="wave"
             className="absolute -bottom-[30%] -right-[40%] -z-10 h-[90%] w-[120%] rotate-180 opacity-60"

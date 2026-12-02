@@ -25,7 +25,7 @@ import {
 import { useStoryData } from "@/hooks/useStoryData";
 import type { CampusStats, PersonalStats } from "@/lib/types";
 
-function buildStoryCards(
+export function buildStoryCards(
   campus: CampusStats,
   personal: PersonalStats | null,
 ): StoryCardDef[] {

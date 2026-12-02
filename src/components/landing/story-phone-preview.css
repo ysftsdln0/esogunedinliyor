@@ -1,19 +1,8 @@
-.story-phone-section {
+.story-phone-scene-wrap {
   display: grid;
-  align-items: center;
-  min-height: 100svh;
-  padding: 24px;
-  overflow-x: clip;
-  view-timeline-name: --story-phone-section;
-}
-
-.story-phone-layout {
-  display: grid;
-  width: min(100%, 1120px);
-  align-items: center;
   justify-items: center;
-  gap: 16px;
-  margin-inline: auto;
+  width: 100%;
+  scroll-margin-block: 16px;
 }
 
 .story-phone-scene {
@@ -40,7 +29,8 @@
 
 /* Proportions match 71.5 × 149.6 mm (width:height ≈ 0.478) with uniform thin bezels. */
 .story-phone-frame {
-  --phone-h: clamp(352px, min(calc(100svh - 96px), calc((100vw - 52px) * 149.6 / 71.5)), 728px);
+  /* Mobile: as wide as the column allows so the phone reads above the fold (cropped at the bottom is fine). */
+  --phone-h: clamp(440px, calc((100vw - 120px) * 149.6 / 71.5), 600px);
   --phone-w: calc(var(--phone-h) * 71.5 / 149.6);
   --phone-rim: calc(var(--phone-w) * 0.009);
   --phone-bezel: calc(var(--phone-w) * 0.024);
@@ -55,6 +45,7 @@
   padding: var(--phone-bezel);
   border-radius: var(--phone-radius);
   background: #060709;
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
   box-shadow:
     inset 0 0 0 var(--phone-rim) #a59d90,
     inset 0 0 0 calc(var(--phone-rim) + 1px) #030304,
@@ -152,9 +143,32 @@
 }
 
 .story-phone-idle {
-  padding-top: calc(var(--story-safe-top) + 4cqw);
-  padding-bottom: max(18px, 6cqw);
-  transition: background-color 180ms ease;
+  padding-top: var(--story-safe-top);
+}
+
+/* Attract-mode progress bar: its animationend advances the card, so pausing it pauses the loop. */
+.story-attract-progress {
+  transform: scaleX(0);
+  animation-name: story-attract-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes story-attract-progress {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-attract-progress {
+    animation: none;
+    transform: scaleX(1);
+  }
 }
 
 .story-phone-play-hit {
@@ -176,6 +190,26 @@
 }
 
 .story-phone-cta {
+  position: absolute;
+  left: 50%;
+  bottom: 24%;
+  z-index: 30;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  translate: -50% 0;
+  white-space: nowrap;
+  border-radius: 9999px;
+  padding: 10px max(18px, 6cqw);
+  background: var(--color-salmon);
+  color: var(--color-night);
+  font-size: clamp(13px, 4.6cqw, 17px);
+  font-weight: 600;
+  line-height: 1;
+  box-shadow:
+    0 0 0 1px rgb(29 27 26 / 35%),
+    0 10px 28px rgb(10 8 24 / 45%);
   transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -203,19 +237,29 @@
   outline-offset: 4px;
 }
 
-@media (min-width: 768px), (min-width: 600px) and (orientation: landscape) {
-  .story-phone-section {
-    padding-inline: 40px;
-  }
-
-  .story-phone-layout {
-    grid-template-columns: 1fr 1fr;
-    justify-items: stretch;
-    gap: 40px;
-  }
-
+@media (min-width: 1024px) {
   .story-phone-frame {
-    --phone-h: clamp(352px, calc(100svh - 64px), 728px);
+    --phone-h: clamp(480px, calc(100svh - 196px), 700px);
+  }
+
+  .story-phone-cta {
+    bottom: 6.5%;
+  }
+
+  /* Bottom scrim so the tap affordance reads over any attract card. */
+  .story-phone-screen:has(.story-attract)::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 25;
+    height: 30%;
+    pointer-events: none;
+    background: linear-gradient(to top, rgb(18 17 16 / 88%), rgb(18 17 16 / 55%) 45%, transparent);
+  }
+
+  /* Resting three-quarter pose; flattens when the real story starts. */
+  .story-phone-frame[data-playing="false"] {
+    transform: rotateY(-15deg) rotateX(5deg) rotateZ(1.5deg);
   }
 }
 
@@ -225,22 +269,8 @@
   }
 }
 
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .story-phone-frame[data-playing="false"] {
-      animation: story-phone-enter linear both;
-      animation-timeline: --story-phone-section;
-      animation-range: entry 8% entry 90%;
-    }
-  }
-}
-
-@keyframes story-phone-enter {
-  from {
-    transform: translateY(20px) rotateX(10deg) rotateY(-48deg) rotateZ(-6deg) scale(0.95);
-  }
-
-  to {
-    transform: none;
+@media (prefers-reduced-motion: reduce) {
+  .story-phone-frame {
+    transition: none;
   }
 }

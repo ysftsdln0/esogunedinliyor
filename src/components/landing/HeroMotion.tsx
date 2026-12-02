@@ -1,4 +1,9 @@
 import type { ReactNode } from "react";
+import {
+  HeroStoryProvider,
+  StartStoryButton,
+  StoryPhonePreview,
+} from "@/components/landing/StoryPhonePreview";
 import { CountUp } from "@/components/story/CountUp";
 import { Iridescence } from "@/components/wrapped/Iridescence";
 import { SITE } from "@/config/site";
@@ -6,21 +11,22 @@ import { formatNumber, formatYears } from "@/lib/format";
 
 type HeroStageProps = {
   demoBadge: ReactNode;
-  coverWall: ReactNode;
   uploadCta: ReactNode;
 };
 
 /**
- * Ana sayfa hero sahnesi: grenli koyu zemin, üstte holografik dalga ve geniş
- * Archivo başlık. Görsel dosyası yok; başlık JS beklemeden ilk boyamada görünür.
+ * Ana sayfa hero sahnesi: grenli koyu zemin, üstte holografik dalga, solda geniş
+ * Archivo başlık, sağda (mobilde başlığın altında) hikâyeyi oynatan telefon.
+ * Görsel dosyası yok; başlık JS beklemeden ilk boyamada görünür, telefonun CSS
+ * posteri de öyle. three.js ve vitrin kartları sayfa yüklendikten sonra gelir.
  */
-export function HeroStage({ demoBadge, coverWall, uploadCta }: HeroStageProps) {
+export function HeroStage({ demoBadge, uploadCta }: HeroStageProps) {
   return (
-    <section className="grain relative isolate flex min-h-dvh flex-col justify-between gap-8 overflow-hidden bg-night px-6 py-6 text-salmon sm:px-10 sm:py-8">
+    <section className="grain relative isolate flex flex-col gap-6 overflow-hidden bg-night px-6 pb-12 pt-5 text-salmon sm:px-10 sm:pt-8 lg:min-h-dvh lg:justify-between lg:gap-6 lg:pb-8">
       <Iridescence
         variant="arc"
         drift
-        className="absolute -left-[45%] -top-[26%] -z-10 h-[70%] w-[190%] sm:-left-[20%] sm:-top-[38%] sm:h-[92%] sm:w-[120%]"
+        className="absolute -left-[45%] -top-[14%] -z-10 h-[46%] w-[190%] sm:-left-[20%] sm:-top-[38%] sm:h-[92%] sm:w-[120%]"
       />
       <div
         aria-hidden="true"
@@ -37,45 +43,44 @@ export function HeroStage({ demoBadge, coverWall, uploadCta }: HeroStageProps) {
         </span>
       </header>
 
-      <div className="mx-auto mt-[18vh] grid w-full max-w-6xl items-end gap-12 sm:mt-[22vh] lg:mt-auto lg:grid-cols-[1.25fr_0.75fr] lg:gap-10">
-        <div className="flex flex-col items-start">
-          <h1 className="headline-x text-[clamp(2.9rem,12.4vw,6.4rem)] leading-[0.98]!">
-            <span className="block animate-hero-line">ESOGÜ</span>
-            <span style={{ animationDelay: "55ms" }} className="block animate-hero-line">
-              ne dinliyor?
-            </span>
-          </h1>
+      <HeroStoryProvider>
+        <div className="mx-auto grid w-full max-w-6xl items-center gap-7 lg:grid-cols-[1.3fr_0.7fr] lg:gap-10">
+          <div className="flex flex-col items-start">
+            <h1 className="headline-x text-[clamp(2.9rem,12.4vw,6.4rem)] leading-[0.98]! lg:text-[clamp(4rem,8.4vw,6.4rem)]">
+              <span className="block animate-hero-line">ESOGÜ</span>
+              <span style={{ animationDelay: "55ms" }} className="block animate-hero-line">
+                ne dinliyor?
+              </span>
+            </h1>
 
-          <p
-            style={{ animationDelay: "120ms" }}
-            className="mt-6 max-w-md animate-hero-rise text-base font-normal leading-relaxed text-salmon/90 sm:text-lg"
-          >
-            Eskişehir Osmangazi’nin müzik yılı tek hikâyede: kampüsün bir
-            numaralı sanatçısı, en çok dönen şarkılar, fakülteler arası
-            kapışma ve kimsenin bilmediği niş köşe.
-          </p>
-
-          <div
-            style={{ animationDelay: "170ms" }}
-            className="mt-8 flex animate-hero-rise flex-wrap items-center gap-3"
-          >
-            <a
-              href="#kampus-hikayesi"
-              className="inline-flex h-13 items-center rounded-full bg-salmon px-7 text-base font-semibold text-night transition-[background-color,transform] duration-150 ease-out hover:bg-[#f8b8ae] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
+            <p
+              style={{ animationDelay: "120ms" }}
+              className="mt-4 max-w-md animate-hero-rise text-[15px] font-normal leading-normal text-salmon/90 sm:mt-6 sm:text-lg sm:leading-relaxed"
             >
-              Hikâyeyi gör
-            </a>
+              Eskişehir Osmangazi’nin müzik yılı tek hikâyede: kampüsün bir
+              numaralı sanatçısı, en çok dönen şarkılar, fakülteler arası
+              kapışma ve kimsenin bilmediği niş köşe.
+            </p>
 
-            {uploadCta}
+            <div
+              style={{ animationDelay: "170ms" }}
+              className="mt-5 flex animate-hero-rise flex-wrap items-center gap-2.5 sm:mt-8 sm:gap-3"
+            >
+              <StartStoryButton className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-salmon px-5 text-[15px] font-semibold text-night transition-[background-color,transform] duration-150 ease-out hover:bg-[#f8b8ae] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98] sm:h-13 sm:px-7 sm:text-base" />
+
+              {uploadCta}
+            </div>
+          </div>
+
+          <div style={{ animationDelay: "120ms" }} className="w-full animate-hero-rise">
+            <StoryPhonePreview />
           </div>
         </div>
-
-        <div className="w-full">{coverWall}</div>
-      </div>
+      </HeroStoryProvider>
 
       <div
         style={{ animationDelay: "240ms" }}
-        className="mx-auto hidden w-full max-w-6xl animate-hero-rise pt-4 text-xs font-normal text-salmon/75 sm:flex sm:items-center sm:justify-between"
+        className="mx-auto hidden w-full max-w-6xl animate-hero-rise pt-2 text-xs font-normal text-salmon/75 sm:flex sm:items-center sm:justify-between"
       >
         <span>Eskişehir Osmangazi Üniversitesi · {SITE.year}</span>
         <span>{SITE.disclaimer}</span>

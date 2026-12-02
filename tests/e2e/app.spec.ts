@@ -86,7 +86,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(uploadLink).toHaveAttribute("href", "/yukle");
 
     // Açılış öncesi katılım panelinde 0 dk / 0 yıl yerine bekleme metni görünmeli.
-    await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
+    // Hero telefonunun vitrin modu da aynı kartı gösterebildiği için panele odaklan.
+    await expect(page.getByTestId("campus-pulse").getByText("ESOGÜ’lü katıldı")).toBeVisible();
     await expect(
       page.getByText("Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak."),
     ).toBeVisible();
