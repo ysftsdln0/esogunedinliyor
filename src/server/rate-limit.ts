@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isIPv4, isIPv6 } from "node:net";
 import { and, eq, like, lte, or, sql } from "drizzle-orm";
 import type { Db } from "./db";
 import { hmac } from "./crypto";
@@ -19,18 +20,22 @@ const HOUR = 60 * MINUTE;
  *   ile biten denemeler (60/saat). Betikli denemeleri durdurur; başarı kotasına dokunmaz.
  * - `bot_check`: başarısız ALTCHA bot doğrulamaları (10/saat).
  * - `login`: panel girişi (5/15 dk).
- * - `cover_preview`: kontrol ekranındaki kapak önizlemesi (600/saat). Her istek
- *   bir hak düşer; arayüz yalnızca henüz sorulmamış adları, düzenleme durunca
- *   (debounce) sorar, bu yüzden bir öğrenci tipik olarak 5–20 istek yapar.
- *   Sınır, paylaşılan IP'de bile Spotify aramasını ve kapak indirmesini sınırlar;
- *   dolunca önizleme kapaksız (desenli) kalır, gönderim etkilenmez.
+ * - `cover_preview`: kontrol ekranındaki kapak önizlemesi (3000 ad/saat). İstek
+ *   değil, istekteki farklı ad sayısı düşer (sanatçı + şarkı; istek başına en fazla
+ *   10). OCR'dan gelen ilk istek ~10 ad, sonraki her düzenleme 1–2 ad, bulunamayan
+ *   ad bir kez yeniden sorulur: bir öğrenci tipik olarak 15–40 ad harcar. 3000,
+ *   kampüs NAT'ında bir IP'nin arkasındaki ~75–200 öğrencinin bir saatte önizleme
+ *   almasına yeter; bundan sonrası Spotify'a gitmez. Dakikalık ani yük ayrıca süreç
+ *   içinde sınırlanır (`COVER_PREVIEW_BURST`, dakikada 20 istek). Bu kovanın konusu
+ *   `rateLimitSubject` ile IPv6'da /64 önekidir. Dolunca önizleme kapaksız
+ *   (desenli) kalır, gönderim etkilenmez.
  */
 export const RATE_LIMITS = {
   submit: { limit: 1000, windowMs: 24 * HOUR },
   rejected: { limit: 60, windowMs: HOUR },
   bot_check: { limit: 10, windowMs: HOUR },
   login: { limit: 5, windowMs: 15 * MINUTE },
-  cover_preview: { limit: 600, windowMs: HOUR },
+  cover_preview: { limit: 3000, windowMs: HOUR },
 } as const;
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS;
@@ -45,6 +50,47 @@ export interface RateLimitDecision {
   retryAfterSeconds: number;
 }
 
+/** IPv6 adresinin sekiz 16 bitlik parçası; geçersizse `null`. Bölge (`%eth0`) atılır. */
+export function ipv6Hextets(value: string): number[] | null {
+  const address = value.split("%", 1)[0] ?? "";
+  if (!isIPv6(address)) return null;
+  let head = address;
+  const tail: number[] = [];
+  const embedded = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(address);
+  if (embedded) {
+    const [a, b, c, d] = embedded.slice(1).map(Number);
+    tail.push((a << 8) | b, (c << 8) | d);
+    head = address.slice(0, -embedded[0].length);
+    if (head.endsWith(":") && !head.endsWith("::")) head = head.slice(0, -1);
+  }
+  const parts = (part: string) => (part === "" ? [] : part.split(":").map((hextet) => Number.parseInt(hextet, 16)));
+  const gap = head.indexOf("::");
+  if (gap < 0) {
+    const all = [...parts(head), ...tail];
+    return all.length === 8 ? all : null;
+  }
+  const left = parts(head.slice(0, gap));
+  const right = parts(head.slice(gap + 2));
+  const missing = 8 - left.length - right.length - tail.length;
+  return missing >= 0 ? [...left, ...new Array<number>(missing).fill(0), ...right, ...tail] : null;
+}
+
+/**
+ * Hız sınırı konusu: IPv4 olduğu gibi; IPv6'da /64 öneki (`2001:db8:1:2::/64`).
+ * Tek bir IPv6 abonesi genelde bütün bir /64 alır; adres başına sayılsa her istek
+ * yeni bir adresten gelip sınırı aşabilirdi. IPv4'e eşlenmiş IPv6 (`::ffff:a.b.c.d`)
+ * IPv4 sayılır. IP olmayan değer (geliştirmedeki ortak kova) olduğu gibi kalır.
+ */
+export function rateLimitSubject(ip: string): string {
+  if (isIPv4(ip)) return ip;
+  const hextets = ipv6Hextets(ip);
+  if (!hextets) return ip;
+  if (hextets.slice(0, 5).every((hextet) => hextet === 0) && hextets[5] === 0xffff) {
+    return [hextets[6] >> 8, hextets[6] & 0xff, hextets[7] >> 8, hextets[7] & 0xff].join(".");
+  }
+  return `${hextets.slice(0, 4).map((hextet) => hextet.toString(16)).join(":")}::/64`;
+}
+
 /** Ham IP saklanmaz; anahtar `kova:HMAC(IP)` olur. */
 export function rateLimitKey(bucket: RateLimitBucket, subject: string): string {
   return `${bucket}:${hmac("rate-limit", subject).toString("base64url")}`;
@@ -57,20 +103,25 @@ function windowOf(bucket: RateLimitBucket, now: Date, caps: RateLimitCaps) {
   return { limit: caps[bucket] ?? limit, windowStart, retryAfterSeconds };
 }
 
-/** Bir hak tüketir. Sayaç tek bir atomik upsert ile artar; eşzamanlı isteklerde de doğrudur. */
+/**
+ * `cost` kadar hak tüketir (varsayılan 1). Sayaç tek bir atomik upsert ile artar;
+ * eşzamanlı isteklerde de doğrudur. Sınırı aşan istek de sayılır (reddedilse bile).
+ */
 export async function consumeRateLimit(
   db: Pick<Db, "insert">,
   bucket: RateLimitBucket,
   subject: string,
   now: Date,
   caps: RateLimitCaps = {},
+  cost = 1,
 ): Promise<RateLimitDecision> {
+  if (!Number.isInteger(cost) || cost < 1) throw new RangeError("cost must be a positive integer");
   const { limit, windowStart, retryAfterSeconds } = windowOf(bucket, now, caps);
   const [{ count }] = await db.insert(rateLimits)
-    .values({ key: rateLimitKey(bucket, subject), windowStart, count: 1 })
+    .values({ key: rateLimitKey(bucket, subject), windowStart, count: cost })
     .onConflictDoUpdate({
       target: [rateLimits.key, rateLimits.windowStart],
-      set: { count: sql`${rateLimits.count} + 1` },
+      set: { count: sql`${rateLimits.count} + ${cost}` },
     })
     .returning({ count: rateLimits.count });
 
