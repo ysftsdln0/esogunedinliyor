@@ -1,0 +1,83 @@
+-- Departments belong to a faculty. Every faculty also gets a "<faculty-id>-diger" catch-all row so
+-- students whose programme is missing from the list are not blocked. submissions.department_id stays
+-- NULL for rows written before this migration; the composite FK (department_id, faculty_id) uses
+-- MATCH SIMPLE, so NULL departments skip the check while new rows must match their own faculty.
+CREATE TABLE "departments" (
+	"id" text PRIMARY KEY NOT NULL,
+	"faculty_id" text NOT NULL,
+	"name" text NOT NULL,
+	"short_name" text NOT NULL,
+	CONSTRAINT "departments_id_faculty_id_unique" UNIQUE("id","faculty_id")
+);
+--> statement-breakpoint
+ALTER TABLE "submissions" ADD COLUMN "department_id" text;--> statement-breakpoint
+ALTER TABLE "departments" ADD CONSTRAINT "departments_faculty_id_faculties_id_fk" FOREIGN KEY ("faculty_id") REFERENCES "public"."faculties"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "departments_faculty_id_idx" ON "departments" USING btree ("faculty_id");--> statement-breakpoint
+ALTER TABLE "submissions" ADD CONSTRAINT "submissions_department_faculty_fk" FOREIGN KEY ("department_id","faculty_id") REFERENCES "public"."departments"("id","faculty_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "submissions_department_id_idx" ON "submissions" USING btree ("department_id");--> statement-breakpoint
+INSERT INTO "departments" ("id", "faculty_id", "name", "short_name") VALUES
+  ('bilgisayar-muhendisligi', 'muhendislik-mimarlik', 'Bilgisayar Mühendisliği', 'Bilgisayar Müh.'),
+  ('elektrik-elektronik-muhendisligi', 'muhendislik-mimarlik', 'Elektrik-Elektronik Mühendisliği', 'Elektrik-Elektronik Müh.'),
+  ('endustri-muhendisligi', 'muhendislik-mimarlik', 'Endüstri Mühendisliği', 'Endüstri Müh.'),
+  ('insaat-muhendisligi', 'muhendislik-mimarlik', 'İnşaat Mühendisliği', 'İnşaat Müh.'),
+  ('jeoloji-muhendisligi', 'muhendislik-mimarlik', 'Jeoloji Mühendisliği', 'Jeoloji Müh.'),
+  ('kimya-muhendisligi', 'muhendislik-mimarlik', 'Kimya Mühendisliği', 'Kimya Müh.'),
+  ('maden-muhendisligi', 'muhendislik-mimarlik', 'Maden Mühendisliği', 'Maden Müh.'),
+  ('makine-muhendisligi', 'muhendislik-mimarlik', 'Makine Mühendisliği', 'Makine Müh.'),
+  ('metalurji-ve-malzeme-muhendisligi', 'muhendislik-mimarlik', 'Metalurji ve Malzeme Mühendisliği', 'Metalurji ve Malzeme Müh.'),
+  ('mimarlik', 'muhendislik-mimarlik', 'Mimarlık', 'Mimarlık'),
+  ('ucak-muhendisligi', 'muhendislik-mimarlik', 'Uçak Mühendisliği', 'Uçak Müh.'),
+  ('yazilim-muhendisligi', 'muhendislik-mimarlik', 'Yazılım Mühendisliği', 'Yazılım Müh.'),
+  ('muhendislik-mimarlik-diger', 'muhendislik-mimarlik', 'Diğer bölüm', 'Diğer'),
+  ('iktisat', 'iibf', 'İktisat', 'İktisat'),
+  ('isletme', 'iibf', 'İşletme', 'İşletme'),
+  ('maliye', 'iibf', 'Maliye', 'Maliye'),
+  ('siyaset-bilimi-ve-kamu-yonetimi', 'iibf', 'Siyaset Bilimi ve Kamu Yönetimi', 'Siyaset Bilimi'),
+  ('uluslararasi-iliskiler', 'iibf', 'Uluslararası İlişkiler', 'Uluslararası İlişkiler'),
+  ('iibf-diger', 'iibf', 'Diğer bölüm', 'Diğer'),
+  ('tarih', 'insan-toplum-bilimleri', 'Tarih', 'Tarih'),
+  ('karsilastirmali-edebiyat', 'insan-toplum-bilimleri', 'Karşılaştırmalı Edebiyat', 'Karşılaştırmalı Edebiyat'),
+  ('turk-dili-ve-edebiyati', 'insan-toplum-bilimleri', 'Türk Dili ve Edebiyatı', 'Türk Dili ve Edebiyatı'),
+  ('psikoloji', 'insan-toplum-bilimleri', 'Psikoloji', 'Psikoloji'),
+  ('insan-toplum-bilimleri-diger', 'insan-toplum-bilimleri', 'Diğer bölüm', 'Diğer'),
+  ('bahce-bitkileri', 'ziraat', 'Bahçe Bitkileri', 'Bahçe Bitkileri'),
+  ('bitki-koruma', 'ziraat', 'Bitki Koruma', 'Bitki Koruma'),
+  ('gida-muhendisligi', 'ziraat', 'Gıda Mühendisliği', 'Gıda Müh.'),
+  ('tarim-ekonomisi', 'ziraat', 'Tarım Ekonomisi', 'Tarım Ekonomisi'),
+  ('tarimsal-biyoteknoloji', 'ziraat', 'Tarımsal Biyoteknoloji', 'Tarımsal Biyoteknoloji'),
+  ('tarla-bitkileri', 'ziraat', 'Tarla Bitkileri', 'Tarla Bitkileri'),
+  ('toprak-bilimi-ve-bitki-besleme', 'ziraat', 'Toprak Bilimi ve Bitki Besleme', 'Toprak Bilimi'),
+  ('zootekni', 'ziraat', 'Zootekni', 'Zootekni'),
+  ('ziraat-diger', 'ziraat', 'Diğer bölüm', 'Diğer'),
+  ('egitim-bilimleri', 'egitim', 'Eğitim Bilimleri', 'Eğitim Bilimleri'),
+  ('matematik-ve-fen-bilimleri-egitimi', 'egitim', 'Matematik ve Fen Bilimleri Eğitimi', 'Matematik ve Fen Eğt.'),
+  ('ozel-egitim', 'egitim', 'Özel Eğitim', 'Özel Eğitim'),
+  ('temel-egitim', 'egitim', 'Temel Eğitim', 'Temel Eğitim'),
+  ('turkce-ve-sosyal-bilimler-egitimi', 'egitim', 'Türkçe ve Sosyal Bilimler Eğitimi', 'Türkçe ve Sosyal Bil. Eğt.'),
+  ('yabanci-diller-egitimi', 'egitim', 'Yabancı Diller Eğitimi', 'Yabancı Diller Eğt.'),
+  ('egitim-diger', 'egitim', 'Diğer bölüm', 'Diğer'),
+  ('biyoloji', 'fen', 'Biyoloji', 'Biyoloji'),
+  ('fizik', 'fen', 'Fizik', 'Fizik'),
+  ('istatistik', 'fen', 'İstatistik', 'İstatistik'),
+  ('kimya', 'fen', 'Kimya', 'Kimya'),
+  ('matematik-ve-bilgisayar-bilimleri', 'fen', 'Matematik ve Bilgisayar Bilimleri', 'Matematik ve Bilgisayar'),
+  ('fen-diger', 'fen', 'Diğer bölüm', 'Diğer'),
+  ('ebelik', 'saglik-bilimleri', 'Ebelik', 'Ebelik'),
+  ('hemsirelik', 'saglik-bilimleri', 'Hemşirelik', 'Hemşirelik'),
+  ('saglik-yonetimi', 'saglik-bilimleri', 'Sağlık Yönetimi', 'Sağlık Yönetimi'),
+  ('saglik-bilimleri-diger', 'saglik-bilimleri', 'Diğer bölüm', 'Diğer'),
+  ('gastronomi-ve-mutfak-sanatlari', 'turizm', 'Gastronomi ve Mutfak Sanatları', 'Gastronomi'),
+  ('turizm-isletmeciligi', 'turizm', 'Turizm İşletmeciliği', 'Turizm İşletmeciliği'),
+  ('turizm-diger', 'turizm', 'Diğer bölüm', 'Diğer'),
+  ('endustriyel-tasarim', 'sanat-tasarim', 'Endüstriyel Tasarım', 'Endüstriyel Tasarım'),
+  ('gorsel-iletisim-tasarimi', 'sanat-tasarim', 'Görsel İletişim Tasarımı', 'Görsel İletişim'),
+  ('gorsel-sanatlar', 'sanat-tasarim', 'Görsel Sanatlar', 'Görsel Sanatlar'),
+  ('sanat-tasarim-diger', 'sanat-tasarim', 'Diğer bölüm', 'Diğer'),
+  ('dis-hekimligi', 'dis-hekimligi', 'Diş Hekimliği', 'Diş Hekimliği'),
+  ('dis-hekimligi-diger', 'dis-hekimligi', 'Diğer bölüm', 'Diğer'),
+  ('hukuk', 'hukuk', 'Hukuk', 'Hukuk'),
+  ('hukuk-diger', 'hukuk', 'Diğer bölüm', 'Diğer'),
+  ('tip', 'tip', 'Tıp', 'Tıp'),
+  ('tip-diger', 'tip', 'Diğer bölüm', 'Diğer'),
+  ('ilahiyat', 'ilahiyat', 'İlahiyat', 'İlahiyat'),
+  ('ilahiyat-diger', 'ilahiyat', 'Diğer bölüm', 'Diğer');

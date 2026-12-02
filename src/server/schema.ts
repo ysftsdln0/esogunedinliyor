@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   customType,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -29,6 +30,22 @@ export const faculties = pgTable("faculties", {
   name: text("name").notNull(),
   shortName: text("short_name").notNull(),
 });
+
+/**
+ * Fakülteye bağlı bölümler. Her fakültede listede olmayan öğrenciler için bir
+ * "Diğer bölüm" satırı vardır (`<fakülte-id>-diger`); bu satır panelde görünür,
+ * kampüs hikâyesinde gösterilmez. `(id, faculty_id)` benzersizliği gönderimlerin
+ * kompozit yabancı anahtarı içindir: bölümün fakültesi gönderimin fakültesiyle aynı olmalı.
+ */
+export const departments = pgTable("departments", {
+  id: text("id").primaryKey(),
+  facultyId: text("faculty_id").notNull().references(() => faculties.id),
+  name: text("name").notNull(),
+  shortName: text("short_name").notNull(),
+}, (table) => [
+  unique("departments_id_faculty_id_unique").on(table.id, table.facultyId),
+  index("departments_faculty_id_idx").on(table.facultyId),
+]);
 
 export const artists = pgTable("artists", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -60,6 +77,12 @@ export const submissions = pgTable("submissions", {
   id: uuid("id").primaryKey().defaultRandom(),
   tokenHash: bytea("token_hash").notNull().unique(),
   facultyId: text("faculty_id").notNull().references(() => faculties.id),
+  /**
+   * `departments.id`. Bölüm alanından önceki gönderimlerde `NULL` ("Belirtilmemiş").
+   * Kompozit yabancı anahtar (`department_id`, `faculty_id`) bölümün bu fakülteye ait
+   * olmasını DB'de de zorunlu kılar; MATCH SIMPLE gereği `NULL` bölüm kontrol edilmez.
+   */
+  departmentId: text("department_id"),
   classYear: text("class_year"),
   minutes: integer("minutes").notNull(),
   topGenre: text("top_genre"),
@@ -83,6 +106,12 @@ export const submissions = pgTable("submissions", {
   check("submissions_content_hash_length", sql`${table.contentHash} is null or octet_length(${table.contentHash}) = 32`),
   index("submissions_created_at_idx").on(table.createdAt),
   index("submissions_faculty_id_idx").on(table.facultyId),
+  index("submissions_department_id_idx").on(table.departmentId),
+  foreignKey({
+    name: "submissions_department_faculty_fk",
+    columns: [table.departmentId, table.facultyId],
+    foreignColumns: [departments.id, departments.facultyId],
+  }),
 ]);
 
 export const submissionArtists = pgTable("submission_artists", {
