@@ -3,7 +3,8 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COVER_CONCURRENCY, backfillCovers, coverResponse, createCoverQueue, fetchAndStoreCovers, findMissingCovers,
-  mockCoverFetcher, sniffImageType, solidPng, storeCover, type CoverFetcher,
+  mockCoverFetcher, pruneUnreferencedCovers, sniffImageType, solidPng, storeCover, syncSubmissionCovers,
+  type CoverFetcher,
 } from "../../src/server/covers";
 import { sha256 } from "../../src/server/crypto";
 import { cleanupExpiredData } from "../../src/server/retention";
@@ -11,6 +12,7 @@ import {
   artists, coverImages, events, submissionArtists, submissions, submissionTracks, tracks,
 } from "../../src/server/schema";
 import { computePersonalStats } from "../../src/server/stats";
+import { lockSubmissions } from "../../src/server/submit-lock";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import { BASE_NOW, resetUploadTables, stubUploadEnv, submitContext, submitInput } from "./upload-fixtures";
@@ -315,5 +317,70 @@ describe("cover backfill and retention", () => {
       (kind, ref_id, content_type, bytes, sha256) values ('artist', ${artist.id}, ${contentType}, ${bytes}, ${sha256(bytes)})`);
     await expect(insert("image/svg+xml", Buffer.from("<svg/>"))).rejects.toThrow();
     await expect(insert("image/png", Buffer.alloc(1_048_577))).rejects.toThrow();
+  });
+});
+
+describe("cover pruning vs a concurrent submission", () => {
+  async function advisoryWaiters(): Promise<number> {
+    const rows = await db.execute<{ count: number }>(sql`select count(*)::int as count from pg_locks
+      where locktype = 'advisory' and not granted`);
+    return rows[0]?.count ?? 0;
+  }
+
+  async function waitFor(condition: () => Promise<boolean>): Promise<void> {
+    const deadline = Date.now() + 5_000;
+    while (!(await condition())) {
+      if (Date.now() > deadline) throw new Error("koşul 5 sn içinde gerçekleşmedi");
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+  }
+
+  it("keeps a stored cover that a submission commits a reference to while pruning runs", async () => {
+    // Kapağı saklı ama henüz hiçbir gönderimin başvurmadığı sanatçı (ör. eski bir önizleme).
+    const [artist] = await db.insert(artists).values({
+      name: "Yarış", nameNorm: "yaris", spotifyId: "race-artist",
+      imageUrl: "https://i.scdn.co/image/ab67616d0000b2730a1b2c3d4e5f60718293a4b5",
+    }).returning({ id: artists.id });
+    await storeCover(db, { kind: "artist", refId: artist.id }, { contentType: "image/png", bytes: solidPng(4, [7, 7, 7]) });
+
+    // 1) Gönderim transaction'ı kilidi alıp sırayı yazar ama henüz commit etmez.
+    let commitSubmit = () => {};
+    const submitGate = new Promise<void>((resolve) => { commitSubmit = resolve; });
+    let rowsWritten = () => {};
+    const written = new Promise<void>((resolve) => { rowsWritten = resolve; });
+    const submitTx = db.transaction(async (tx) => {
+      await lockSubmissions(tx);
+      const [submission] = await tx.insert(submissions).values({
+        tokenHash: randomBytes(32), facultyId: "muhendislik-mimarlik", minutes: 1_000, entryMethod: "manual",
+      }).returning({ id: submissions.id });
+      await tx.insert(submissionArtists).values({ submissionId: submission.id, rank: 1, artistId: artist.id });
+      rowsWritten();
+      await submitGate;
+    });
+    await written;
+
+    // 2) Budama başka bir bağlantıda başlar; commit'i bekletilir.
+    let pruned: number | null = null;
+    let commitPrune = () => {};
+    const pruneGate = new Promise<void>((resolve) => { commitPrune = resolve; });
+    const pruneTx = db.transaction(async (tx) => {
+      pruned = await pruneUnreferencedCovers(tx);
+      await pruneGate;
+    });
+    // Kilitsiz kodda silme hemen yapılır (commit edilmemiş); kilitle budama beklemededir.
+    await waitFor(async () => pruned !== null || await advisoryWaiters() > 0);
+
+    // 3) Gönderim commit eder ve gönderim akışındaki gibi kapak senkronunu çalıştırır.
+    commitSubmit();
+    await submitTx;
+    const fetcher = { fetch: vi.fn(mockCoverFetcher.fetch) };
+    await syncSubmissionCovers(db, fetcher, { artistIds: [artist.id], trackIds: [] }, BASE_NOW, createCoverQueue());
+
+    // 4) Budama commit eder; gönderimin kapağı yerinde kalmalı.
+    commitPrune();
+    await pruneTx;
+    expect(pruned).toBe(0);
+    const covers = await db.select({ id: coverImages.id }).from(coverImages).where(eq(coverImages.refId, artist.id));
+    expect(covers).toHaveLength(1);
   });
 });

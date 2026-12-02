@@ -5,11 +5,12 @@ import { pruneBotCheckReplays } from "./bot-check";
 import { pruneUnreferencedCovers } from "./covers";
 import type { Db } from "./db";
 import { pruneRateLimits } from "./rate-limit";
+import { lockSubmissions } from "./submit-lock";
 import { events, submissions } from "./schema";
 
 const DAY_MS = 86_400_000;
 
-type DeleteDb = Pick<Db, "delete">;
+type DeleteDb = Pick<Db, "execute" | "delete">;
 
 /**
  * Gönderim silmenin tek yolu (saklama işi ve panelden kalıcı silme). Çağıran bunu
@@ -20,6 +21,9 @@ type DeleteDb = Pick<Db, "delete">;
  * `tracks`) kişisel veri olmadığı için kalır.
  */
 export async function removeSubmissions(tx: DeleteDb, where: SQL | undefined): Promise<{ deleted: number; coversPruned: number }> {
+  // Kilit silmeden önce alınır: gönderim transaction'ı kilidi tutarken bu transaction'ın
+  // satır kilitlerini beklemesin (kilit sırası hep aynı: önce gönderim kilidi).
+  await lockSubmissions(tx);
   const deleted = await tx.delete(submissions).where(where).returning({ id: submissions.id });
   const coversPruned = await pruneUnreferencedCovers(tx);
   return { deleted: deleted.length, coversPruned };

@@ -7,6 +7,7 @@ import { isMockExternalEnabled } from "./config";
 import { sha256 } from "./crypto";
 import { recordEvent } from "./events";
 import { logError } from "./log";
+import { lockSubmissions } from "./submit-lock";
 import { KeyedTaskQueue } from "./task-queue";
 import {
   MAX_COVER_BYTES, artists, coverImages, submissionArtists, submissionTracks, tracks,
@@ -486,8 +487,20 @@ export async function backfillCovers(db: Db, fetcher: CoverFetcher, now: Date): 
   return { ...summary, targets: targets.length };
 }
 
-/** Saklama ve panel silme: hiçbir gönderimin başvurmadığı kapakları siler; silinen kapak sayısını döner. */
-export async function pruneUnreferencedCovers(db: Pick<Db, "delete">): Promise<number> {
+/**
+ * Saklama ve panel silme: hiçbir gönderimin başvurmadığı kapakları siler; silinen
+ * kapak sayısını döner. Bir transaction içinde çağrılmalıdır.
+ *
+ * Silmeden önce gönderim kilidi (`lockSubmissions`) alınır. Kilitsiz hâlde şu yarış
+ * olur: gönderim transaction'ı kapağı zaten saklı bir sanatçıya sıra eklerken (henüz
+ * commit edilmemiş) budama `not exists` ile sırayı görmez ve kapağı siler; gönderim
+ * commit edip kapak senkronunda (`syncSubmissionCovers`) silinmesi henüz commit
+ * edilmemiş satırı hâlâ görür, indirmeyi atlar; sonra budama commit eder ve gönderim
+ * kapaksız kalır. Kilitle budama ya gönderimden önce biter (gönderimin senkronu eksik
+ * kapağı indirir) ya da gönderim commit edildikten sonra başlar (sırayı görür, silmez).
+ */
+export async function pruneUnreferencedCovers(db: Pick<Db, "execute" | "delete">): Promise<number> {
+  await lockSubmissions(db);
   const removed = await db.delete(coverImages).where(sql`
     (${coverImages.kind} = 'artist' and not exists (
       select 1 from ${submissionArtists} where ${submissionArtists.artistId} = ${coverImages.refId}))

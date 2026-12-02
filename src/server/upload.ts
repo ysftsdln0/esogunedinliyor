@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   CLASS_YEARS, ENTRY_METHODS, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES, MAX_NAME_LENGTH, MAX_OCR_CORRECTIONS,
@@ -22,6 +22,7 @@ import { consumeRateLimit, peekRateLimit, type RateLimitBucket, type RateLimitCa
 import { departments, faculties, submissionArtists, submissionTracks, submissions } from "./schema";
 import type { MusicCatalog } from "./spotify";
 import { computePersonalStats } from "./stats";
+import { lockSubmissions } from "./submit-lock";
 import type { BotCheckVerifier } from "./bot-check";
 
 /** Bu dakikanın üstü veya aynı öğelerden oluşan listeler istatistiğe girmez (`flagged`). */
@@ -300,7 +301,7 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   try {
     written = await db.transaction(async (tx) => {
       // Aynı yeni sanatçı/şarkının iki eşzamanlı gönderimde iki kez yaratılmaması için gönderimler sıralanır.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('esoguwrapped:submit'))`);
+      await lockSubmissions(tx);
 
       const artistIds: string[] = [];
       for (const artistPlan of plan.artists) artistIds.push(await ensureArtist(tx, artistPlan));
