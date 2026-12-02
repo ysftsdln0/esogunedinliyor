@@ -435,4 +435,104 @@ describe("parseWrappedOcr", () => {
       { title: "Çayır Yolu", artist: "Gölge Atölyesi", confidence: "high" },
     ]);
   });
+
+  it("prefers the consistent ranked list over decorative rank-like noise above it", () => {
+    const page: OcrPage = {
+      lines: [
+        line("My Top Artists", 140, { x0: 306, x1: 776 }),
+        line("3 j", 564, { x0: 508, x1: 869, confidence: 49 }),
+        line("3 Noise Card", 600, { x0: 508, x1: 760, confidence: 60 }),
+        line("1 Kanye West", 1338, { x0: 371, x1: 726 }),
+        line("2 Jefe", 1415, { x0: 460, x1: 632 }),
+        line("3 Yung Ouzo", 1493, { x0: 383, x1: 709 }),
+        line("4 Drake", 1572, { x0: 439, x1: 653 }),
+        line("5 Motive", 1649, { x0: 429, x1: 664 }),
+      ],
+    };
+    const draft = parseWrappedOcr([page]);
+    expect(draft.topArtists.map((a) => a.value)).toEqual([
+      "Kanye West",
+      "Jefe",
+      "Yung Ouzo",
+      "Drake",
+      "Motive",
+    ]);
+  });
+
+  it("pairs a rank digit centred on a title/artist block with the upper (title) line", () => {
+    const page: OcrPage = {
+      lines: [
+        line("My Top Songs", 394, { x0: 315, x1: 766, height: 46 }),
+        line("1", 611, { x0: 81, x1: 93, height: 35 }),
+        line("TOPSHOTTA", 591, { x0: 419, x1: 741, height: 28 }),
+        line("Yung Ouzo", 638, { x0: 419, x1: 594, height: 33 }),
+        line("2", 844, { x0: 82, x1: 105, height: 36 }),
+        line("HAYALE DALDIM", 826, { x0: 396, x1: 808, height: 26 }),
+        line("XN", 874, { x0: 345, x1: 360, height: 8, confidence: 62 }),
+        line("Jefe", 872, { x0: 395, x1: 462, height: 26 }),
+      ],
+    };
+    expect(parseWrappedOcr([page]).topTracks).toEqual([
+      { title: "TOPSHOTTA", artist: "Yung Ouzo", confidence: "high" },
+      { title: "HAYALE DALDIM", artist: "Jefe", confidence: "high" },
+    ]);
+  });
+
+  it("infers an unreadable rank digit only inside a confirmed rank column and marks it low", () => {
+    const rows = (fourthToken: string): OcrLine[] => [
+      line("My Top Songs", 394, { x0: 315, x1: 766, height: 46 }),
+      line("1", 611, { x0: 81, x1: 93, height: 35 }),
+      line("Alpha", 591, { x0: 419, x1: 741, height: 28 }),
+      line("Artist A", 638, { x0: 419, x1: 594, height: 33 }),
+      line("2", 844, { x0: 82, x1: 105, height: 36 }),
+      line("Beta", 826, { x0: 396, x1: 808, height: 26 }),
+      line("Artist B", 872, { x0: 395, x1: 462, height: 26 }),
+      line(fourthToken, 1055, { x0: 82, x1: 104, height: 36, confidence: 12 }),
+      line("Gamma", 1036, { x0: 372, x1: 520, height: 33 }),
+      line("Artist C", 1082, { x0: 373, x1: 850, height: 33 }),
+    ];
+
+    const inferred = parseWrappedOcr([{ lines: rows("=") }]);
+    expect(inferred.topTracks).toEqual([
+      { title: "Alpha", artist: "Artist A", confidence: "high" },
+      { title: "Beta", artist: "Artist B", confidence: "high" },
+      { title: "Gamma", artist: "Artist C", confidence: "low" },
+    ]);
+
+    // Sıra sütunu tek temiz rakamla doğrulanamıyorsa çıkarım yapılmaz
+    const single = rows("=").filter((l) => l.text !== "2" && l.text !== "Beta" && l.text !== "Artist B");
+    expect(parseWrappedOcr([{ lines: single }]).topTracks.map((t) => t.title)).toEqual(["Alpha"]);
+
+    // Sütundan kaymış parça sıra sayılmaz
+    const shifted = rows("=").map((l) => (l.text === "=" ? { ...l, bbox: { ...l.bbox, x0: 230, x1: 250 } } : l));
+    expect(parseWrappedOcr([{ lines: shifted }]).topTracks.map((t) => t.title)).toEqual(["Alpha", "Beta"]);
+  });
+
+  it("never infers a rank beyond five", () => {
+    const lines: OcrLine[] = [line("Top Artists", 100, { x0: 100, x1: 400 })];
+    for (let r = 1; r <= 5; r += 1) {
+      lines.push(line(String(r), 100 + r * 80, { x0: 60, x1: 80 }));
+      lines.push(line(`Artist ${r}x`, 100 + r * 80, { x0: 140, x1: 400 }));
+    }
+    lines.push(line("9", 580, { x0: 60, x1: 80 }));
+    lines.push(line("Extra Name", 580, { x0: 140, x1: 400 }));
+    const draft = parseWrappedOcr([{ lines }]);
+    expect(draft.topArtists.map((a) => a.value)).toEqual([
+      "Artist 1x",
+      "Artist 2x",
+      "Artist 3x",
+      "Artist 4x",
+      "Artist 5x",
+    ]);
+  });
+
+  it("recognises 'My Top Songs' headings with a misread T", () => {
+    const page: OcrPage = {
+      lines: [line("My Iop songs", 100, { x0: 300, x1: 700 }), line("1. Alpha", 200), line("2. Beta", 280)],
+    };
+    const draft = parseWrappedOcr([page]);
+    expect(draft.recognizedCards).toEqual(["top_tracks"]);
+    expect(draft.topTracks.map((t) => t.title)).toEqual(["Alpha", "Beta"]);
+  });
 });
+
