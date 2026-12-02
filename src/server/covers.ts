@@ -486,11 +486,13 @@ export async function backfillCovers(db: Db, fetcher: CoverFetcher, now: Date): 
   return { ...summary, targets: targets.length };
 }
 
-/** Saklama: hiçbir gönderimin başvurmadığı kapakları siler. */
-export async function pruneUnreferencedCovers(db: Pick<Db, "delete">): Promise<void> {
-  await db.delete(coverImages).where(sql`
+/** Saklama ve panel silme: hiçbir gönderimin başvurmadığı kapakları siler; silinen kapak sayısını döner. */
+export async function pruneUnreferencedCovers(db: Pick<Db, "delete">): Promise<number> {
+  const removed = await db.delete(coverImages).where(sql`
     (${coverImages.kind} = 'artist' and not exists (
       select 1 from ${submissionArtists} where ${submissionArtists.artistId} = ${coverImages.refId}))
     or (${coverImages.kind} = 'track' and not exists (
-      select 1 from ${submissionTracks} where ${submissionTracks.trackId} = ${coverImages.refId}))`);
+      select 1 from ${submissionTracks} where ${submissionTracks.trackId} = ${coverImages.refId}))`)
+    .returning({ id: coverImages.id });
+  return removed.length;
 }

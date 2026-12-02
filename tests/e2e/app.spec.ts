@@ -737,6 +737,99 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page).toHaveURL(/\/panel\/giris$/);
   });
 
+  test("/panel gönderimi /sen linkiyle bulur, onay diyaloğuyla kalıcı siler ve kart 404 olur", async ({
+    browser,
+    page,
+    baseURL,
+  }) => {
+    // Bu teste özel gönderim: diğer testlerin kartlarına dokunmaz.
+    const uploader = await uploadContext(browser, "203.0.113.71");
+    const uploadPage = await uploader.newPage();
+    await goToManualEntry(uploadPage, "hukuk", "hukuk");
+    await uploadPage.getByLabel("1. sanatçı", { exact: true }).fill("E2E Silinecek Grup");
+    await uploadPage.getByRole("button", { name: "+ Şarkı ekle" }).click();
+    await uploadPage.getByLabel("1. şarkı adı").fill("E2E Silinecek Şarkı");
+    await uploadPage.getByLabel("1. şarkının sanatçısı").fill("E2E Silinecek Grup");
+    await uploadPage.locator("#review-minutes").fill("27182");
+    await uploadPage.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(uploadPage);
+    await uploadPage.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+    await expect(uploadPage.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    const cardPath = await uploadPage.getByLabel("Kişisel kart bağlantısı").inputValue();
+    expect(cardPath).toMatch(/^\/sen\/[A-Za-z0-9_-]{43}$/);
+    expect((await uploadPage.goto(cardPath))?.status()).toBe(200);
+    await uploader.close();
+
+    // Giriş
+    await page.goto("/panel/giris");
+    await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Giriş yap" }).click();
+    await expect(page).toHaveURL(/\/panel$/);
+
+    const totalCard = page.getByText("Toplam gönderim").locator("xpath=..");
+    const readTotal = async () => Number((await totalCard.locator("p").nth(1).innerText()).replace(/\D/g, ""));
+    const totalBefore = await readTotal();
+    expect(totalBefore).toBeGreaterThan(0);
+
+    const submissions = page.getByRole("region", { name: "Gönderimler" });
+    const search = submissions.getByRole("search", { name: "Gönderim ara" });
+    // İlk yüklemede liste dolu gelir.
+    await expect(submissions.locator("tr[data-list-submission-id]").first()).toBeVisible();
+
+    // Ad araması (normalize: büyük harf ve aksan farkı önemsiz)
+    await search.getByLabel("Sanatçı, şarkı veya /sen/ linki").fill("SİLİNECEK grup");
+    await search.getByRole("button", { name: "Ara" }).click();
+    const rows = submissions.locator("tr[data-list-submission-id]");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("E2E Silinecek Grup");
+
+    // KVKK talebi: kartın tam linki yapıştırılır.
+    await search.getByLabel("Sanatçı, şarkı veya /sen/ linki").fill(`${baseURL}${cardPath}`);
+    await search.getByRole("button", { name: "Ara" }).click();
+    await expect(submissions.getByTestId("submissions-summary")).toContainText("Link ile bulunan gönderim");
+    await expect(rows).toHaveCount(1);
+    const row = rows.first();
+    const submissionId = await row.getAttribute("data-list-submission-id");
+    expect(submissionId).toBeTruthy();
+    await expect(row).toContainText("Hukuk");
+    await expect(row).toContainText("27.182 dk");
+    await expect(row).toContainText("Elle");
+
+    // Satır açılınca sanatçı ve şarkı görünür.
+    await row.getByRole("button", { name: "Ayrıntı" }).click();
+    await expect(submissions.getByText("Top 5 şarkı")).toBeVisible();
+    await expect(submissions.getByText("E2E Silinecek Şarkı")).toBeVisible();
+
+    // Onay diyaloğu: odak "Vazgeç"te, Esc kapatır ve odak düğmeye döner.
+    const deleteButton = row.getByRole("button", { name: "Sil" });
+    await deleteButton.click();
+    const dialog = page.getByRole("dialog", { name: "Gönderim kalıcı olarak silinsin mi?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Bu işlem geri alınamaz.");
+    await expect(dialog).toContainText("E2E Silinecek Grup");
+    await expect(dialog.getByRole("button", { name: "Vazgeç" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(deleteButton).toBeFocused();
+    await expect(rows).toHaveCount(1);
+
+    // Kalıcı olarak sil
+    await deleteButton.click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Kalıcı olarak sil" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("status").getByText("Gönderim kalıcı olarak silindi.")).toBeVisible();
+    await expect(page.locator(`[data-list-submission-id="${submissionId}"]`)).toHaveCount(0);
+    await expect(submissions.getByText("Bu linke ait gönderim bulunamadı")).toBeVisible();
+    await expect(page.locator(`tr[data-submission-id="${submissionId}"]`)).toHaveCount(0);
+    await expect.poll(readTotal).toBe(totalBefore - 1);
+
+    // Kart artık yok.
+    const response = await page.goto(cardPath);
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "Bu kart bulunamadı" })).toBeVisible();
+  });
+
   test("/sen/<token> ve /hikaye paylaşım düğmeleri geçerli PNG indirir", async ({ page }) => {
     await page.goto(PERSONAL_CARD_PATH);
     await expectShareProducesPng(page);

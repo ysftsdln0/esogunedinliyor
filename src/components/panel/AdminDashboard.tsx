@@ -11,10 +11,13 @@ import {
   type HourlyBucket,
 } from "@/lib/upload-contract";
 import {
+  deleteSubmission,
   fetchDashboard,
   logoutAdmin,
   setFlagged,
 } from "@/server/actions/admin";
+import { DeleteSubmissionDialog, type DeleteTarget } from "./DeleteSubmissionDialog";
+import { SubmissionsPanel } from "./SubmissionsPanel";
 
 const REFRESH_INTERVAL_MS = 30_000;
 
@@ -164,6 +167,12 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [flaggingIds, setFlaggingIds] = useState<Record<string, boolean>>({});
   const [flagError, setFlagError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(new Set());
+  const [listVersion, setListVersion] = useState(0);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -212,6 +221,7 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
           row.id === submissionId ? { ...row, flagged: nextFlagged } : row,
         ),
       }));
+      setListVersion((value) => value + 1);
       await refresh();
     } catch {
       setFlagError("İşaretleme güncellenemedi. Tekrar deneyin.");
@@ -221,6 +231,48 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
         delete next[submissionId];
         return next;
       });
+    }
+  }
+
+  const goToLogin = useCallback(() => router.replace("/panel/giris"), [router]);
+
+  const requestDelete = useCallback((target: DeleteTarget) => {
+    setDeleteError(null);
+    setDeleteNotice(null);
+    setDeleteTarget(target);
+  }, []);
+
+  const cancelDelete = useCallback(() => {
+    setDeleteTarget(null);
+    setDeleteError(null);
+  }, []);
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    const submissionId = deleteTarget.id;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const result = await deleteSubmission({ submissionId, confirm: true });
+      if (!result.ok) {
+        if (result.error.code === "unauthorized") {
+          goToLogin();
+          return;
+        }
+        setDeleteError(result.error.message);
+        if (result.error.code === "not_found") setListVersion((value) => value + 1);
+        return;
+      }
+      setDeletedIds((prev) => new Set(prev).add(submissionId));
+      setData((prev) => ({ ...prev, recent: prev.recent.filter((row) => row.id !== submissionId) }));
+      setDeleteTarget(null);
+      setDeleteNotice("Gönderim kalıcı olarak silindi.");
+      setListVersion((value) => value + 1);
+      await refresh();
+    } catch {
+      setDeleteError("Gönderim silinemedi. Bağlantıyı kontrol edip tekrar dene.");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -648,6 +700,24 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
           </section>
         </div>
 
+        {deleteNotice && (
+          <p
+            role="status"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          >
+            {deleteNotice}
+          </p>
+        )}
+
+        <SubmissionsPanel
+          faculties={data.faculties}
+          departments={data.departments}
+          deletedIds={deletedIds}
+          version={listVersion}
+          onUnauthorized={goToLogin}
+          onRequestDelete={requestDelete}
+        />
+
         {/* Son 50 gönderim */}
         <section className="rounded-xl border border-neutral-200 bg-white p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -730,24 +800,44 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
                           )}
                         </td>
                         <td className="whitespace-nowrap py-2.5 text-right">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void handleToggleFlag(row.id, !row.flagged)
-                            }
-                            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-                              row.flagged
-                                ? "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50"
-                                : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                            }`}
-                          >
-                            {busy
-                              ? "Kaydediliyor…"
-                              : row.flagged
-                                ? "İşareti kaldır"
-                                : "İşaretle"}
-                          </button>
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleToggleFlag(row.id, !row.flagged)
+                              }
+                              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                                row.flagged
+                                  ? "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50"
+                                  : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                              }`}
+                            >
+                              {busy
+                                ? "Kaydediliyor…"
+                                : row.flagged
+                                  ? "İşareti kaldır"
+                                  : "İşaretle"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                requestDelete({
+                                  id: row.id,
+                                  createdAt: row.createdAt,
+                                  facultyShortName: row.facultyShortName,
+                                  departmentShortName: row.departmentShortName,
+                                  classYear: row.classYear,
+                                  minutes: row.minutes,
+                                  artists: row.topArtist ? [row.topArtist] : [],
+                                })
+                              }
+                              className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-800 hover:bg-red-100 disabled:opacity-50"
+                            >
+                              Sil
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -758,6 +848,14 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
           )}
         </section>
       </main>
+
+      <DeleteSubmissionDialog
+        target={deleteTarget}
+        deleting={deleting}
+        error={deleteError}
+        onCancel={cancelDelete}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }

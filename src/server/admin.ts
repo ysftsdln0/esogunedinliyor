@@ -1,13 +1,18 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, sql, type SQL } from "drizzle-orm";
 import { REVEAL_AT } from "../config/site";
 import type {
   Dashboard, DashboardClassYear, DashboardDepartment, DashboardFaculty, HourlyBucket, PipelineHealth, RecentSubmission,
+  SubmissionFlagFilter, SubmissionListItem, SubmissionListPage,
 } from "../lib/upload-contract";
+import { findSubmissionIdByToken } from "./card-lookup";
+import { isWellFormedToken } from "./crypto";
 import type { Db } from "./db";
 import { recordEvent } from "./events";
-import { artists, departments, events, faculties, submissionArtists, submissions } from "./schema";
+import { normalizeName } from "./normalize";
+import { removeSubmissions } from "./retention";
+import { artists, departments, events, faculties, submissionArtists, submissions, submissionTracks, tracks } from "./schema";
 import { compareRank, readArtistCounts, readTrackCounts } from "./stats";
 import { departmentVisibility, GROUP_MINIMUM } from "./stats-math";
 
@@ -234,5 +239,173 @@ export async function setSubmissionFlagged(db: Db, submissionId: string, flagged
     .returning({ id: submissions.id });
   if (!row) return false;
   await recordEvent(db, "flagged", { source: "admin", flagged });
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Gönderim listesi ve kalıcı silme
+// ---------------------------------------------------------------------------
+
+const DAY = 24 * HOUR;
+/** Panel günleri İstanbul saatiyle okunur (2016'dan beri sabit UTC+3). */
+const ISTANBUL_OFFSET = "+03:00";
+const CARD_PATH_TOKEN = /\/sen\/([A-Za-z0-9_-]{43})(?=$|[/?#])/;
+
+export interface SubmissionListFilters {
+  page: number;
+  pageSize: number;
+  facultyId?: string | null;
+  departmentId?: string | null;
+  query?: string | null;
+  /** `YYYY-MM-DD`, İstanbul günü başı (dahil). */
+  from?: string | null;
+  /** `YYYY-MM-DD`, İstanbul günü sonu (dahil). */
+  to?: string | null;
+  flagged: SubmissionFlagFilter;
+}
+
+export type SubmissionQuery =
+  | { kind: "none" }
+  | { kind: "token"; token: string }
+  | { kind: "text"; pattern: string };
+
+/**
+ * Arama kutusu: `/sen/<token>` linki (tam adres veya yol) ya da çıplak token ise
+ * token araması; değilse sanatçı/şarkı adı (`normalizeName` ile, katalogdaki
+ * `*_norm` sütunlarıyla aynı biçim). Token hiçbir yere yazılmaz.
+ */
+export function parseSubmissionQuery(raw: string | null | undefined): SubmissionQuery {
+  const value = raw?.trim() ?? "";
+  if (!value) return { kind: "none" };
+  const fromPath = CARD_PATH_TOKEN.exec(value)?.[1];
+  if (fromPath) return { kind: "token", token: fromPath };
+  if (isWellFormedToken(value)) return { kind: "token", token: value };
+  const normalized = normalizeName(value);
+  // `normalizeName` harf/rakam dışını boşluğa çevirir; LIKE joker karakterleri (%, _) kalmaz.
+  return normalized ? { kind: "text", pattern: `%${normalized}%` } : { kind: "none" };
+}
+
+function dayStart(day: string): Date {
+  return new Date(`${day}T00:00:00${ISTANBUL_OFFSET}`);
+}
+
+/** Sanatçılarından birinin adı veya şarkılarından birinin adı/sanatçısı eşleşen gönderimler (trigram index'leri). */
+function matchesName(pattern: string): SQL {
+  return sql`(exists (
+    select 1 from ${submissionArtists}
+    inner join ${artists} on ${artists.id} = ${submissionArtists.artistId}
+    where ${submissionArtists.submissionId} = ${submissions.id} and ${artists.nameNorm} like ${pattern}
+  ) or exists (
+    select 1 from ${submissionTracks}
+    inner join ${tracks} on ${tracks.id} = ${submissionTracks.trackId}
+    inner join ${artists} on ${artists.id} = ${tracks.artistId}
+    where ${submissionTracks.submissionId} = ${submissions.id}
+      and (${tracks.titleNorm} like ${pattern} or ${artists.nameNorm} like ${pattern})
+  ))`;
+}
+
+function listConditions(filters: SubmissionListFilters, now: Date, query: SubmissionQuery): (SQL | undefined)[] {
+  const conditions: (SQL | undefined)[] = [notFuture(now)];
+  if (filters.facultyId) conditions.push(eq(submissions.facultyId, filters.facultyId));
+  if (filters.departmentId) conditions.push(eq(submissions.departmentId, filters.departmentId));
+  if (filters.from) conditions.push(gte(submissions.createdAt, dayStart(filters.from)));
+  if (filters.to) conditions.push(lt(submissions.createdAt, new Date(dayStart(filters.to).getTime() + DAY)));
+  if (filters.flagged !== "all") conditions.push(eq(submissions.flagged, filters.flagged === "flagged"));
+  if (query.kind === "text") conditions.push(matchesName(query.pattern));
+  return conditions;
+}
+
+async function readListDetails(db: Db, ids: readonly string[]) {
+  if (ids.length === 0) return { artistsBy: new Map<string, string[]>(), tracksBy: new Map<string, SubmissionListItem["topTracks"]>() };
+  const [artistRows, trackRows] = await Promise.all([
+    db.select({ submissionId: submissionArtists.submissionId, name: artists.name })
+      .from(submissionArtists)
+      .innerJoin(artists, eq(artists.id, submissionArtists.artistId))
+      .where(inArray(submissionArtists.submissionId, [...ids]))
+      .orderBy(asc(submissionArtists.submissionId), asc(submissionArtists.rank)),
+    db.select({ submissionId: submissionTracks.submissionId, title: tracks.title, artist: artists.name })
+      .from(submissionTracks)
+      .innerJoin(tracks, eq(tracks.id, submissionTracks.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .where(inArray(submissionTracks.submissionId, [...ids]))
+      .orderBy(asc(submissionTracks.submissionId), asc(submissionTracks.rank)),
+  ]);
+  const artistsBy = new Map<string, string[]>();
+  for (const { submissionId, name } of artistRows) {
+    artistsBy.set(submissionId, [...(artistsBy.get(submissionId) ?? []), name]);
+  }
+  const tracksBy = new Map<string, SubmissionListItem["topTracks"]>();
+  for (const { submissionId, title, artist } of trackRows) {
+    tracksBy.set(submissionId, [...(tracksBy.get(submissionId) ?? []), { title, artist }]);
+  }
+  return { artistsBy, tracksBy };
+}
+
+/**
+ * Panelin sayfalı gönderim listesi (en yeni önce). Yalnızca oturum doğrulandıktan
+ * sonra çağrılmalıdır. Token özeti, içerik parmak izi ve IP hiçbir zaman seçilmez.
+ * Token araması diğer filtreleri yok sayar; bulunamazsa boş sayfa döner.
+ */
+export async function listSubmissionsPage(db: Db, now: Date, filters: SubmissionListFilters): Promise<SubmissionListPage> {
+  const query = parseSubmissionQuery(filters.query);
+  const empty = { items: [], total: 0, page: filters.page, pageSize: filters.pageSize, matchedByToken: query.kind === "token" };
+
+  let where: SQL | undefined;
+  if (query.kind === "token") {
+    const id = await findSubmissionIdByToken(db, query.token, now);
+    if (!id) return empty;
+    where = eq(submissions.id, id);
+  } else {
+    where = and(...listConditions(filters, now, query));
+  }
+
+  const [[{ total }], rows] = await Promise.all([
+    db.select({ total: count() }).from(submissions).where(where),
+    db.select({
+      id: submissions.id,
+      createdAt: submissions.createdAt,
+      facultyId: submissions.facultyId,
+      facultyShortName: faculties.shortName,
+      departmentId: submissions.departmentId,
+      departmentShortName: departments.shortName,
+      classYear: submissions.classYear,
+      minutes: submissions.minutes,
+      topGenre: submissions.topGenre,
+      entryMethod: submissions.entryMethod,
+      flagged: submissions.flagged,
+    })
+      .from(submissions)
+      .innerJoin(faculties, eq(faculties.id, submissions.facultyId))
+      .leftJoin(departments, eq(departments.id, submissions.departmentId))
+      .where(where)
+      .orderBy(desc(submissions.createdAt), asc(submissions.id))
+      .limit(filters.pageSize)
+      .offset((filters.page - 1) * filters.pageSize),
+  ]);
+  if (total === 0) return empty;
+
+  const { artistsBy, tracksBy } = await readListDetails(db, rows.map(({ id }) => id));
+  return {
+    ...empty,
+    total,
+    items: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      topArtists: artistsBy.get(row.id) ?? [],
+      topTracks: tracksBy.get(row.id) ?? [],
+    })),
+  };
+}
+
+/**
+ * Gönderimi kalıcı olarak siler (panel, KVKK talebi). Saklama işiyle aynı yol
+ * (`removeSubmissions`): tek transaction; sıralar CASCADE ile, token özeti ve içerik
+ * parmak izi satırla birlikte gider, artık kullanılmayan kapaklar temizlenir.
+ * Bulunamazsa (ör. ikinci kez silme) `false`. Olay meta'sı kişisel veri içermez.
+ */
+export async function deleteSubmissionById(db: Db, submissionId: string): Promise<boolean> {
+  const { deleted, coversPruned } = await db.transaction((tx) => removeSubmissions(tx, eq(submissions.id, submissionId)));
+  if (deleted === 0) return false;
+  await recordEvent(db, "submission_deleted", { source: "admin", coversPruned });
   return true;
 }

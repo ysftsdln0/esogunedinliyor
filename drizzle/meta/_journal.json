@@ -64,6 +64,13 @@
       "when": 1796249655630,
       "tag": "0008_spotify_checked_at",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796251179103,
+      "tag": "0009_submission_deleted_event",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import type { CampusStats, PersonalStats } from "@/lib/types";
 
 const mockConnection = vi.fn<() => Promise<void>>(async () => {});
 const mockCacheLife = vi.fn();
+const mockCacheTag = vi.fn();
 const mockDb = { tag: "mock-db" };
 const mockGetDb = vi.fn(() => mockDb);
 const mockComputeCampusStats = vi.fn<() => Promise<CampusStats>>();
@@ -18,11 +19,13 @@ vi.mock("next/server", () => ({
 }));
 vi.mock("next/cache", () => ({
   cacheLife: mockCacheLife,
+  cacheTag: mockCacheTag,
 }));
 vi.mock("@/server/db", () => ({
   getDb: mockGetDb,
 }));
 vi.mock("@/server/stats", () => ({
+  CAMPUS_STATS_CACHE_TAG: "campus-stats",
   computeCampusStats: mockComputeCampusStats,
   computePersonalStats: mockComputePersonalStats,
   isCampusRevealed: mockIsCampusRevealed,
@@ -85,6 +88,7 @@ describe("stats source selection", () => {
     expect(await getCampusStats()).toBe(liveCampus);
     expect(mockConnection).toHaveBeenCalledTimes(1);
     expect(mockCacheLife).not.toHaveBeenCalled();
+    expect(mockCacheTag).not.toHaveBeenCalled();
     expect(mockGetDb).toHaveBeenCalledTimes(1);
     expect(mockComputeCampusStats).toHaveBeenCalledWith(mockDb, expect.any(Date));
 
@@ -102,6 +106,8 @@ describe("stats source selection", () => {
 
     expect(await getCampusStats()).toBe(liveCampus);
     expect(mockCacheLife).toHaveBeenCalledTimes(1);
+    // Panelden kalıcı silme bu etiketi `updateTag` ile hemen düşürür.
+    expect(mockCacheTag).toHaveBeenCalledWith("campus-stats");
     expect(mockComputeCampusStats).toHaveBeenCalledWith(mockDb, expect.any(Date));
   });
 });

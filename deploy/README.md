@@ -122,6 +122,29 @@ tekrar oynatma kayıtları silinir. Temizlik site trafiğine
 bağlı değildir. Son çalışmayı `docker compose logs --tail=20 cleanup` ile
 kontrol edebilirsin.
 
+## Panelden silme ve KVKK silme talebi
+
+`/panel` içindeki **Gönderimler** bölümünde fakülte, bölüm, tarih, işaret durumu
+ve sanatçı/şarkı adına göre arama yapılabilir. **İşaretle** gönderimi yalnızca
+istatistikten çıkarır ve geri alınabilir. **Sil** ise gönderimi kalıcı olarak
+kaldırır ve geri alınamaz.
+
+KVKK silme talebinde kişiden kartının linkini (`https://…/sen/<token>`) iste.
+Linki arama kutusuna yapıştır. Token düz hâliyle saklanmaz, günlüğe ya da olaylara
+yazılmaz; sunucu onu yalnızca SHA-256 özetiyle eşleştirir. Bulunan satırı **Ayrıntı** ile kontrol et, **Sil**
+düğmesine bas ve diyalogdaki özeti doğruladıktan sonra **Kalıcı olarak sil**'i seç.
+Link yoksa fakülte, bölüm, tarih ve sanatçı bilgisiyle ara. Kişiye ait olduğundan
+emin olmadığın satırı silme.
+
+Silme, saklama işiyle aynı yolu tek bir işlemde kullanır. Gönderim satırı, sanatçı
+ve şarkı sıraları, token özeti ve içerik parmak izi silinir. Artık hiçbir
+gönderimin kullanmadığı kapak görselleri de temizlenir. Sanatçı ve şarkı katalog
+adları kalır; bunlar kişisel veri değildir. `submission_deleted` olayı yalnızca
+kaynak ve silinen kapak sayısıyla yazılır. Gönderim kimliği, token ya da IP yazılmaz.
+Kampüs istatistiği önbelleği hemen yenilenir. Kişinin `/sen/<token>` linki artık
+404 döner. Silinen kayıt, en geç 7 gün içinde dönen yedeklerde kalır. Bu yedeklerden
+geri yükleme yaparsan talebi yeniden uygula.
+
 ## Yedekleme ve geri yükleme
 
 `backup` servisi başlatıldığında ve her başarılı yedekten yaklaşık 24 saat sonra `pg_dump --format=custom` çalıştırır. Dosyalar doğrulandıktan sonra `./backups` altında `.dump` adıyla yayımlanır. Saatlik kontrol, yedek alma başarısız olsa da arşivleri en geç 7 gün içinde siler. Arşiv yaşı yedekleme işleminin başlangıcından hesaplanır. Dosyalar kısıtlı izinlerle yazılır. Host üzerinde okumak için `sudo` gerekebilir.
