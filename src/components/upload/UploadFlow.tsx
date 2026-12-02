@@ -24,6 +24,7 @@ import {
   type EditableArtist,
   type EditableTrack,
 } from "@/components/upload/ReviewStep";
+import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
 import type { FieldConfidence, OcrDraft } from "@/lib/ocr/types";
 import type { CampusStats, PersonalStats } from "@/lib/types";
@@ -672,37 +673,39 @@ export function UploadFlow({
     <div
       role="status"
       aria-live="polite"
-      className="space-y-3 rounded-2xl border-2 border-ink bg-paper p-5 text-ink shadow-[4px_4px_0_#0b0b0b]"
+      className={`${ui.panel} space-y-3!`}
     >
-      <p className="text-xs font-bold uppercase tracking-wider text-blue">
+      <p className={ui.eyebrow}>
         Tamamlandı
       </p>
-      <p className="text-sm font-semibold">
+      <p className="text-base font-semibold text-cream">
         Wrapped’ın kaydedildi. Kişisel kartına yönlendiriliyorsun…
       </p>
       <Link
         href={redirectingTo}
-        className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
+        className={ui.smallPrimaryButton}
       >
         Kartını gör →
       </Link>
     </div>
   ) : step === 4 && submitted ? (
     <div className="space-y-6">
-      <div className="rounded-2xl border-2 border-ink bg-paper p-5 text-ink shadow-[4px_4px_0_#0b0b0b]">
-        <p className="text-xs font-bold uppercase tracking-wider text-blue">
+      <div className={ui.panel}>
+        <div>
+        <p className={ui.eyebrow}>
           Tamamlandı
         </p>
         <h1
           ref={stepHeadingRef}
           tabIndex={-1}
-          className="headline mt-1 text-[clamp(2rem,7vw,3.5rem)] uppercase focus:outline-none"
+          className={ui.stepHeading}
         >
           Wrapped’ın eklendi
         </h1>
-        <p className="mt-2 text-sm text-ink/80">
+        <p className={ui.lead}>
           Yalnızca onayladığın özet veriler kaydedildi. Kişisel kartın hazır.
         </p>
+        </div>
       </div>
 
       <PersonalCardView
@@ -717,19 +720,19 @@ export function UploadFlow({
       {ownCardPath && (
         <div
           role="status"
-          className="flex flex-col gap-3 rounded-2xl border-2 border-ink bg-lime px-5 py-4 text-ink shadow-[4px_4px_0_#0b0b0b] sm:flex-row sm:items-center sm:justify-between"
+          className={`${ui.noticeTone.info} flex flex-col gap-3 px-5! py-4! sm:flex-row sm:items-center sm:justify-between`}
         >
           <div>
-            <p className="text-sm font-bold">
+            <p className="text-sm font-semibold text-cream">
               Bu cihazdan zaten gönderim yaptın.
             </p>
-            <p className="text-xs text-ink/80">
+            <p className="mt-0.5 text-xs text-cream/80">
               Kişisel kartına istediğin zaman dönebilirsin.
             </p>
           </div>
           <Link
             href={ownCardPath}
-            className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime transition-transform hover:-translate-y-0.5"
+            className={`${ui.smallAccentButton} shrink-0`}
           >
             Kartını gör
           </Link>
@@ -746,22 +749,22 @@ export function UploadFlow({
               <li
                 key={item.step}
                 aria-current={active ? "step" : undefined}
-                className={`flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-ink px-2 py-2 text-center text-[11px] font-bold leading-tight transition-colors sm:flex-row sm:justify-start sm:gap-2 sm:px-3 sm:py-2.5 sm:text-left sm:text-sm sm:leading-snug ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-2xl px-2 py-2 text-center text-[11px] font-semibold leading-tight transition-colors sm:flex-row sm:justify-start sm:gap-2 sm:px-3 sm:py-2.5 sm:text-left sm:text-sm sm:leading-snug ${
                   active
-                    ? "bg-lime text-ink shadow-[3px_3px_0_#0b0b0b]"
+                    ? "bg-salmon text-night"
                     : done
-                      ? "bg-ink text-lime"
-                      : "bg-paper/75 text-ink/65"
+                      ? "bg-night-deep/90 text-lilac ring-1 ring-lilac/55 backdrop-blur-md"
+                      : "bg-night-deep/90 text-cream/80 ring-1 ring-cream/20 backdrop-blur-md"
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className={`grid size-6 shrink-0 place-items-center rounded-full border-2 text-xs tabular-nums ${
+                  className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold tabular-nums ${
                     active
-                      ? "border-ink bg-ink text-lime"
+                      ? "bg-night text-salmon"
                       : done
-                        ? "border-lime bg-lime text-ink"
-                        : "border-ink/30 text-ink/60"
+                        ? "bg-lilac text-night"
+                        : "ring-1 ring-cream/40 text-cream/80"
                   }`}
                 >
                   {done ? "✓" : item.step}
@@ -780,20 +783,20 @@ export function UploadFlow({
         <form
           onSubmit={handleStep1Next}
           noValidate
-          className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-5 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8"
+          className={ui.panel}
         >
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-blue">
+            <p className={ui.eyebrow}>
               Adım 1 / 3
             </p>
             <h1
               ref={stepHeadingRef}
               tabIndex={-1}
-              className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
+              className={ui.stepHeading}
             >
               Seni tanıyalım
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-ink/80">
+            <p className={ui.lead}>
               E-posta veya hesap yok. Fakülte kapışması için yalnızca fakülteni
               ve istersen sınıfını soruyoruz.
             </p>
@@ -802,9 +805,9 @@ export function UploadFlow({
           <div className="space-y-2">
             <label
               htmlFor="faculty-select"
-              className="block text-sm font-bold text-ink"
+              className={ui.label}
             >
-              Fakülten <span className="text-pink">*</span>
+              Fakülten <span className={ui.requiredMark}>*</span>
             </label>
             {faculties.length > 0 ? (
               <select
@@ -816,7 +819,7 @@ export function UploadFlow({
                   setFacultyId(event.target.value);
                   setStep1Error(null);
                 }}
-                className="h-12 w-full rounded-xl border-2 border-ink bg-paper px-3.5 text-sm font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                className={ui.field(step1Error ? "error" : "default", "h-12")}
               >
                 <option value="">Fakülte seç…</option>
                 {faculties.map((faculty) => (
@@ -828,33 +831,29 @@ export function UploadFlow({
             ) : (
               <p
                 role="alert"
-                className="rounded-xl border-2 border-orange bg-orange/15 px-4 py-3 text-sm font-medium text-ink"
+                className={`${ui.noticeTone.danger} text-sm font-medium`}
               >
                 Fakülte listesi yüklenemedi. Sayfayı yenileyip tekrar dene.
               </p>
             )}
             {step1Error && (
-              <p role="alert" className="text-xs font-semibold text-ink">
+              <p role="alert" className={ui.errorText}>
                 {step1Error}
               </p>
             )}
           </div>
 
           <fieldset className="space-y-2.5">
-            <legend className="text-sm font-bold text-ink">
+            <legend className={ui.label}>
               Sınıfın{" "}
-              <span className="font-normal text-ink/60">(isteğe bağlı)</span>
+              <span className={ui.optional}>(isteğe bağlı)</span>
             </legend>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 aria-pressed={classYear === ""}
                 onClick={() => setClassYear("")}
-                className={`rounded-xl border-2 border-ink px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-                  classYear === ""
-                    ? "bg-ink text-lime"
-                    : "bg-paper text-ink hover:bg-ink/5"
-                }`}
+                className={ui.chip(classYear === "")}
               >
                 Belirtmek istemiyorum
               </button>
@@ -866,11 +865,7 @@ export function UploadFlow({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setClassYear(item.value)}
-                    className={`rounded-xl border-2 border-ink px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-                      selected
-                        ? "bg-blue text-paper shadow-[2px_2px_0_#0b0b0b]"
-                        : "bg-paper text-ink hover:bg-ink/5"
-                    }`}
+                    className={ui.chip(selected)}
                   >
                     {item.label}
                   </button>
@@ -879,11 +874,11 @@ export function UploadFlow({
             </div>
           </fieldset>
 
-          <div className="flex items-center justify-end border-t-2 border-ink/10 pt-5">
+          <div className={`flex items-center justify-end ${ui.divider}`}>
             <button
               type="submit"
               disabled={faculties.length === 0}
-              className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#ff4fb6] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff] disabled:cursor-not-allowed disabled:opacity-45"
+              className={ui.primaryButton}
             >
               Devam et
               <span aria-hidden="true">→</span>

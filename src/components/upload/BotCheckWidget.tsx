@@ -128,21 +128,21 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   }, [resetKey, retryKey, mountWidget]);
 
   return (
-    <div data-testid="bot-check" data-state={state} className="w-full min-w-0 max-w-full space-y-2">
+    <div data-testid="bot-check" data-state={state} className="bot-check-dark w-full min-w-0 max-w-full space-y-2">
       <div ref={mountRef} className="min-h-[56px] w-full min-w-0 max-w-full overflow-hidden" />
       <p aria-live="polite" className="sr-only">
         {state === "error" && errorText ? errorText : STATE_TEXT[state]}
       </p>
       {state === "loading" && (
-        <p className="text-xs font-medium text-ink/70">{STATE_TEXT.loading}</p>
+        <p className="text-xs font-medium text-cream/75">{STATE_TEXT.loading}</p>
       )}
       {state === "error" && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs font-medium text-orange">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs font-medium text-danger">
           <span>{errorText ?? "Doğrulama yüklenemedi. Bağlantını kontrol edip tekrar dene."}</span>
           <button
             type="button"
             onClick={() => setRetryKey((key) => key + 1)}
-            className="rounded-full border-2 border-ink bg-paper px-3 py-1 font-bold text-ink"
+            className="rounded-full border border-cream/45 px-3 py-1 font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
           >
             Tekrar dene
           </button>

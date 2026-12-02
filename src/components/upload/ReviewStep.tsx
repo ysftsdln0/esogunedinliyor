@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, type FormEvent, type RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
+import * as ui from "@/components/upload/ui";
 import type { FieldConfidence } from "@/lib/ocr/types";
 import {
   CLASS_YEARS,
@@ -125,6 +126,32 @@ const BADGE_TEST_IDS = {
   unread: "unread-slot-badge",
 } as const;
 
+function UnreadIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      className="size-3.5 shrink-0"
+    >
+      <circle cx="10" cy="10" r="7.25" stroke="currentColor" strokeWidth="2" strokeDasharray="3 2.4" />
+      <path
+        d="M8.1 8.1a2 2 0 1 1 2.6 1.9c-.45.15-.7.55-.7 1v.5M10 13.9h.01"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/** Rozetler renge ek olarak simge, kenar biçimi ve metinle ayrışır. */
+const BADGE_TONES = {
+  low: "border border-warn/75 bg-warn/12 text-warn",
+  missing: "border border-danger/75 bg-danger/12 text-danger",
+  unread: "border border-dashed border-lilac bg-lilac/12 text-lilac",
+} as const;
+
 function FieldBadge({
   kind,
   label,
@@ -135,14 +162,28 @@ function FieldBadge({
   return (
     <span
       data-testid={BADGE_TEST_IDS[kind]}
-      className={`inline-flex items-center gap-1 rounded-md border border-ink px-2 py-0.5 text-[11px] font-bold leading-tight text-ink ${
-        kind === "low" ? "bg-orange/35" : "bg-pink/35"
-      }`}
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-tight ${BADGE_TONES[kind]}`}
     >
-      <WarningTriangleIcon />
+      {kind === "unread" ? <UnreadIcon /> : <WarningTriangleIcon />}
       <span>{label}</span>
     </span>
   );
+}
+
+/** Liste satırı çerçevesi: hata > okunamadı > zorunlu boş > düşük güven. */
+function rowFrame({
+  error,
+  unread,
+  low,
+}: {
+  error: boolean;
+  unread: boolean;
+  low: boolean;
+}): string {
+  if (error) return "border border-danger/75 bg-danger/[0.06]";
+  if (unread) return "border border-dashed border-lilac/80 bg-lilac/[0.06]";
+  if (low) return "border border-warn/65 bg-warn/[0.05]";
+  return "border border-cream/12 bg-night-deep/40";
 }
 
 function formatRetryWait(seconds: number): string {
@@ -249,27 +290,27 @@ export function ReviewStep({
       ref={formRef}
       onSubmit={onSubmit}
       noValidate
-      className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-5 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8"
+      className={ui.panel}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wider text-blue">
+          <p className={ui.eyebrow}>
             Adım 3 / 3
           </p>
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
+            className={ui.stepHeading}
           >
             Kontrol et
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-ink/80">
+          <p className={ui.lead}>
             {entryMethod === "ocr"
               ? "Ekran görüntülerinden okunan veriler aşağıda. İşaretli alanları dikkatle kontrol et; yanlış veya eksik gördüğün her yeri düzeltebilirsin."
               : "Wrapped kartlarındaki bilgileri aşağıya gir. Göndermeden önce her alanı kontrol et; yalnızca burada onayladığın bilgiler kaydedilir."}
           </p>
         </div>
-        <span className="shrink-0 rounded-full border-2 border-ink bg-lime/45 px-3 py-1 text-xs font-bold text-ink">
+        <span className="shrink-0 rounded-full bg-lilac/15 px-3 py-1 text-xs font-semibold text-lilac ring-1 ring-lilac/50">
           {entryMethod === "ocr" ? "Görselden okundu" : "Elle giriş"}
         </span>
       </div>
@@ -283,9 +324,9 @@ export function ReviewStep({
             {hasWrongYear && (
               <div
                 role="status"
-                className="flex items-start gap-2.5 rounded-2xl border-2 border-ink bg-orange/25 px-4 py-3 text-xs font-semibold text-ink sm:text-sm"
+                className={`${ui.noticeTone.warn} flex items-start gap-2.5 text-xs font-semibold sm:text-sm`}
               >
-                <span className="mt-0.5">
+                <span className="mt-0.5 text-warn">
                   <WarningTriangleIcon />
                 </span>
                 <p>
@@ -298,18 +339,18 @@ export function ReviewStep({
             {unreadableNotices.length > 0 && (
               <div
                 role="status"
-                className="space-y-1.5 rounded-2xl border-2 border-ink bg-orange/20 px-4 py-3 text-xs text-ink sm:text-sm"
+                className={`${ui.noticeTone.warn} space-y-1.5 text-xs sm:text-sm`}
               >
-                <p className="flex items-center gap-2 font-bold">
-                  <WarningTriangleIcon />
+                <p className="flex items-center gap-2 font-semibold">
+                  <span className="text-warn"><WarningTriangleIcon /></span>
                   <span>Bazı görseller okunamadı</span>
                 </p>
-                <ul className="list-disc space-y-0.5 pl-6 text-xs text-ink/85">
+                <ul className="list-disc space-y-0.5 pl-6 text-xs text-cream/85">
                   {unreadableNotices.map((notice) => (
                     <li key={notice}>{notice}</li>
                   ))}
                 </ul>
-                <p className="text-xs text-ink/80">
+                <p className="text-xs text-cream/80">
                   Eksik kalan alanları aşağıdan elle tamamlayabilirsin.
                 </p>
               </div>
@@ -319,9 +360,9 @@ export function ReviewStep({
               <div
                 role="status"
                 data-testid="ocr-attention-banner"
-                className="flex items-start gap-2.5 rounded-2xl border-2 border-ink bg-pink/20 px-4 py-3 text-xs font-semibold text-ink sm:text-sm"
+                className={`${ui.noticeTone.info} flex items-start gap-2.5 text-xs font-semibold sm:text-sm`}
               >
-                <span className="mt-0.5">
+                <span className="mt-0.5 text-lilac">
                   <WarningTriangleIcon />
                 </span>
                 <p>
@@ -333,13 +374,13 @@ export function ReviewStep({
         )}
 
       {/* Fakülte & Sınıf hızlı düzenleme */}
-      <div className="grid gap-4 rounded-2xl border-2 border-ink/15 bg-ink/[0.03] p-4 sm:grid-cols-2">
+      <div className={`${ui.subPanel} grid gap-4 sm:grid-cols-2`}>
         <div className="space-y-1.5">
           <label
             htmlFor="review-faculty"
-            className="block text-xs font-bold uppercase tracking-wide text-ink/80"
+            className={ui.label}
           >
-            Fakülte *
+            Fakülte <span className={ui.requiredMark}>*</span>
           </label>
           <select
             id="review-faculty"
@@ -349,9 +390,7 @@ export function ReviewStep({
               fieldErrors.facultyId ? "review-faculty-error" : undefined
             }
             onChange={(event) => onFacultyChange(event.target.value)}
-            className={`h-11 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-              fieldErrors.facultyId ? "border-orange" : "border-ink"
-            }`}
+            className={ui.field(fieldErrors.facultyId ? "error" : "default")}
           >
             <option value="">Fakülte seç…</option>
             {faculties.map((f) => (
@@ -363,7 +402,7 @@ export function ReviewStep({
           {fieldErrors.facultyId && (
             <p
               id="review-faculty-error"
-              className="flex items-center gap-1 text-xs font-semibold text-ink"
+              className={ui.errorText}
             >
               <WarningTriangleIcon />
               <span>{fieldErrors.facultyId}</span>
@@ -374,9 +413,9 @@ export function ReviewStep({
         <div className="space-y-1.5">
           <label
             htmlFor="review-class-year"
-            className="block text-xs font-bold uppercase tracking-wide text-ink/80"
+            className={ui.label}
           >
-            Sınıf (isteğe bağlı)
+            Sınıf <span className={ui.optional}>(isteğe bağlı)</span>
           </label>
           <select
             id="review-class-year"
@@ -388,9 +427,7 @@ export function ReviewStep({
             onChange={(event) =>
               onClassYearChange(event.target.value as ClassYear | "")
             }
-            className={`h-11 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-              fieldErrors.classYear ? "border-orange" : "border-ink"
-            }`}
+            className={ui.field(fieldErrors.classYear ? "error" : "default")}
           >
             <option value="">Belirtmek istemiyorum</option>
             {CLASS_YEARS.map((item) => (
@@ -402,7 +439,7 @@ export function ReviewStep({
           {fieldErrors.classYear && (
             <p
               id="review-class-year-error"
-              className="flex items-center gap-1 text-xs font-semibold text-ink"
+              className={ui.errorText}
             >
               <WarningTriangleIcon />
               <span>{fieldErrors.classYear}</span>
@@ -417,9 +454,9 @@ export function ReviewStep({
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <label
               htmlFor="review-minutes"
-              className="text-sm font-bold text-ink"
+              className={ui.label}
             >
-              Dinleme dakikası <span className="text-pink">*</span>
+              Dinleme dakikası <span className={ui.requiredMark}>*</span>
             </label>
             {minutesMissing ? (
               <FieldBadge kind="missing" label="Okunamadı — zorunlu" />
@@ -448,18 +485,14 @@ export function ReviewStep({
                   : undefined
             }
             onChange={(event) => onMinutesChange(event.target.value)}
-            className={`h-11 w-full rounded-xl border-2 bg-paper px-3.5 text-sm font-semibold tabular-nums ${
-              fieldErrors.minutes || minutesMissing
-                ? "border-orange bg-orange/15"
-                : minutesLow
-                  ? "border-orange bg-orange/10"
-                  : "border-ink"
-            }`}
+            className={`${ui.field(
+              fieldErrors.minutes || minutesMissing ? "error" : minutesLow ? "low" : "default",
+            )} font-semibold tabular-nums`}
           />
           {fieldErrors.minutes ? (
             <p
               id="review-minutes-error"
-              className="flex items-center gap-1 text-xs font-semibold text-ink"
+              className={ui.errorText}
             >
               <WarningTriangleIcon />
               <span>{fieldErrors.minutes}</span>
@@ -467,14 +500,14 @@ export function ReviewStep({
           ) : minutesMissing ? (
             <p
               id="review-minutes-hint"
-              className="text-xs font-medium text-ink/80"
+              className={ui.hint}
             >
               Dakika görsellerden okunamadı; Wrapped kartından bakıp elle gir.
             </p>
           ) : minutesLow ? (
             <p
               id="review-minutes-hint"
-              className="text-xs font-medium text-ink/80"
+              className={ui.hint}
             >
               Okuma kesin değil — görselle karşılaştır.
             </p>
@@ -485,10 +518,10 @@ export function ReviewStep({
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <label
               htmlFor="review-genre"
-              className="text-sm font-bold text-ink"
+              className={ui.label}
             >
               Top tür{" "}
-              <span className="font-normal text-ink/60">(isteğe bağlı)</span>
+              <span className={ui.optional}>(isteğe bağlı)</span>
             </label>
             {genreLow && <FieldBadge kind="low" label="Kontrol et" />}
           </div>
@@ -509,16 +542,12 @@ export function ReviewStep({
                   : undefined
             }
             onChange={(event) => onTopGenreChange(event.target.value)}
-            className={`h-11 w-full rounded-xl border-2 bg-paper px-3.5 text-sm font-medium ${
-              fieldErrors.topGenre || genreLow
-                ? "border-orange bg-orange/10"
-                : "border-ink"
-            }`}
+            className={ui.field(fieldErrors.topGenre ? "error" : genreLow ? "low" : "default")}
           />
           {fieldErrors.topGenre ? (
             <p
               id="review-genre-error"
-              className="flex items-center gap-1 text-xs font-semibold text-ink"
+              className={ui.errorText}
             >
               <WarningTriangleIcon />
               <span>{fieldErrors.topGenre}</span>
@@ -526,7 +555,7 @@ export function ReviewStep({
           ) : genreLow ? (
             <p
               id="review-genre-hint"
-              className="text-xs font-medium text-ink/80"
+              className={ui.hint}
             >
               Okuma kesin değil — görselle karşılaştır.
             </p>
@@ -539,15 +568,15 @@ export function ReviewStep({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-bold text-ink">
+              <h2 className="headline-x text-base text-salmon">
                 Top sanatçılar (1–{MAX_LIST_ITEMS}){" "}
-                <span className="text-pink">*</span>
+                <span className={ui.requiredMark}>*</span>
               </h2>
               {artistsEmptyFromOcr && (
                 <FieldBadge kind="missing" label="Okunamadı — zorunlu" />
               )}
             </div>
-            <p className="text-xs text-ink/65">
+            <p className="mt-1 text-xs text-cream/75">
               1. sıra en çok dinlediğin sanatçı olmalı; oklarla sırayı
               değiştirebilirsin.
             </p>
@@ -556,7 +585,7 @@ export function ReviewStep({
             <button
               type="button"
               onClick={onArtistAdd}
-              className="rounded-lg border-2 border-ink bg-lime px-3 py-1.5 text-xs font-bold text-ink"
+              className={ui.smallAccentButton}
             >
               + Sanatçı ekle
             </button>
@@ -566,7 +595,7 @@ export function ReviewStep({
         {fieldErrors.topArtists && (
           <p
             role="alert"
-            className="flex items-center gap-1.5 text-xs font-semibold text-ink"
+            className={ui.errorText}
           >
             <WarningTriangleIcon />
             <span>{fieldErrors.topArtists}</span>
@@ -591,22 +620,20 @@ export function ReviewStep({
                 key={artist.id}
                 data-confidence={isLow ? "low" : undefined}
                 data-unread={isUnread || undefined}
-                className={`space-y-2 rounded-xl border-2 p-2.5 sm:p-3 ${
-                  rowError || isRequiredBlank || isUnread
-                    ? "border-orange bg-orange/10"
-                    : isLow
-                      ? "border-orange bg-orange/10"
-                      : "border-ink/20 bg-ink/[0.02]"
-                }`}
+                className={`space-y-2 rounded-2xl p-2.5 sm:p-3 ${rowFrame({
+                  error: Boolean(rowError) || isRequiredBlank,
+                  unread: isUnread,
+                  low: isLow,
+                })}`}
               >
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2.5">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="w-5 shrink-0 text-center text-xs font-bold text-ink/75 tabular-nums">
+                    <span className="w-5 shrink-0 text-center text-sm font-semibold text-cream/80 tabular-nums">
                       {index + 1}
                     </span>
                     <CoverArt
                       name={artist.value || `Sanatçı ${index + 1}`}
-                      className="size-8 shrink-0 rounded-lg border border-ink/25 sm:size-9"
+                      className="size-8 shrink-0 rounded-lg ring-1 ring-cream/20 sm:size-9"
                     />
                     <input
                       type="text"
@@ -631,11 +658,16 @@ export function ReviewStep({
                       onChange={(event) =>
                         onArtistChange(artist.id, event.target.value)
                       }
-                      className={`h-10 min-w-0 flex-1 rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                        rowError || isRequiredBlank || isUnread || isLow
-                          ? "border-orange"
-                          : "border-ink"
-                      }`}
+                      className={`${ui.field(
+                        rowError || isRequiredBlank
+                          ? "error"
+                          : isUnread
+                            ? "unread"
+                            : isLow
+                              ? "low"
+                              : "default",
+                        "h-10",
+                      )} w-auto! min-w-0 flex-1 px-3!`}
                     />
                   </div>
 
@@ -645,7 +677,7 @@ export function ReviewStep({
                       disabled={index === 0 || submitting}
                       aria-label={`${index + 1}. sanatçıyı yukarı taşı`}
                       onClick={() => onArtistMove(index, index - 1)}
-                      className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-lime disabled:cursor-not-allowed disabled:opacity-35"
+                      className={ui.iconButton}
                     >
                       ↑
                     </button>
@@ -654,7 +686,7 @@ export function ReviewStep({
                       disabled={index === artists.length - 1 || submitting}
                       aria-label={`${index + 1}. sanatçıyı aşağı taşı`}
                       onClick={() => onArtistMove(index, index + 1)}
-                      className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-lime disabled:cursor-not-allowed disabled:opacity-35"
+                      className={ui.iconButton}
                     >
                       ↓
                     </button>
@@ -664,7 +696,7 @@ export function ReviewStep({
                         disabled={submitting}
                         aria-label={`${index + 1}. sanatçıyı sil`}
                         onClick={() => onArtistRemove(artist.id)}
-                        className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-paper disabled:opacity-35"
+                        className={ui.iconButton}
                       >
                         ✕
                       </button>
@@ -675,10 +707,10 @@ export function ReviewStep({
                 {isUnread ? (
                   <div
                     id={rowError ? errorId : hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-ink/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
                   >
                     <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
-                    <span className={rowError ? "font-semibold text-ink" : undefined}>
+                    <span className={rowError ? "font-semibold text-danger" : undefined}>
                       {rowError ??
                         "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz ya da satırı sil."}
                     </span>
@@ -686,7 +718,7 @@ export function ReviewStep({
                 ) : rowError ? (
                   <p
                     id={errorId}
-                    className="flex items-center gap-1 pl-7 text-xs font-semibold text-ink sm:pl-16"
+                    className={`${ui.errorText} pl-7 sm:pl-16`}
                   >
                     <WarningTriangleIcon />
                     <span>{rowError}</span>
@@ -694,7 +726,7 @@ export function ReviewStep({
                 ) : isLow ? (
                   <div
                     id={hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-ink/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
                   >
                     <FieldBadge kind="low" label="Kontrol et" />
                     <span>Okuma kesin değil — görselle karşılaştır.</span>
@@ -702,7 +734,7 @@ export function ReviewStep({
                 ) : isRequiredBlank ? (
                   <div
                     id={hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-ink/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
                   >
                     <FieldBadge
                       kind="missing"
@@ -725,10 +757,10 @@ export function ReviewStep({
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-bold text-ink">
+            <h2 className="headline-x text-base text-salmon">
               Top şarkılar (0–{MAX_LIST_ITEMS})
             </h2>
-            <p className="text-xs text-ink/65">
+            <p className="mt-1 text-xs text-cream/75">
               Her şarkı için şarkı adı ve sanatçı adı gerekir.
             </p>
           </div>
@@ -736,7 +768,7 @@ export function ReviewStep({
             <button
               type="button"
               onClick={onTrackAdd}
-              className="rounded-lg border-2 border-ink bg-pink/35 px-3 py-1.5 text-xs font-bold text-ink"
+              className={ui.smallAccentButton}
             >
               + Şarkı ekle
             </button>
@@ -746,7 +778,7 @@ export function ReviewStep({
         {fieldErrors.topTracks && (
           <p
             role="alert"
-            className="flex items-center gap-1.5 text-xs font-semibold text-ink"
+            className={ui.errorText}
           >
             <WarningTriangleIcon />
             <span>{fieldErrors.topTracks}</span>
@@ -754,7 +786,7 @@ export function ReviewStep({
         )}
 
         {tracks.length === 0 ? (
-          <p className="rounded-xl border-2 border-dashed border-ink/25 px-4 py-3 text-xs text-ink/70">
+          <p className="rounded-2xl border border-dashed border-cream/30 px-4 py-3 text-xs text-cream/75">
             Şarkı listesi boş. İstersen yukarıdan şarkı ekleyebilir veya bu
             şekilde devam edebilirsin.
           </p>
@@ -779,20 +811,15 @@ export function ReviewStep({
                   key={track.id}
                   data-confidence={isLow ? "low" : undefined}
                   data-unread={isUnread || undefined}
-                  className={`space-y-2.5 rounded-xl border-2 p-3 ${
-                    titleErr ||
-                    artistErr ||
-                    needsArtist ||
-                    needsTitle ||
-                    isUnread ||
-                    isLow
-                      ? "border-orange bg-orange/10"
-                      : "border-ink/20 bg-ink/[0.02]"
-                  }`}
+                  className={`space-y-2.5 rounded-2xl p-3 ${rowFrame({
+                    error: Boolean(titleErr || artistErr) || needsArtist || needsTitle,
+                    unread: isUnread,
+                    low: isLow,
+                  })}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-ink/75 tabular-nums">
+                      <span className="text-xs font-semibold text-cream/80 tabular-nums">
                         #{index + 1} şarkı
                       </span>
                       {isUnread && (
@@ -813,7 +840,7 @@ export function ReviewStep({
                         disabled={index === 0 || submitting}
                         aria-label={`${index + 1}. şarkıyı yukarı taşı`}
                         onClick={() => onTrackMove(index, index - 1)}
-                        className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-lime disabled:cursor-not-allowed disabled:opacity-35"
+                        className={ui.iconButton}
                       >
                         ↑
                       </button>
@@ -822,7 +849,7 @@ export function ReviewStep({
                         disabled={index === tracks.length - 1 || submitting}
                         aria-label={`${index + 1}. şarkıyı aşağı taşı`}
                         onClick={() => onTrackMove(index, index + 1)}
-                        className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-lime disabled:cursor-not-allowed disabled:opacity-35"
+                        className={ui.iconButton}
                       >
                         ↓
                       </button>
@@ -831,7 +858,7 @@ export function ReviewStep({
                         disabled={submitting}
                         aria-label={`${index + 1}. şarkıyı sil`}
                         onClick={() => onTrackRemove(track.id)}
-                        className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-paper disabled:opacity-35"
+                        className={ui.iconButton}
                       >
                         ✕
                       </button>
@@ -861,16 +888,21 @@ export function ReviewStep({
                         onChange={(event) =>
                           onTrackTitleChange(track.id, event.target.value)
                         }
-                        className={`h-10 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                          titleErr || needsTitle || isUnread || isLow
-                            ? "border-orange"
-                            : "border-ink"
-                        }`}
+                        className={`${ui.field(
+                          titleErr || needsTitle
+                            ? "error"
+                            : isUnread
+                              ? "unread"
+                              : isLow
+                                ? "low"
+                                : "default",
+                          "h-10",
+                        )} px-3!`}
                       />
                       {titleErr && (
                         <p
                           id={titleErrorId}
-                          className="mt-1 flex items-center gap-1 text-xs font-semibold text-ink"
+                          className={`${ui.errorText} mt-1`}
                         >
                           <WarningTriangleIcon />
                           <span>{titleErr}</span>
@@ -901,16 +933,21 @@ export function ReviewStep({
                         onChange={(event) =>
                           onTrackArtistChange(track.id, event.target.value)
                         }
-                        className={`h-10 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
-                          artistErr || needsArtist || isUnread || isLow
-                            ? "border-orange"
-                            : "border-ink"
-                        }`}
+                        className={`${ui.field(
+                          artistErr || needsArtist
+                            ? "error"
+                            : isUnread
+                              ? "unread"
+                              : isLow
+                                ? "low"
+                                : "default",
+                          "h-10",
+                        )} px-3!`}
                       />
                       {artistErr && (
                         <p
                           id={artistErrorId}
-                          className="mt-1 flex items-center gap-1 text-xs font-semibold text-ink"
+                          className={`${ui.errorText} mt-1`}
                         >
                           <WarningTriangleIcon />
                           <span>{artistErr}</span>
@@ -922,7 +959,7 @@ export function ReviewStep({
                   {(needsArtist || isUnread || isLow) && !artistErr && !titleErr && (
                     <p
                       id={trackHintId}
-                      className="text-xs font-medium text-ink/80"
+                      className={ui.hint}
                     >
                       {isUnread
                         ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz ya da satırı sil."
@@ -939,12 +976,12 @@ export function ReviewStep({
       </div>
 
       {/* Gönderim için taze, tek kullanımlık bot doğrulaması (ALTCHA, kendi sunucumuz) */}
-      <div className="space-y-2 border-t-2 border-ink/10 pt-5">
+      <div className={`space-y-2 ${ui.divider}`}>
         <BotCheckWidget resetKey={botCheckResetKey} onPayload={onBotCheckPayload} />
       </div>
 
       {/* KVKK onay kutusu (baştan işaretsiz) */}
-      <div className="rounded-2xl border-2 border-ink bg-lime/25 p-4">
+      <div className={ui.subPanel}>
         <label className="flex cursor-pointer items-start gap-3">
           <input
             id="kvkk-consent"
@@ -953,16 +990,16 @@ export function ReviewStep({
             checked={kvkkConsent}
             disabled={submitting}
             onChange={(event) => onKvkkChange(event.target.checked)}
-            className="mt-0.5 size-5 shrink-0 accent-ink"
+            className="mt-0.5 size-5 shrink-0 accent-salmon [color-scheme:dark] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
           />
-          <span className="text-xs leading-relaxed text-ink sm:text-sm">
+          <span className="text-xs leading-relaxed text-cream sm:text-sm">
             Bu formda onayladığım sanatçı ve şarkı adlarının, dakikanın, türün,
             fakültemin ve sınıfımın{" "}
             <Link
               href="/kvkk"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-bold text-blue underline underline-offset-4"
+              className={ui.textLink}
             >
               KVKK Aydınlatma Metni
             </Link>{" "}
@@ -970,7 +1007,7 @@ export function ReviewStep({
           </span>
         </label>
         {!kvkkConsent && (
-          <p className="mt-2 pl-8 text-xs font-medium text-ink/75">
+          <p className="mt-2 pl-8 text-xs font-medium text-cream/75">
             Göndermek için KVKK onay kutusunu işaretle.
           </p>
         )}
@@ -980,24 +1017,24 @@ export function ReviewStep({
       {submitError && (
         <div
           role="alert"
-          className="space-y-2.5 rounded-2xl border-2 border-ink bg-orange/25 p-4 text-sm text-ink"
+          className={`${ui.noticeTone.danger} space-y-2.5 p-4! text-sm`}
         >
-          <p className="flex items-start gap-2 font-bold">
-            <span className="mt-0.5">
+          <p className="flex items-start gap-2 font-semibold">
+            <span className="mt-0.5 text-danger">
               <WarningTriangleIcon />
             </span>
             <span>{submitError.message}</span>
           </p>
           {submitError.code === "rate_limited" &&
             submitError.retryAfterSeconds !== undefined && (
-              <p className="pl-5 text-xs font-medium text-ink/85">
+              <p className="pl-5 text-xs font-medium text-cream/85">
                 {formatRetryWait(submitError.retryAfterSeconds)}
               </p>
             )}
           {submitError.code === "already_submitted" && submitError.cardPath && (
             <Link
               href={submitError.cardPath}
-              className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
+              className={ui.smallPrimaryButton}
             >
               Kartını gör →
             </Link>
@@ -1005,19 +1042,19 @@ export function ReviewStep({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink/10 pt-5">
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${ui.divider}`}>
         <button
           type="button"
           disabled={submitting}
           onClick={onBack}
-          className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50"
+          className={ui.secondaryButton}
         >
           ← Geri
         </button>
         <button
           type="submit"
           disabled={submitting || !botCheckPayload || !kvkkConsent}
-          className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#3d2bff] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#ff4fb6] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+          className={ui.primaryButton}
         >
           {submitting ? "Kaydediliyor…" : "Gönder ve kartımı oluştur"}
         </button>

@@ -2,6 +2,7 @@
 
 import type { ChangeEvent, DragEvent, RefObject } from "react";
 import { EqualizerBars } from "@/components/story/StoryDecor";
+import * as ui from "@/components/upload/ui";
 import { WrappedCardExamples } from "@/components/upload/WrappedCardExamples";
 import { ACCEPTED_IMAGE_TYPES, MAX_IMAGES } from "@/lib/upload-contract";
 
@@ -120,27 +121,27 @@ function statusBadgeMeta(item: SelectedImageItem): {
     case "reading":
       return {
         label: `Okunuyor · %${Math.round(item.progress * 100)}`,
-        toneClass: "bg-lime text-ink",
+        toneClass: "bg-lilac text-night",
       };
     case "done":
       return {
         label: "Okundu ✓",
-        toneClass: "bg-ink text-lime",
+        toneClass: "bg-mint text-night",
       };
     case "heic":
       return {
         label: "HEIC desteklenmez",
-        toneClass: "bg-orange text-ink",
+        toneClass: "bg-danger text-night",
       };
     case "unreadable":
       return {
         label: "Okunamadı",
-        toneClass: "bg-orange text-ink",
+        toneClass: "bg-danger text-night",
       };
     default:
       return {
         label: "Bekliyor",
-        toneClass: "bg-paper text-ink",
+        toneClass: "bg-cream text-night",
       };
   }
 }
@@ -170,19 +171,19 @@ export function OcrStep({
   const hasReadableImages = images.some((item) => item.status !== "heic");
 
   return (
-    <div className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-5 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8">
+    <div className={ui.panel}>
       <div>
-        <p className="text-xs font-bold uppercase tracking-wider text-blue">
+        <p className={ui.eyebrow}>
           Adım 2 / 3
         </p>
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
+          className={ui.stepHeading}
         >
           Wrapped’ın
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-ink/80">
+        <p className={ui.lead}>
           Spotify Wrapped ekran görüntülerini seç (1–{MAX_IMAGES} görsel) —
           tarayıcında otomatik okunup bir sonraki adıma doldurulur. İstersen
           görsel seçmeden doğrudan elle de girebilirsin.
@@ -190,15 +191,15 @@ export function OcrStep({
       </div>
 
       {/* Gizlilik güvencesi */}
-      <div className="flex items-start gap-3 rounded-2xl border-2 border-ink bg-lime/45 px-4 py-3.5 text-ink shadow-[3px_3px_0_#0b0b0b]">
-        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg border-2 border-ink bg-ink text-lime">
+      <div className={`${ui.noticeTone.success} flex items-start gap-3 py-3.5!`}>
+        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-mint text-moss">
           <ShieldIcon />
         </span>
         <div className="min-w-0 space-y-0.5">
-          <p className="text-sm font-bold leading-snug">
+          <p className="text-sm font-semibold leading-snug text-mint">
             Görsellerin telefonundan çıkmaz
           </p>
-          <p className="text-xs leading-relaxed text-ink/80">
+          <p className="text-xs leading-relaxed text-cream/85">
             Ekran görüntülerin cihazından çıkmaz; yalnızca tarayıcında okunur ve
             sunucuya hiç gönderilmez.
           </p>
@@ -220,12 +221,12 @@ export function OcrStep({
             onDragActiveChange(false);
             if (!ocrRunning) onDropFiles(event);
           }}
-          className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition-colors sm:p-7 ${
+          className={`flex flex-col items-center justify-center rounded-3xl border-2 border-dashed p-5 text-center transition-colors sm:p-7 ${
             ocrRunning
-              ? "border-ink/25 bg-ink/[0.02] opacity-65"
+              ? "border-cream/25 bg-night-deep/40 opacity-65"
               : dragActive
-                ? "border-blue bg-blue/10"
-                : "border-ink/45 bg-ink/[0.03] hover:border-ink"
+                ? "border-lilac bg-lilac/10"
+                : "border-cream/40 bg-night-deep/50 hover:border-cream/70"
           }`}
         >
           <input
@@ -238,10 +239,10 @@ export function OcrStep({
             onChange={onFileInputChange}
             className="sr-only"
           />
-          <p className="headline-wide text-base uppercase text-ink">
+          <p className="headline-x text-base text-salmon sm:text-lg">
             Görselleri buraya bırak veya seç
           </p>
-          <p className="mt-1 text-xs text-ink/75">
+          <p className="mt-1.5 text-xs text-cream/75">
             JPEG, PNG veya WebP · 1–{MAX_IMAGES} görsel (HEIC desteklenmez)
             {images.length > 0 ? ` · ${images.length}/${MAX_IMAGES} seçildi` : ""}
           </p>
@@ -250,7 +251,7 @@ export function OcrStep({
               type="button"
               disabled={images.length >= MAX_IMAGES || ocrRunning}
               onClick={onPickAppend}
-              className="inline-flex h-11 items-center rounded-xl border-2 border-ink bg-lime px-5 text-sm font-bold text-ink shadow-[3px_3px_0_#0b0b0b] transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+              className={`${ui.primaryButton} h-11!`}
             >
               {images.length === 0 ? "Ekran görüntüsü seç" : "Görsel ekle"}
             </button>
@@ -258,7 +259,7 @@ export function OcrStep({
               <button
                 type="button"
                 onClick={onClearImages}
-                className="inline-flex h-11 items-center rounded-xl border-2 border-ink bg-paper px-4 text-xs font-bold text-ink hover:bg-ink/5"
+                className={`${ui.secondaryButton} h-11! text-xs!`}
               >
                 Temizle
               </button>
@@ -269,9 +270,9 @@ export function OcrStep({
         {selectionNotice && (
           <p
             role="status"
-            className="flex items-start gap-2 rounded-xl border-2 border-ink bg-orange/20 px-4 py-2.5 text-xs font-semibold text-ink"
+            className={`${ui.noticeTone.warn} flex items-start gap-2 py-2.5! text-xs font-semibold`}
           >
-            <WarningIcon />
+            <span className="text-warn"><WarningIcon /></span>
             <span>{selectionNotice}</span>
           </p>
         )}
@@ -292,22 +293,22 @@ export function OcrStep({
                 key={item.id}
                 data-testid={`ocr-thumb-${index}`}
                 data-status={item.status}
-                className={`relative flex flex-col overflow-hidden rounded-xl border-2 bg-ink text-paper ${
+                className={`relative flex flex-col overflow-hidden rounded-2xl bg-night-deep text-cream ${
                   isErrored
-                    ? "border-orange ring-2 ring-orange"
+                    ? "ring-2 ring-danger"
                     : item.status === "reading"
-                      ? "border-blue ring-2 ring-blue"
-                      : "border-ink"
+                      ? "ring-2 ring-lilac"
+                      : "ring-1 ring-cream/20"
                 }`}
               >
-                <div className="relative aspect-[3/4] w-full overflow-hidden bg-ink">
+                <div className="relative aspect-[3/4] w-full overflow-hidden bg-night-deep">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={item.previewUrl}
                     alt={`${index + 1}. ekran görüntüsü: ${item.file.name}`}
                     className="size-full object-cover"
                   />
-                  <span className="absolute left-1.5 top-1.5 rounded-md border border-ink bg-paper/95 px-1.5 py-0.5 text-[10px] font-bold text-ink tabular-nums">
+                  <span className="absolute left-1.5 top-1.5 rounded-full bg-night/90 px-2 py-0.5 text-[10px] font-bold text-cream tabular-nums">
                     #{index + 1}
                   </span>
                   {!ocrRunning && (
@@ -315,33 +316,33 @@ export function OcrStep({
                       type="button"
                       aria-label={`${index + 1}. görseli kaldır`}
                       onClick={() => onRemoveImage(item.id)}
-                      className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-md border border-ink bg-paper/95 text-xs font-bold text-ink hover:bg-orange hover:text-ink"
+                      className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-full bg-night/90 text-xs font-bold text-cream transition-colors hover:bg-danger hover:text-night focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-salmon"
                     >
                       ✕
                     </button>
                   )}
                   <span
-                    className={`absolute inset-x-1.5 bottom-1.5 truncate rounded-md border border-ink px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums ${badge.toneClass}`}
+                    className={`absolute inset-x-1.5 bottom-1.5 truncate rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums ${badge.toneClass}`}
                   >
                     {badge.label}
                   </span>
                 </div>
 
                 {/* Görsel bazlı ilerleme çubuğu */}
-                <div className="h-1.5 w-full bg-paper/20">
+                <div className="h-1.5 w-full bg-cream/15">
                   <div
                     className={`h-full transition-[width] duration-150 ${
-                      isErrored ? "bg-orange" : "bg-lime"
+                      isErrored ? "bg-danger" : "bg-lilac"
                     }`}
                     style={{ width: `${Math.round(item.progress * 100)}%` }}
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-1 bg-ink px-2 py-1.5 text-[10px] text-paper/80">
+                <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[10px] text-cream/80">
                   <span className="min-w-0 truncate font-medium">
                     {item.file.name}
                   </span>
-                  <span className="shrink-0 tabular-nums text-paper/60">
+                  <span className="shrink-0 tabular-nums text-cream/65">
                     {formatFileSize(item.file.size)}
                   </span>
                 </div>
@@ -357,23 +358,23 @@ export function OcrStep({
           role="status"
           aria-live="polite"
           data-testid="ocr-progress-panel"
-          className="space-y-3 rounded-2xl border-2 border-ink bg-ink p-4 text-paper shadow-[4px_4px_0_#ff4fb6]"
+          className="grain relative isolate space-y-3 overflow-hidden rounded-2xl bg-indigo p-4 text-cream ring-1 ring-lilac/45"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <EqualizerBars
                 count={4}
-                colors={["#c6f432", "#ff4fb6", "#3d2bff", "#ff7a1a"]}
+                colors={["#f5a69a", "#aea8f8", "#a8e8bf", "#f4abdb"]}
                 className="h-4 shrink-0"
                 barClassName="w-[3px] rounded-full"
               />
               <div className="min-w-0">
-                <p className="text-sm font-bold leading-snug text-lime">
+                <p className="text-sm font-semibold leading-snug text-lilac">
                   {ocrProgress.stage === "loading_engine"
                     ? "Okuma motoru hazırlanıyor…"
                     : `Görsel okunuyor (${Math.min(ocrProgress.currentIndex + 1, ocrProgress.totalReadable)} / ${ocrProgress.totalReadable})`}
                 </p>
-                <p className="text-xs text-paper/75">
+                <p className="text-xs text-cream/80">
                   {ocrProgress.stage === "loading_engine"
                     ? "İlk okumada dil dosyaları bu cihaza yüklenir."
                     : "İşlem tamamen tarayıcında yapılıyor; görsellerin sunucuya gitmez."}
@@ -383,14 +384,14 @@ export function OcrStep({
             <button
               type="button"
               onClick={onCancelOcr}
-              className="inline-flex h-9 shrink-0 items-center rounded-lg border-2 border-paper/40 bg-paper/10 px-3.5 text-xs font-bold text-paper transition-colors hover:border-lime hover:bg-lime hover:text-ink"
+              className={`${ui.smallSecondaryButton} shrink-0`}
             >
               İptal et
             </button>
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] font-bold tabular-nums text-paper/80">
+            <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums text-cream/80">
               <span>İlerleme</span>
               <span>%{ocrProgress.overallPercent}</span>
             </div>
@@ -400,10 +401,10 @@ export function OcrStep({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={ocrProgress.overallPercent}
-              className="h-2.5 w-full overflow-hidden rounded-full border border-paper/30 bg-paper/15"
+              className="h-2.5 w-full overflow-hidden rounded-full bg-cream/15"
             >
               <div
-                className="h-full bg-lime transition-[width] duration-150"
+                className="h-full rounded-full bg-lilac transition-[width] duration-150"
                 style={{ width: `${ocrProgress.overallPercent}%` }}
               />
             </div>
@@ -415,10 +416,10 @@ export function OcrStep({
       {!ocrRunning && ocrCancelled && (
         <div
           role="status"
-          className="space-y-2.5 rounded-2xl border-2 border-ink bg-paper px-4 py-3.5 text-sm text-ink"
+          className={`${ui.noticeTone.info} space-y-2.5 py-3.5! text-sm`}
         >
-          <p className="font-bold">Görsel okuma iptal edildi.</p>
-          <p className="text-xs text-ink/75">
+          <p className="font-semibold">Görsel okuma iptal edildi.</p>
+          <p className="text-xs text-cream/80">
             Seçtiğin görselleri tekrar okuyabilir, farklı görsel seçebilir veya
             bilgilerini elle girebilirsin.
           </p>
@@ -427,7 +428,7 @@ export function OcrStep({
               <button
                 type="button"
                 onClick={onRunOcr}
-                className="inline-flex h-9 items-center rounded-lg border-2 border-ink bg-ink px-3.5 text-xs font-bold text-lime"
+                className={ui.smallPrimaryButton}
               >
                 Tekrar oku
               </button>
@@ -435,7 +436,7 @@ export function OcrStep({
             <button
               type="button"
               onClick={onStartManual}
-              className="inline-flex h-9 items-center rounded-lg border-2 border-ink bg-paper px-3.5 text-xs font-bold text-ink hover:bg-ink/5"
+              className={ui.smallSecondaryButton}
             >
               Elle gir
             </button>
@@ -447,20 +448,20 @@ export function OcrStep({
       {!ocrRunning && ocrError && (
         <div
           role="alert"
-          className="space-y-3 rounded-2xl border-2 border-ink bg-orange/25 p-4 text-sm text-ink"
+          className={`${ui.noticeTone.danger} space-y-3 p-4! text-sm`}
         >
           <div className="flex items-start gap-2.5">
-            <span className="mt-0.5 text-ink">
+            <span className="mt-0.5 text-danger">
               <WarningIcon />
             </span>
-            <p className="font-bold leading-snug">{ocrError.message}</p>
+            <p className="font-semibold leading-snug">{ocrError.message}</p>
           </div>
           <div className="flex flex-wrap gap-2 pl-6">
             {ocrError.retryable && hasReadableImages && (
               <button
                 type="button"
                 onClick={onRunOcr}
-                className="inline-flex h-9 items-center rounded-lg border-2 border-ink bg-ink px-3.5 text-xs font-bold text-lime"
+                className={ui.smallPrimaryButton}
               >
                 Tekrar dene
               </button>
@@ -468,14 +469,14 @@ export function OcrStep({
             <button
               type="button"
               onClick={onPickReplace}
-              className="inline-flex h-9 items-center rounded-lg border-2 border-ink bg-paper px-3.5 text-xs font-bold text-ink hover:bg-ink/5"
+              className={ui.smallSecondaryButton}
             >
               Farklı görsel seç
             </button>
             <button
               type="button"
               onClick={onStartManual}
-              className="inline-flex h-9 items-center rounded-lg border-2 border-ink bg-lime px-3.5 text-xs font-bold text-ink"
+              className={ui.smallAccentButton}
             >
               Bilgileri elle gir
             </button>
@@ -484,11 +485,11 @@ export function OcrStep({
       )}
 
       {/* Alt gezinme */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink/10 pt-5">
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${ui.divider}`}>
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5"
+          className={ui.secondaryButton}
         >
           ← Geri
         </button>
@@ -498,7 +499,7 @@ export function OcrStep({
             <button
               type="button"
               onClick={onRunOcr}
-              className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-lime px-5 text-sm font-bold text-ink shadow-[3px_3px_0_#0b0b0b] transition-transform hover:-translate-y-0.5"
+              className={ui.primaryButton}
             >
               Görselleri oku
             </button>
@@ -507,7 +508,9 @@ export function OcrStep({
             type="button"
             disabled={ocrRunning}
             onClick={onStartManual}
-            className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#ff4fb6] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#3d2bff] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+            className={
+              images.length > 0 && hasReadableImages ? ui.secondaryButton : ui.primaryButton
+            }
           >
             Elle gireceğim
           </button>

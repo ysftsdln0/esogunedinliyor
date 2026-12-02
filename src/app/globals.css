@@ -20,6 +20,10 @@
   --color-plum: #2c1532;
   --color-orchid: #f4abdb;
   --color-cream: #f7efe7;
+  /* Koyu formlarda durum renkleri (koyu yüzeyde AA): dikkat ve hata. */
+  --color-warn: #ffc861;
+  --color-danger: #ff8270;
+  --color-surface: #272321;
 
   --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-archivo), "Arial Narrow", ui-sans-serif, sans-serif;
@@ -373,6 +377,22 @@ body {
 ::selection {
   background: var(--color-lime);
   color: var(--color-ink);
+}
+
+/* ALTCHA kutusu (/yukle): koyu tema, salmon vurgu. Gölge DOM'a özel özelliklerle girer. */
+.bot-check-dark altcha-widget {
+  color-scheme: dark;
+  --altcha-color-base: var(--color-night-deep);
+  --altcha-color-base-content: var(--color-cream);
+  --altcha-color-neutral: rgb(247 239 231 / 45%);
+  --altcha-border-color: rgb(247 239 231 / 45%);
+  --altcha-color-primary: var(--color-salmon);
+  --altcha-color-primary-content: var(--color-night);
+  --altcha-color-success: var(--color-mint);
+  --altcha-color-success-content: var(--color-night);
+  --altcha-color-error: var(--color-danger);
+  --altcha-checkbox-outline-color: var(--color-salmon);
+  --altcha-border-radius: 14px;
 }
 
 .confetti-piece {
