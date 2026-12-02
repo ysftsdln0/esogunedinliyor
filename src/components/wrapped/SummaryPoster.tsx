@@ -46,6 +46,30 @@ function enter(animated: boolean | undefined, step: number): {
   };
 }
 
+/** 4cqw'de bir sütun satırına sığan yaklaşık "karakter × cqw" bütçesi. */
+const LABEL_BUDGET = 58;
+const LABEL_MIN = 3;
+/** Afişin sabit oranı taşmasın diye sütun başına en fazla iki satır kırılabilir. */
+const MAX_WRAPPED_ROWS = 2;
+
+/**
+ * Sütun etiketleri: kısa isimler 4cqw; uzunlar tek satıra sığacak kadar (en az
+ * 3cqw) küçülür. Yine sığmayanlar üç nokta yerine iki satıra kırılır; bu hak
+ * sütunda ilk iki uzun isimle sınırlıdır, sonrakiler tek satırda kesilir.
+ */
+function listLabelStyles(labels: string[]): { fontSize: string; wrap: boolean }[] {
+  let wrapped = 0;
+  return labels.map((label) => {
+    const length = Math.max(Array.from(label).length, 1);
+    const fit = LABEL_BUDGET / length;
+    const size = Math.min(4, Math.max(LABEL_MIN, fit));
+    const needsWrap = fit < LABEL_MIN;
+    const wrap = needsWrap && wrapped < MAX_WRAPPED_ROWS;
+    if (wrap) wrapped += 1;
+    return { fontSize: `${Math.round(size * 100) / 100}cqw`, wrap };
+  });
+}
+
 function RankedColumn({
   title,
   items,
@@ -55,6 +79,7 @@ function RankedColumn({
   items: ListItem[] | null;
   placeholder?: string;
 }) {
+  const labelStyles = listLabelStyles((items ?? []).slice(0, 5).map((item) => item.label));
   return (
     <div className="min-w-0">
       <p className="text-[3.6cqw] font-normal leading-none">{title}</p>
@@ -75,13 +100,18 @@ function RankedColumn({
       ) : items.length === 0 ? (
         <p className="mt-[2.6cqw] text-[3.8cqw] font-normal opacity-70">{placeholder}</p>
       ) : (
-        <ol className="mt-[2.4cqw] flex flex-col gap-[1.2cqw]">
+        <ol className="mt-[2.2cqw] flex flex-col gap-[0.8cqw]">
           {items.slice(0, 5).map((item, i) => (
             <li key={item.key} className="flex min-w-0 items-baseline gap-[2cqw]">
-              <span className="w-[3cqw] shrink-0 text-[4.3cqw] font-bold leading-[1.25] tabular-nums">
+              <span className="w-[3cqw] shrink-0 text-[4cqw] font-bold leading-[1.2] tabular-nums">
                 {i + 1}
               </span>
-              <span className="min-w-0 truncate text-[4.3cqw] font-bold leading-[1.25]">
+              <span
+                className={`min-w-0 font-bold leading-[1.2] ${
+                  labelStyles[i].wrap ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate"
+                }`}
+                style={{ fontSize: labelStyles[i].fontSize }}
+              >
                 {item.label}
               </span>
             </li>
@@ -241,7 +271,7 @@ export function SummaryPoster(props: SummaryPosterProps) {
         className={`relative flex shrink-0 items-end justify-center overflow-hidden ${
           story
             ? "h-[calc(74cqw+var(--story-safe-top,0px))] pb-[4cqw]"
-            : "h-[86cqw] pb-[7cqw]"
+            : "h-[78cqw] pb-[6cqw]"
         }`}
       >
         <Iridescence
@@ -257,7 +287,7 @@ export function SummaryPoster(props: SummaryPosterProps) {
         <div
           style={enter(animated, 0).style}
           className={`relative aspect-square shadow-[0_3cqw_8cqw_rgb(0_0_0/45%)] ${
-            story ? "w-[54cqw]" : "w-[66cqw]"
+            story ? "w-[54cqw]" : "w-[58cqw]"
           } ${enter(animated, 0).className}`}
         >
           {image ? (
@@ -292,7 +322,7 @@ export function SummaryPoster(props: SummaryPosterProps) {
           </p>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col justify-evenly gap-[3cqw] py-[3cqw]">
+        <div className="flex min-h-0 flex-1 flex-col justify-evenly gap-[3cqw] py-[2.4cqw]">
           <div
             style={enter(animated, 2).style}
             className={`grid grid-cols-2 gap-[6cqw] ${enter(animated, 2).className}`}
