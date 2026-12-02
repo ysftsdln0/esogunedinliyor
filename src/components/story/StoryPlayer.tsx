@@ -27,7 +27,7 @@ import { EASE, SPRING_SNAPPY } from "@/components/story/motion";
 import { STORY_CARD_DURATION_MS } from "@/config/site";
 
 export type StoryTone = "dark" | "light";
-export type StoryAccent = "night" | "indigo" | "moss" | "plum" | "deep";
+export type StoryAccent = "night" | "indigo" | "moss" | "plum" | "wine" | "deep";
 
 export interface StoryApi {
   restart: () => void;

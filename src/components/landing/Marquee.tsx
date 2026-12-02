@@ -4,6 +4,7 @@ const SECONDARY_ITEMS = [
   "Top 10 sanatçı",
   "Top 10 şarkı",
   "Fakülte kapışması",
+  "Bölüm kapışması",
   "Niş köşe",
   "Sen ve ESOGÜ",
 ] as const;

@@ -92,6 +92,7 @@ function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
       avgMinutes: 0,
       topArtist: "",
     })),
+    departments: [],
     nicheArtists: [],
   };
 }

@@ -202,6 +202,111 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
   );
 }
 
+/** Bölüm kartında gösterilecek en fazla satır. */
+const DEPARTMENT_CARD_LIMIT = 6;
+
+/** 6b · En çok dinleyen bölüm (fakülte kartının dilinde, somon vurgulu) */
+export function DepartmentCard({ campus }: { campus: CampusStats }) {
+  const ranked = [...campus.departments]
+    .sort((a, b) => b.avgMinutes - a.avgMinutes)
+    .slice(0, DEPARTMENT_CARD_LIMIT);
+  const winner = ranked[0];
+  if (!winner) return null;
+
+  return (
+    <CardShell className="bg-[radial-gradient(120%_70%_at_80%_0%,#55252a_0%,#331618_50%,#1c0c0d_100%)] text-salmon">
+      <Iridescence
+        variant="arc"
+        className="absolute -bottom-[52cqw] -left-[50cqw] -z-10 h-[100cqw] w-[130cqw] opacity-60"
+      />
+
+      <m.div
+        variants={stagger(0.05, 0.05)}
+        initial="hidden"
+        animate="show"
+        className="flex h-full flex-col"
+      >
+        <div className="shrink-0 pt-[4cqw]">
+          <CardLead className="text-[4cqw]! font-normal!">En çok dinleyen bölüm</CardLead>
+          <MaskLine
+            className="headline-x mt-[2cqw]"
+            style={{ fontSize: fitSize(winner.shortName, 13, 88, "cqw") }}
+          >
+            {winner.shortName}
+          </MaskLine>
+          <m.p variants={rise} className="mt-[1cqw] text-[3.6cqw] font-normal text-salmon/80">
+            {winner.facultyShortName}
+          </m.p>
+          <m.div variants={rise} className="mt-[3cqw] flex items-center gap-[3.5cqw]">
+            <div className="size-[14cqw] shrink-0 overflow-hidden rounded-full ring-[0.8cqw] ring-salmon/40">
+              <CoverArt
+                name={winner.topArtist}
+                imageUrl={winner.topArtistImageUrl}
+                fill
+              />
+            </div>
+            <div className="min-w-0">
+              <CountUp
+                value={winner.avgMinutes}
+                format={formatMinutes}
+                delay={0.22}
+                duration={1.1}
+                className="block text-[7.4cqw] font-bold leading-none tracking-tight tabular-nums"
+              />
+              <p className="mt-[1cqw] truncate text-[3.6cqw] font-normal">
+                kişi başı, favorisi {winner.topArtist}
+              </p>
+            </div>
+          </m.div>
+        </div>
+
+        <div className="mt-[6cqw] flex min-h-0 flex-1 flex-col">
+          <p className="mb-[2cqw] text-[3.8cqw] font-normal">
+            Bölümlerin ortalaması ve bir numaraları
+          </p>
+          <m.ol
+            variants={stagger(0.14, 0.04)}
+            className="flex min-h-0 flex-1 flex-col justify-between"
+          >
+            {ranked.map((department, i) => (
+              <m.li
+                key={department.id}
+                variants={stepIn}
+                className="flex flex-1 items-center gap-[3cqw]"
+              >
+                <span className="w-[5cqw] shrink-0 text-[4.4cqw] font-normal tabular-nums">
+                  {i + 1}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span
+                    className="headline-x truncate pb-[0.04em] pt-[0.14em] leading-[1.02]!"
+                    style={{ fontSize: fitSize(department.shortName, 4.4, 62, "cqw") }}
+                  >
+                    {department.shortName}
+                  </span>
+                  <span className="truncate text-[3cqw] font-normal text-salmon/75">
+                    {department.facultyShortName} · {department.topArtist}
+                  </span>
+                </span>
+                <span className="shrink-0 text-right text-[3.6cqw] font-semibold tabular-nums">
+                  {formatMinutes(department.avgMinutes)}
+                </span>
+                <span className="size-[6.4cqw] shrink-0 overflow-hidden rounded-full">
+                  <CoverArt
+                    name={department.topArtist}
+                    imageUrl={department.topArtistImageUrl}
+                    fill
+                  />
+                </span>
+              </m.li>
+            ))}
+          </m.ol>
+        </div>
+      </m.div>
+    </CardShell>
+  );
+}
+
 const STICKER_TILT = [-3, 2.4, 2, -2.6, -2, 2.8, 1.8, -2.2] as const;
 
 /** 7 · Niş köşe */

@@ -61,6 +61,28 @@ export interface FacultyStats {
   topArtistImageUrl?: string;
 }
 
+/**
+ * Bölüm bazında özet. Fakülteyle aynı 10 kişilik gizlilik eşiği uygulanır;
+ * fakültelerin "Diğer bölüm" satırları burada yer almaz.
+ */
+export interface DepartmentStats {
+  /** Kalıcı, URL-dostu kimlik (ör. "bilgisayar-muhendisligi"). */
+  id: string;
+  /** Tam ad (ör. "Bilgisayar Mühendisliği"). */
+  name: string;
+  /** Kartlarda kullanılan kısa ad (ör. "Bilgisayar Müh."). */
+  shortName: string;
+  /** Bağlı olduğu fakültenin kısa adı (ör. "Mühendislik"). */
+  facultyShortName: string;
+  participants: number;
+  /** Katılımcı başına ortalama yıllık dinleme dakikası. */
+  avgMinutes: number;
+  /** Bölümün en çok dinlediği sanatçı. */
+  topArtist: string;
+  /** Bölümün 1 numaralı sanatçısının opsiyonel görseli. */
+  topArtistImageUrl?: string;
+}
+
 /** Yalnızca çok az kişinin top listesinde görünen sanatçı. */
 export interface NicheArtist {
   name: string;
@@ -89,6 +111,8 @@ export interface CampusStats {
   /** Paya göre azalan sırada türler. */
   genres: GenreShare[];
   faculties: FacultyStats[];
+  /** Ortalama dakikaya göre azalan; eşik altı ve "Diğer bölüm" satırları hariç. */
+  departments: DepartmentStats[];
   nicheArtists: NicheArtist[];
 }
 

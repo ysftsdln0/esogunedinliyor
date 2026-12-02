@@ -403,6 +403,74 @@ describe("populated campus", () => {
   });
 });
 
+describe("department stats", () => {
+  const leaderId = fixedUuid("40000000", 1);
+  const runnerUpId = fixedUuid("40000000", 2);
+  let row = 0;
+  /** `count` gönderim; her birinde sanatçılar verilen sırayla (1. sıra ilk öğe). */
+  function members(departmentId: string | null, facultyId: string, count: number, minutes: number, artistIds: string[], flagged = false) {
+    return Array.from({ length: count }, () => {
+      row += 1;
+      return {
+        submission: { ...submission(500 + row, facultyId, flagged), id: fixedUuid("41000000", row), departmentId, minutes },
+        artistIds,
+      };
+    });
+  }
+
+  beforeAll(async () => {
+    await clearStatsFixtures(db);
+    await db.insert(artists).values([
+      { id: leaderId, name: "Bölüm Lideri", nameNorm: "bolum lideri" },
+      { id: runnerUpId, name: "Bölüm İkincisi", nameNorm: "bolum ikincisi" },
+    ]);
+    const people = [
+      // 12 kişi, ort. 20 000 dk; lider sanatçı açık ara.
+      ...members("bilgisayar-muhendisligi", "muhendislik-mimarlik", 12, 20_000, [leaderId]),
+      // Tam eşikte 10 kişi, ort. 30 000 dk; iki sanatçı eşit dinleyici, 1. sıra oyu bağı çözer.
+      ...members("makine-muhendisligi", "muhendislik-mimarlik", 7, 30_000, [runnerUpId, leaderId]),
+      ...members("makine-muhendisligi", "muhendislik-mimarlik", 3, 30_000, [leaderId, runnerUpId]),
+      // İşaretli gönderim ne sayıya ne ortalamaya girer.
+      ...members("makine-muhendisligi", "muhendislik-mimarlik", 1, 500_000, [leaderId], true),
+      // Eşiği geçse de "Diğer bölüm" hikâyede gösterilmez.
+      ...members("muhendislik-mimarlik-diger", "muhendislik-mimarlik", 10, 50_000, [leaderId]),
+      // Eşik altı (9 kişi) bölüm gizli.
+      ...members("kimya", "fen", 9, 60_000, [leaderId]),
+      // Bölüm alanından önceki gönderimler bölüm istatistiğine girmez.
+      ...members(null, "fen", 10, 70_000, [leaderId]),
+    ];
+    await db.insert(submissions).values(people.map(({ submission: value }) => value));
+    await db.insert(submissionArtists).values(people.flatMap(({ submission: value, artistIds }) =>
+      artistIds.map((artistId, index) => ({ submissionId: value.id, artistId, rank: index + 1 }))));
+  });
+
+  afterAll(async () => {
+    await clearStatsFixtures(db);
+  });
+
+  it("publishes departments at the group minimum, hides catch-all rows and picks the leader by rank", async () => {
+    const campus = await computeCampusStats(db, reveal);
+    expect(campus.departments).toEqual([
+      {
+        id: "makine-muhendisligi", name: "Makine Mühendisliği", shortName: "Makine Müh.",
+        facultyShortName: "Mühendislik", participants: 10, avgMinutes: 30_000,
+        topArtist: "Bölüm İkincisi", topArtistImageUrl: undefined,
+      },
+      {
+        id: "bilgisayar-muhendisligi", name: "Bilgisayar Mühendisliği", shortName: "Bilgisayar Müh.",
+        facultyShortName: "Mühendislik", participants: 12, avgMinutes: 20_000,
+        topArtist: "Bölüm Lideri", topArtistImageUrl: undefined,
+      },
+    ]);
+    // Fakülte istatistiği bölümsüz eski satırları saymaya devam eder.
+    expect(campus.faculties.map(({ id }) => id).sort()).toEqual(["fen", "muhendislik-mimarlik"]);
+  });
+
+  it("keeps departments behind the reveal gate", async () => {
+    expect((await computeCampusStats(db, beforeReveal)).departments).toEqual([]);
+  });
+});
+
 afterAll(async () => {
   await close();
 });

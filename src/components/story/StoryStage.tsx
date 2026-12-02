@@ -7,6 +7,7 @@ import {
   TopArtistsCard,
 } from "@/components/story/cards/ArtistCards";
 import {
+  DepartmentCard,
   FacultyCard,
   GenreCard,
   NicheCard,
@@ -85,6 +86,16 @@ export function buildStoryCards(
       tone: "dark",
       accent: "plum",
       render: () => <FacultyCard campus={campus} />,
+    });
+  }
+
+  if (campus.departments.length > 0) {
+    cards.push({
+      id: "departments",
+      label: "En çok dinleyen bölüm",
+      tone: "dark",
+      accent: "wine",
+      render: () => <DepartmentCard campus={campus} />,
     });
   }
 

@@ -14,6 +14,7 @@ const STAGE_GLOW: Record<StoryAccent, string> = {
   indigo: "#2f2878",
   moss: "#1d4630",
   plum: "#4a2153",
+  wine: "#552629",
   deep: "#2a2547",
 };
 
