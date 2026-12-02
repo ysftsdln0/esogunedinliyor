@@ -71,7 +71,10 @@ const faculties: FacultyStats[] = [
 
 /**
  * Demo katılımcı sayıları. Hikâye tipleri fakülte/bölüm katılımcı sayısını taşımaz
- * (fark saldırısı); kampüs toplamları bunlardan hesaplanır.
+ * (fark saldırısı); kampüs toplamları ve tutarlılık bunlardan hesaplanır. Her bölüm
+ * kendi fakültesinin içinde kalır ve fakülte − bölümler artığı 0 ya da ≥ 10'dur
+ * (tamamlayıcı gizleme kuralı, `departmentVisibility`). Ör. Tıp: 156 kişi Tıp bölümü
+ * (ort. 27.880 dk) + 12 kişi "Diğer"/bölümsüz (ort. 21.300 dk) = 168 kişi, ort. 27.410 dk.
  */
 export const demoFacultyParticipants: Readonly<Record<string, number>> = {
   "muhendislik-mimarlik": 312,
@@ -90,7 +93,7 @@ export const demoDepartmentParticipants: Readonly<Record<string, { facultyId: st
   "makine-muhendisligi": { facultyId: "muhendislik-mimarlik", participants: 52 },
   "ozel-egitim": { facultyId: "egitim", participants: 33 },
   hemsirelik: { facultyId: "saglik-bilimleri", participants: 47 },
-  tip: { facultyId: "tip", participants: 96 },
+  tip: { facultyId: "tip", participants: 156 },
 };
 
 /** Gerçek ESOGÜ bölümlerinden örnekler; ortalama dakikaya göre azalan. Sayılar örnektir. */

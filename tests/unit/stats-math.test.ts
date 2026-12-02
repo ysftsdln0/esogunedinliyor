@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { demoCampusStats, demoDepartmentParticipants, demoFacultyParticipants } from "../../src/data/demo";
 import {
   departmentVisibility, GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, topPercent,
   type DepartmentGroup,
@@ -118,3 +119,33 @@ describe("departmentVisibility (complementary suppression)", () => {
   });
 });
 
+describe("demo faculty and department figures", () => {
+  it("are mutually consistent and pass complementary suppression", () => {
+    const faculties = new Map(demoCampusStats.faculties.map((faculty) => [faculty.id, faculty]));
+    const groups = Object.entries(demoDepartmentParticipants).map(([id, group]) => ({ id, ...group }));
+    expect(groups.map(({ id }) => id).sort()).toEqual(demoCampusStats.departments.map(({ id }) => id).sort());
+
+    const visibility = departmentVisibility(groups, new Map(Object.entries(demoFacultyParticipants)));
+    expect([...visibility.values()].every((status) => status === "visible")).toBe(true);
+
+    for (const [facultyId, facultyParticipants] of Object.entries(demoFacultyParticipants)) {
+      const faculty = faculties.get(facultyId);
+      expect(faculty).toBeDefined();
+      const inFaculty = demoCampusStats.departments.filter(({ id }) => demoDepartmentParticipants[id].facultyId === facultyId);
+      for (const department of inFaculty) expect(department.facultyShortName).toBe(faculty?.shortName);
+
+      // Artık grubun (Diğer + bölümsüz) kişi sayısı ve ortalaması makul olmalı.
+      const listed = inFaculty.reduce((sum, { id }) => sum + demoDepartmentParticipants[id].participants, 0);
+      const listedMinutes = inFaculty.reduce((sum, { id, avgMinutes }) => sum + demoDepartmentParticipants[id].participants * avgMinutes, 0);
+      const residual = facultyParticipants - listed;
+      expect(residual).toBeGreaterThanOrEqual(0);
+      if (residual > 0) {
+        const residualAvg = (facultyParticipants * (faculty?.avgMinutes ?? 0) - listedMinutes) / residual;
+        expect(residualAvg).toBeGreaterThan(10_000);
+        expect(residualAvg).toBeLessThan(60_000);
+      }
+    }
+    expect(demoCampusStats.participants)
+      .toBe(Object.values(demoFacultyParticipants).reduce((sum, count) => sum + count, 0));
+  });
+});
