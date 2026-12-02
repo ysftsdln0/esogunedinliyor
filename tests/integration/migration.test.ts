@@ -1,0 +1,126 @@
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const MIGRATIONS = path.resolve("drizzle");
+/** 0004 öncesi son sürüm: görsel taslakları ve parmak izleri hâlâ sunucuda. */
+const LEGACY_TAG = "0003_retention";
+const SCRATCH_DB = `migration_check_${process.pid}`;
+
+interface Journal {
+  entries: { tag: string }[];
+}
+
+function databaseUrl(name: string): string {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? "");
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+
+/** Yalnızca `LEGACY_TAG`'e kadarki migration'ları içeren geçici klasör. */
+async function legacyMigrations(): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), "esoguwrapped-migrations-"));
+  const journal = JSON.parse(await readFile(path.join(MIGRATIONS, "meta/_journal.json"), "utf8")) as Journal;
+  const cut = journal.entries.findIndex(({ tag }) => tag === LEGACY_TAG);
+  if (cut < 0) throw new Error(`${LEGACY_TAG} migration bulunamadı.`);
+  const entries = journal.entries.slice(0, cut + 1);
+  await mkdir(path.join(dir, "meta"));
+  await writeFile(path.join(dir, "meta/_journal.json"), JSON.stringify({ ...journal, entries }));
+  for (const { tag } of entries) await copyFile(path.join(MIGRATIONS, `${tag}.sql`), path.join(dir, `${tag}.sql`));
+  return dir;
+}
+
+const admin = postgres(databaseUrl("postgres"), { max: 1, onnotice: () => {} });
+let client: ReturnType<typeof postgres>;
+let legacyDir = "";
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("Entegrasyon testleri için npm run test:int kullanın.");
+  await admin.unsafe(`drop database if exists ${SCRATCH_DB}`);
+  await admin.unsafe(`create database ${SCRATCH_DB}`);
+  client = postgres(databaseUrl(SCRATCH_DB), { max: 1, onnotice: () => {} });
+  legacyDir = await legacyMigrations();
+});
+
+afterAll(async () => {
+  await client?.end();
+  await admin.unsafe(`drop database if exists ${SCRATCH_DB}`);
+  await admin.end();
+  if (legacyDir) await rm(legacyDir, { recursive: true, force: true });
+});
+
+describe("0004 text submissions migration", () => {
+  it("drops server-side image tables and keeps existing submissions as legacy OCR rows", async () => {
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: legacyDir });
+    expect((await readdir(legacyDir)).filter((name) => name.endsWith(".sql"))).toHaveLength(4);
+
+    const [first, second] = await client<{ id: string }[]>`
+      insert into submissions (token_hash, faculty_id, minutes, top_genre)
+      values (decode(repeat('11', 32), 'hex'), 'fen', 1200, 'Pop'),
+             (decode(repeat('22', 32), 'hex'), 'tip', 3400, null)
+      returning id`;
+    await client`insert into image_hashes (hash, submission_id) values (1, ${first.id}), (2, ${second.id})`;
+    await client`insert into drafts (payload, hashes, expires_at) values ('{}', '{3}', now())`;
+    await client`insert into events (type) values ('parse_ok'), ('parse_fail')`;
+
+    const all = await readdir(MIGRATIONS);
+    expect(all.filter((name) => name.endsWith(".sql")).length).toBeGreaterThan(4);
+    await migrate(db, { migrationsFolder: MIGRATIONS });
+
+    const tables = await client<{ name: string }[]>`
+      select table_name as name from information_schema.tables
+      where table_schema = 'public' and table_name in ('drafts', 'image_hashes')`;
+    expect(tables).toEqual([]);
+
+    const rows = await client<{ id: string; entry_method: string; ocr_corrections: number; content_hash: Buffer | null; minutes: number }[]>`
+      select id, entry_method, ocr_corrections, content_hash, minutes from submissions order by minutes`;
+    expect(rows).toEqual([
+      { id: first.id, entry_method: "ocr", ocr_corrections: 0, content_hash: null, minutes: 1200 },
+      { id: second.id, entry_method: "ocr", ocr_corrections: 0, content_hash: null, minutes: 3400 },
+    ]);
+    // Eski olay satırları yerinde kalır (30 günlük saklama siler); enum değerleri korunur.
+    const [{ count }] = await client<{ count: number }[]>`select count(*)::int as count from events`;
+    expect(count).toBe(2);
+
+    const [defaults] = await client<{ entry_default: string | null; corrections_default: string | null }[]>`
+      select
+        (select column_default from information_schema.columns where table_name = 'submissions' and column_name = 'entry_method') as entry_default,
+        (select column_default from information_schema.columns where table_name = 'submissions' and column_name = 'ocr_corrections') as corrections_default`;
+    expect(defaults).toEqual({ entry_default: null, corrections_default: "0" });
+
+    await expect(db.execute(sql`insert into submissions (token_hash, faculty_id, minutes)
+      values (decode(repeat('33', 32), 'hex'), 'fen', 1)`)).rejects.toMatchObject({ cause: { code: "23502" } });
+  });
+
+  it("enforces the new submission constraints", async () => {
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS });
+    const insert = (values: { token: string; method: string; corrections: number; hash: string | null }) => client`
+      insert into submissions (token_hash, faculty_id, minutes, entry_method, ocr_corrections, content_hash)
+      values (${Buffer.from(values.token, "hex")}, 'fen', 10, ${values.method}, ${values.corrections},
+        ${values.hash === null ? null : Buffer.from(values.hash, "hex")})`;
+    const token = (byte: string) => byte.repeat(32);
+    const hash = "ab".repeat(32);
+
+    await insert({ token: token("41"), method: "ocr", corrections: 20, hash });
+    await expect(insert({ token: token("42"), method: "manual", corrections: 0, hash }))
+      .rejects.toMatchObject({ code: "23505", constraint_name: "submissions_content_hash_unique" });
+    // NULL parmak izleri (eski satırlar) benzersizliği bozmaz.
+    await insert({ token: token("43"), method: "manual", corrections: 0, hash: null });
+    await insert({ token: token("44"), method: "manual", corrections: 0, hash: null });
+
+    await expect(insert({ token: token("45"), method: "vision", corrections: 0, hash: null }))
+      .rejects.toMatchObject({ constraint_name: "submissions_entry_method_values" });
+    await expect(insert({ token: token("46"), method: "ocr", corrections: 21, hash: null }))
+      .rejects.toMatchObject({ constraint_name: "submissions_ocr_corrections_range" });
+    await expect(insert({ token: token("47"), method: "manual", corrections: 1, hash: null }))
+      .rejects.toMatchObject({ constraint_name: "submissions_manual_without_corrections" });
+    await expect(insert({ token: token("48"), method: "ocr", corrections: 0, hash: "ab" }))
+      .rejects.toMatchObject({ constraint_name: "submissions_content_hash_length" });
+  });
+});

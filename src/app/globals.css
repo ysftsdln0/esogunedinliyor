@@ -1,0 +1,344 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-lime: #c6f432;
+  --color-pink: #ff4fb6;
+  --color-blue: #3d2bff;
+  --color-orange: #ff7a1a;
+  --color-ink: #0b0b0b;
+  --color-paper: #f4f1ea;
+
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-archivo), "Arial Narrow", ui-sans-serif, sans-serif;
+  --font-display-wide: var(--font-archivo-wide), ui-sans-serif, sans-serif;
+
+  --animate-marquee: marquee 20s linear infinite;
+  --animate-marquee-reverse: marquee-reverse 26s linear infinite;
+  --animate-eq: eq 0.72s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+  --animate-spin-slow: spin-slow 22s linear infinite;
+  --animate-spin-vinyl: spin-slow 6s linear infinite;
+  --animate-spin-reverse: spin-reverse 28s linear infinite;
+  --animate-float: float-y 4.6s ease-in-out infinite alternate;
+  --animate-float-slow: float-y 6.4s ease-in-out infinite alternate;
+  --animate-rock: rock 3.8s ease-in-out infinite alternate;
+  --animate-pulse-ring: pulse-ring 3.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  --animate-twinkle: twinkle 2.4s ease-in-out infinite alternate;
+  --animate-wave-slide: wave-slide 9s linear infinite;
+  --animate-bounce-gentle: bounce-gentle 2.4s ease-in-out infinite;
+  --animate-cta-pulse: cta-pulse 2.2s ease-in-out infinite;
+  --animate-tick-pop: tick-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-cover-in: cover-in 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-vinyl-in: vinyl-in 850ms cubic-bezier(0.22, 1, 0.36, 1) 280ms backwards;
+  --animate-hero-line: hero-line 480ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-hero-rise: hero-rise 440ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-hero-header: hero-header 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-hero-underline: hero-underline 520ms cubic-bezier(0.22, 1, 0.36, 1) 300ms backwards;
+  --animate-hero-burst: hero-burst 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+
+  @keyframes marquee {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(-50%, 0, 0);
+    }
+  }
+
+  @keyframes marquee-reverse {
+    from {
+      transform: translate3d(-50%, 0, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes eq {
+    from {
+      transform: scaleY(0.18);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+
+  @keyframes spin-slow {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes spin-reverse {
+    from {
+      transform: rotate(360deg);
+    }
+    to {
+      transform: rotate(0deg);
+    }
+  }
+
+  @keyframes float-y {
+    from {
+      transform: translate3d(0, -6px, 0);
+    }
+    to {
+      transform: translate3d(0, 6px, 0);
+    }
+  }
+
+  @keyframes rock {
+    from {
+      transform: rotate(-2.5deg) translate3d(0, -2px, 0);
+    }
+    to {
+      transform: rotate(2.5deg) translate3d(0, 2px, 0);
+    }
+  }
+
+  @keyframes pulse-ring {
+    0% {
+      transform: scale(0.76);
+      opacity: 0.7;
+    }
+    70% {
+      opacity: 0.16;
+    }
+    100% {
+      transform: scale(1.24);
+      opacity: 0;
+    }
+  }
+
+  @keyframes twinkle {
+    from {
+      transform: scale(0.72) rotate(-12deg);
+      opacity: 0.55;
+    }
+    to {
+      transform: scale(1.12) rotate(12deg);
+      opacity: 1;
+    }
+  }
+
+  @keyframes wave-slide {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(-50%, 0, 0);
+    }
+  }
+
+  @keyframes bounce-gentle {
+    0%,
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+    50% {
+      transform: translate3d(0, -4px, 0);
+    }
+  }
+
+  @keyframes cta-pulse {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.04);
+    }
+  }
+
+  @keyframes tick-pop {
+    from {
+      transform: translate3d(0, -6px, 0) scale(1.08);
+      opacity: 0.72;
+    }
+    to {
+      transform: translate3d(0, 0, 0) scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes cover-in {
+    from {
+      transform: translate3d(0, 14px, 0) scale(0.94);
+    }
+    to {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes vinyl-in {
+    from {
+      transform: translate3d(-24px, 0, 0) rotate(-65deg);
+      opacity: 0;
+    }
+    to {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+      opacity: 1;
+    }
+  }
+
+  @keyframes hero-line {
+    from {
+      transform: translate3d(0, 14px, 0) rotate(1deg);
+    }
+    to {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+  }
+
+  @keyframes hero-rise {
+    from {
+      transform: translate3d(0, 12px, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes hero-header {
+    from {
+      transform: translate3d(0, -10px, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes hero-underline {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes hero-burst {
+    from {
+      transform: scale(0.55) rotate(-32deg);
+    }
+    to {
+      transform: scale(1) rotate(0deg);
+    }
+  }
+
+  @keyframes scroll-reveal-up {
+    from {
+      opacity: 0.2;
+      transform: translate3d(0, 22px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes scroll-reveal-left {
+    from {
+      opacity: 0.2;
+      transform: translate3d(-22px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes confetti-fall {
+    0% {
+      transform: translate3d(0, 0, 0) rotate(0deg) scale(0.4);
+      opacity: 0;
+    }
+    20% {
+      opacity: 1;
+    }
+    50% {
+      transform: translate3d(var(--cx-mid, 0px), var(--cy-mid, 80px), 0)
+        rotate(var(--cr-mid, 90deg)) scale(1.15);
+      opacity: 1;
+    }
+    100% {
+      transform: translate3d(var(--cx, 0px), var(--cy, 180px), 0)
+        rotate(var(--cr, 180deg)) scale(0.9);
+      opacity: 0;
+    }
+  }
+}
+
+/* Archivo: dar genişlik (wdth 68 örneği), en kalın ağırlık, sıkı satır aralığı. */
+@utility headline {
+  font-family: var(--font-display);
+  font-weight: 900;
+  line-height: 0.86;
+  letter-spacing: -0.015em;
+}
+
+@utility headline-wide {
+  font-family: var(--font-display-wide);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+}
+
+@utility stage {
+  container-type: size;
+}
+
+html {
+  background: var(--color-ink);
+  color: var(--color-paper);
+  -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01";
+}
+
+::selection {
+  background: var(--color-lime);
+  color: var(--color-ink);
+}
+
+.confetti-piece {
+  animation-name: confetti-fall;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .scroll-reveal {
+      animation: scroll-reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+
+    .scroll-reveal-left {
+      animation: scroll-reveal-left linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti-burst {
+    display: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

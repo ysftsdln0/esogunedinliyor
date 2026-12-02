@@ -1,0 +1,809 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  devices,
+  expect,
+  test,
+  webkit,
+  type Browser,
+  type Page,
+  type Request,
+} from "@playwright/test";
+import { PERSONAL_CARD_PATH } from "./reveal-fixture";
+import {
+  expectRecordedShareValid,
+  expectShareProducesPng,
+  getRecordedShareCalls,
+  installMobileShareStub,
+  setMobileShareStubMode,
+} from "./share-helpers";
+
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "e2e-admin-pass-2026";
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
+const OCR_FIXTURES_DIR = resolve(process.cwd(), "tests", "fixtures", "ocr");
+const ocrFixture = (name: string) => resolve(OCR_FIXTURES_DIR, name);
+
+const WRAPPED = {
+  artists: ["E2E Grup Bir", "E2E Grup İki", "E2E Grup Üç"],
+  tracks: [
+    { title: "E2E Şarkı Bir", artist: "E2E Grup Bir" },
+    { title: "E2E Şarkı İki", artist: "E2E Grup İki" },
+  ],
+  minutes: "31415",
+};
+
+/**
+ * Sunucu e2e'de `TRUST_PROXY=1` ile çalışır; her bağlam kendi `X-Real-IP`'siyle
+ * ayrı hız sınırı kovası kullanır (Nginx'in yazdığı başlığı taklit eder).
+ */
+function uploadContext(browser: Browser, ip: string) {
+  return browser.newContext({ extraHTTPHeaders: { "x-real-ip": ip } });
+}
+
+async function goToManualEntry(page: Page, facultyId: string) {
+  await page.goto("/yukle");
+  await page.locator("#faculty-select").selectOption(facultyId);
+  await page.getByRole("button", { name: "Devam et" }).click();
+  await page.getByRole("button", { name: "Elle gireceğim" }).click();
+  await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
+}
+
+async function fillWrapped(page: Page) {
+  for (const [index, artist] of WRAPPED.artists.entries()) {
+    if (index > 0) await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
+    await page.getByLabel(`${index + 1}. sanatçı`, { exact: true }).fill(artist);
+  }
+  for (const [index, track] of WRAPPED.tracks.entries()) {
+    await page.getByRole("button", { name: "+ Şarkı ekle" }).click();
+    await page.getByLabel(`${index + 1}. şarkı adı`).fill(track.title);
+    await page.getByLabel(`${index + 1}. şarkının sanatçısı`).fill(track.artist);
+  }
+  await page.locator("#review-minutes").fill(WRAPPED.minutes);
+  await page.locator("#kvkk-consent").check();
+}
+
+/** ALTCHA kutusu kendi sunucumuzdan meydan okumayı alıp tarayıcıda çözene kadar bekler. */
+async function expectBotCheckVerified(page: Page) {
+  await expect(page.getByTestId("bot-check")).toHaveAttribute("data-state", "verified", { timeout: 15_000 });
+}
+
+/** Server Action gövdeleri yalnızca metin taşımalı: görsel baytı ve büyük gövde yok. */
+function recordPostBodies(page: Page): Buffer[] {
+  const bodies: Buffer[] = [];
+  page.on("request", (request: Request) => {
+    if (request.method() === "POST") bodies.push(request.postDataBuffer() ?? Buffer.alloc(0));
+  });
+  return bodies;
+}
+
+test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
+  test("ana sayfa CTA görünür ve telefona tıklayınca hikâye başlar", async ({ page }) => {
+    await page.goto("/");
+
+    const uploadLink = page.getByRole("link", { name: "Wrapped’ını yükle" });
+    await expect(uploadLink).toBeVisible();
+    await expect(uploadLink).toHaveAttribute("href", "/yukle");
+
+    // Açılış öncesi katılım panelinde 0 dk / 0 yıl yerine bekleme metni görünmeli.
+    await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
+    await expect(
+      page.getByText("Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak."),
+    ).toBeVisible();
+    await expect(page.getByText("Toplam 0 dakika")).toHaveCount(0);
+
+    // Telefona tıkla ve hikâyeyi başlat.
+    const phoneButton = page.getByRole("button", { name: "Hikâyeyi oynat" });
+    await phoneButton.scrollIntoViewIfNeeded();
+    await phoneButton.click();
+
+    await expect(
+      page.getByRole("region", { name: "ESOGÜ kampüs hikâyesi" }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Hikâyeyi kapat" })).toBeVisible();
+  });
+
+  test("/kvkk sayfası veri sorumlusu ve aktarım bilgilerini gösterir", async ({ page }) => {
+    await page.goto("/kvkk");
+
+    await expect(
+      page.getByRole("heading", { name: "Verilerini nasıl işliyoruz?" }),
+    ).toBeVisible();
+    await expect(page.getByText("ESOGÜ Müzik Kulübü").first()).toBeVisible();
+    await expect(page.getByText("kvkk@example.com").first()).toBeVisible();
+    await expect(page.getByText(/Anthropic/)).toHaveCount(0);
+    await expect(
+      page.getByText(/Ekran görüntülerin cihazından çıkmaz; tarayıcında okunur ve sunucuya\s+gönderilmez\./),
+    ).toBeVisible();
+    await expect(page.getByText(/Spotify katalog araması/)).toBeVisible();
+    await expect(page.getByText(/Tarayıcın yalnızca bu sitenin kendi sunucusuyla konuşur/)).toBeVisible();
+    await expect(page.getByText(/kendi\s+sunucumuzda çalışan ALTCHA/)).toBeVisible();
+    await expect(page.getByText(/Turnstile|\(ABD\)/)).toHaveCount(0);
+    await expect(page.getByText(/Okuma taslakları|algısal/)).toHaveCount(0);
+    await expect(page.getByText(/KVKK Madde 11/)).toBeVisible();
+  });
+
+  test("/yukle 360px mobilde adım etiketlerini kesmez, doğrulama kutusu taşmaz ve odak taşır", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto("/yukle");
+
+    const stepLabels = page.getByTestId("step-label");
+    await expect(stepLabels).toHaveCount(3);
+    for (let i = 0; i < 3; i += 1) {
+      await expect(stepLabels.nth(i)).toBeVisible();
+    }
+    await expect(async () => {
+      const labelMetrics = await stepLabels.evaluateAll((elements) =>
+        elements.map((el) => ({
+          text: el.textContent?.trim() ?? "",
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+        })),
+      );
+      for (const metric of labelMetrics) {
+        expect(metric.clientWidth).toBeGreaterThan(0);
+        expect(metric.scrollWidth).toBeLessThanOrEqual(metric.clientWidth);
+      }
+    }).toPass();
+
+    await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    const step2Heading = page.getByRole("heading", { name: "Wrapped’ın" });
+    await expect(step2Heading).toBeFocused();
+    await expect(step2Heading).toHaveAttribute("tabindex", "-1");
+    await expect(page.locator('[aria-live="polite"]').first()).toHaveText(
+      "Adım 2 / 3: Wrapped’ın",
+    );
+    await expect(page.getByText(/Ekran görüntülerin cihazından çıkmaz/)).toBeVisible();
+    await page.getByRole("button", { name: "Elle gireceğim" }).click();
+
+    const step3Heading = page.getByRole("heading", { name: "Kontrol et" });
+    await expect(step3Heading).toBeFocused();
+    await expect(step3Heading).toHaveAttribute("tabindex", "-1");
+    await expect(page.locator('[aria-live="polite"]').first()).toHaveText(
+      "Adım 3 / 3: Kontrol et",
+    );
+    await expectBotCheckVerified(page);
+    const botCheck = page.getByTestId("bot-check");
+    await expect(async () => {
+      const box = await botCheck.boundingBox();
+      const widgetBox = await botCheck.locator("altcha-widget").boundingBox();
+      expect(box).not.toBeNull();
+      expect(widgetBox).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+      expect(widgetBox!.x + widgetBox!.width).toBeLessThanOrEqual(box!.x + box!.width + 0.5);
+      const pageOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      expect(pageOverflow).toBe(false);
+    }).toPass();
+  });
+
+  test("/yukle KVKK onayı olmadan gönder düğmesi kapalı kalır", async ({ page }) => {
+    await goToManualEntry(page, "muhendislik-mimarlik");
+    await expectBotCheckVerified(page);
+
+    const consentCheckbox = page.locator("#kvkk-consent");
+    const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
+    await expect(consentCheckbox).not.toBeChecked();
+    await expect(submitButton).toBeDisabled();
+
+    await consentCheckbox.check();
+    await expect(submitButton).toBeEnabled();
+  });
+
+  test("/yukle elle giriş mutlu yolu, /sen/[token], tekrar gönderim ve kopya içerik reddi", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.61");
+    const page = await context.newPage();
+    const postBodies = recordPostBodies(page);
+
+    // 1. Mutlu yol: Adım 1 → Adım 2 (elle) → Adım 3 → Kişisel kart
+    await page.goto("/yukle");
+    await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await page.getByRole("button", { name: "3. sınıf" }).click();
+    await page.getByRole("button", { name: "Devam et" }).click();
+    await page.getByRole("button", { name: "Elle gireceğim" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
+    await expect(page.locator("#review-minutes")).toHaveValue("");
+    await fillWrapped(page);
+
+    await expectBotCheckVerified(page);
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+
+    // Başarı ekranı
+    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    await expect(
+      page.getByRole("status").getByText("Kampüs hikâyesi 12 Aralık 20:00'de açılıyor"),
+    ).toBeVisible();
+
+    const cardPathInput = page.getByLabel("Kişisel kart bağlantısı");
+    const cardPath = await cardPathInput.inputValue();
+    expect(cardPath).toMatch(/^\/sen\/[A-Za-z0-9_-]{32,}$/);
+
+    // Gönderim yalnızca onaylanan metni taşır: görsel imzası yok, gövdeler küçük.
+    expect(postBodies.length).toBeGreaterThan(0);
+    for (const body of postBodies) {
+      expect(body.length).toBeLessThan(20 * 1024);
+      expect(body.includes(PNG_SIGNATURE)).toBe(false);
+    }
+
+    await page.getByRole("button", { name: "Linki kopyala" }).click();
+    await expect(page.getByRole("button", { name: "Kopyalandı" })).toBeVisible();
+
+    // 2. /sen/[token] sayfası
+    await page.getByRole("link", { name: "Kart sayfana git" }).click();
+    await expect(page).toHaveURL(new RegExp(`${cardPath}$`));
+    const personalCard = page.getByRole("region", { name: "Kişisel ESOGÜ Wrapped kartın" });
+    await expect(personalCard.getByText(WRAPPED.artists[0]).first()).toBeVisible();
+    await expect(
+      personalCard.getByText("Kampüs sırası açılışta belli olacak"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("status").getByText("Kampüs hikâyesi 12 Aralık 20:00'de açılıyor"),
+    ).toBeVisible();
+
+    // 3. Ana sayfada artık "Kartını gör" görünmeli
+    await page.goto("/");
+    const ownCardLink = page.getByRole("link", { name: "Kartını gör" });
+    await expect(ownCardLink).toBeVisible();
+    await expect(ownCardLink).toHaveAttribute("href", cardPath);
+
+    // 4. Aynı cihazdan tekrar gönderim → already_submitted + kart bağlantısı
+    await goToManualEntry(page, "tip");
+    await expect(page.getByText("Bu cihazdan zaten gönderim yaptın.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Kartını gör" })).toHaveAttribute(
+      "href",
+      cardPath,
+    );
+    await page.getByLabel("1. sanatçı", { exact: true }).fill("E2E Başka Grup");
+    await page.locator("#review-minutes").fill("100");
+    await page.locator("#kvkk-consent").check();
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+
+    await expect(
+      page.getByText("Bu cihazdan zaten gönderim yaptın. Kartın burada."),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Kartını gör →" })).toHaveAttribute(
+      "href",
+      cardPath,
+    );
+
+    await context.close();
+
+    // 5. Yeni cihazda (çerezsiz) aynı sıralı içerik → duplicate_submission reddi
+    const freshContext = await uploadContext(browser, "203.0.113.62");
+    const freshPage = await freshContext.newPage();
+    await goToManualEntry(freshPage, "fen");
+    await fillWrapped(freshPage);
+    await freshPage.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+
+    await expect(
+      freshPage.getByRole("alert").getByText("Bu Wrapped daha önce gönderilmiş."),
+    ).toBeVisible();
+    await expect(freshPage.getByRole("heading", { name: "Wrapped’ın eklendi" })).toHaveCount(0);
+
+    await freshContext.close();
+  });
+
+  test("/yukle tarayıcıda OCR yolu: sentetik fixture okuma, düzenleme, ocrCorrections ve ağ gizliliği", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.71");
+    const page = await context.newPage();
+
+    const networkUrls: string[] = [];
+    const requestBodies: Buffer[] = [];
+    const actionBodies: string[] = [];
+
+    page.on("request", (request: Request) => {
+      const url = request.url();
+      if (url.startsWith("http://") || url.startsWith("https://")) {
+        networkUrls.push(url);
+      }
+      const body = request.postDataBuffer();
+      if (body && body.length > 0) {
+        requestBodies.push(body);
+      }
+      if (request.method() === "POST" && request.headers()["next-action"]) {
+        actionBodies.push((body ?? Buffer.alloc(0)).toString("utf8"));
+      }
+    });
+
+    await page.goto("/yukle");
+    const expectedOrigin = new URL(page.url()).origin;
+
+    // Sayfa ilk yüklenirken OCR varlıkları indirilmemeli (dinamik import).
+    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(false);
+
+    await page.locator("#faculty-select").selectOption("muhendislik-mimarlik");
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    await expect(page.getByText("Görsellerin telefonundan çıkmaz")).toBeVisible();
+    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(false);
+
+    // Gerçek tesseract.js ile tarayıcıda 3 sentetik Wrapped kartını oku.
+    await page
+      .locator("#wrapped-images-input")
+      .setInputFiles([
+        ocrFixture("tr-top-artists.png"),
+        ocrFixture("tr-top-songs.png"),
+        ocrFixture("tr-minutes-genre.png"),
+      ]);
+
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
+      timeout: 45_000,
+    });
+    await expect(page.getByText("Görselden okundu")).toBeVisible();
+
+    // OCR varlıkları aynı origin'den yüklendi.
+    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(true);
+
+    // Ön doldurulan alanları doğrula.
+    await expect(page.locator("#review-minutes")).toHaveValue("48275");
+    await expect(page.locator("#review-genre")).toHaveValue("Anadolu Rock");
+    const firstArtistInput = page.getByLabel("1. sanatçı", { exact: true });
+    const originalFirstArtist = await firstArtistInput.inputValue();
+    expect(originalFirstArtist).toBe("Kuzey Rüzgarı");
+    await expect(page.getByLabel("1. şarkı adı")).toHaveValue("Gece Feneri");
+    await expect(page.getByLabel("1. şarkının sanatçısı")).toHaveValue("Kuzey Rüzgarı");
+
+    // Tek bir alanı düzenle → ocrCorrections = 1 olmalı.
+    await firstArtistInput.fill(`${originalFirstArtist} Akustik`);
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+
+    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    const cardPath = await page.getByLabel("Kişisel kart bağlantısı").inputValue();
+    expect(cardPath).toMatch(/^\/sen\/[A-Za-z0-9_-]{32,}$/);
+
+    // Sunucu isteği entryMethod:"ocr" ve ocrCorrections:1 içermeli.
+    expect(actionBodies.length).toBeGreaterThan(0);
+    const submitBody = actionBodies.find((body) => body.includes('"entryMethod":"ocr"'));
+    expect(submitBody).toBeDefined();
+    expect(submitBody).toContain('"ocrCorrections":1');
+
+    // Ağ gizliliği: tüm HTTP(S) istekleri aynı origin'e, PNG/JPEG imzası yok, < 20 KB.
+    for (const url of networkUrls) {
+      expect(new URL(url).origin).toBe(expectedOrigin);
+    }
+    for (const body of requestBodies) {
+      expect(body.length).toBeLessThan(20 * 1024);
+      expect(body.includes(PNG_SIGNATURE)).toBe(false);
+      expect(body.includes(JPEG_SIGNATURE)).toBe(false);
+    }
+
+    await context.close();
+  });
+
+  test("/yukle düşük güven ve eksik zorunlu alan işaretlerini gösterir, istemci doğrulaması geçersiz formu engeller", async ({
+    browser,
+  }) => {
+    // Gerçek tesseract.js ile tarayıcıda kesin olarak `confidence: "low"` üreten
+    // ve eksik şarkı sanatçısı içeren sentetik bir kart üret.
+    const cardPage = await browser.newPage({ viewport: { width: 900, height: 1500 } });
+    await cardPage.setContent(`<!doctype html>
+      <html><body style="margin:0;background:#101418;color:#fff;font-family:Georgia,serif;padding:88px 72px;">
+        <div style="font-size:28px;font-weight:700;color:#1ED760;margin-bottom:18px;font-family:Arial,sans-serif;">2026 WRAPPED</div>
+        <h1 style="font-size:48px;font-weight:800;margin:0 0 36px;font-family:Arial,sans-serif;">En çok dinlediğin sanatçılar</h1>
+        <div style="font-size:42px;font-weight:700;line-height:1.65;">
+          <div>!. Kuzey Rüzgarı</div>
+          <div>2. Mavi İstasyon</div>
+        </div>
+        <h2 style="font-size:44px;font-weight:800;margin:56px 0 28px;font-family:Arial,sans-serif;">En çok dinlediğin şarkılar</h2>
+        <div style="font-size:42px;font-weight:700;line-height:1.65;">
+          <div>1. Gece Feneri</div>
+        </div>
+        <div style="margin-top:64px;font-size:34px;font-weight:700;color:#B3B3B3;font-family:Arial,sans-serif;">Dinleme dakikası</div>
+        <div style="font-size:70px;font-weight:900;color:#1ED760;">34.82O dakika</div>
+      </body></html>`);
+    const lowConfidencePng = await cardPage.screenshot({ type: "png" });
+    await cardPage.close();
+
+    const context = await uploadContext(browser, "203.0.113.72");
+    const page = await context.newPage();
+
+    // Yalnızca gönderim action'ı sayılır; ALTCHA meydan okuması da bir Server Action'dır.
+    let submitActionCalls = 0;
+    page.on("request", (request: Request) => {
+      if (request.method() === "POST" && request.headers()["next-action"]
+        && (request.postData() ?? "").includes("botCheckPayload")) {
+        submitActionCalls += 1;
+      }
+    });
+
+    await page.goto("/yukle");
+    await page.locator("#faculty-select").selectOption("fen");
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    await page.locator("#wrapped-images-input").setInputFiles({
+      name: "noisy-card.png",
+      mimeType: "image/png",
+      buffer: lowConfidencePng,
+    });
+
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
+      timeout: 45_000,
+    });
+
+    // Renk dışında metin/ikon ve aria-describedby ile düşük güven + eksik alan işaretleri görünür.
+    await expect(page.getByTestId("ocr-attention-banner")).toBeVisible();
+    const lowBadges = page.getByTestId("low-confidence-badge");
+    await expect(lowBadges.first()).toBeVisible();
+    await expect(lowBadges.first()).toContainText("Kontrol et");
+
+    const lowInput = page.locator('input[data-confidence="low"]').first();
+    await expect(lowInput).toBeVisible();
+    const describedBy = await lowInput.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+
+    const missingBadges = page.getByTestId("missing-required-badge");
+    await expect(missingBadges.first()).toBeVisible();
+    await expect(missingBadges.first()).toContainText("Sanatçı eksik");
+
+    // Satır sıralaması çalışmalı.
+    const artist1Before = await page.getByLabel("1. sanatçı", { exact: true }).inputValue();
+    const artist2Before = await page.getByLabel("2. sanatçı", { exact: true }).inputValue();
+    await page.getByRole("button", { name: "2. sanatçıyı yukarı taşı" }).click();
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveValue(artist2Before);
+    await expect(page.getByLabel("2. sanatçı", { exact: true })).toHaveValue(artist1Before);
+
+    // Eksik şarkı sanatçıları varken gönderime basılınca istemci doğrulaması durdurmalı (sunucuya istek yok).
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+
+    await expect(page.getByText("Bu alan boş olamaz.").first()).toBeVisible();
+    expect(submitActionCalls).toBe(0);
+
+    await context.close();
+  });
+
+  test("/yukle OCR sırasında iptal çalışır ve HEIC dosyası Türkçe uyarıyla reddedilir", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.73");
+    const page = await context.newPage();
+
+    // Dil dosyasını kısa süre geciktirerek ilerleme ve iptal düğmesini kararlı biçimde yakala.
+    await page.route("**/ocr/lang/**", async (route) => {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 1200));
+      await route.continue();
+    });
+
+    await page.goto("/yukle");
+    await page.locator("#faculty-select").selectOption("tip");
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    await page
+      .locator("#wrapped-images-input")
+      .setInputFiles([
+        ocrFixture("tr-top-artists.png"),
+        ocrFixture("tr-top-songs.png"),
+        ocrFixture("tr-minutes-genre.png"),
+      ]);
+
+    const progressPanel = page.getByTestId("ocr-progress-panel");
+    await expect(progressPanel).toBeVisible();
+    await page.getByRole("button", { name: "İptal et" }).click();
+
+    await expect(progressPanel).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
+    await expect(page.getByText("Görsel okuma iptal edildi.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tekrar oku" })).toBeVisible();
+
+    // Temizle ve HEIC dosya seç → Türkçe uyarı + elle giriş yedek düğmesi.
+    await page.getByRole("button", { name: "Temizle" }).click();
+    await page.locator("#wrapped-images-input").setInputFiles({
+      name: "wrapped-foto.heic",
+      mimeType: "image/heic",
+      buffer: Buffer.from("fake-heic-content"),
+    });
+
+    await expect(
+      page.getByRole("alert").getByText(/HEIC\/HEIF biçimi tarayıcıda okunamıyor/),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Bilgileri elle gir" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
+    await expect(page.locator("#review-minutes")).toHaveValue("");
+
+    await context.close();
+  });
+
+  for (const token of ["gecersiz-token-ornek", "z".repeat(43)]) {
+    test(`/sen returns HTTP 404 for ${token.length === 43 ? "unknown" : "malformed"} tokens`, async ({ page }) => {
+      const response = await page.goto(`/sen/${token}`);
+      expect(response?.status()).toBe(404);
+      await expect(page.getByRole("heading", { name: "Bu kart bulunamadı" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Kampüs hikâyesi" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "KVKK Aydınlatma Metni" })).toBeVisible();
+    });
+  }
+
+  test("/hikaye açılış öncesinde sıralama sızdırmaz ve 0 dk göstermez", async ({ page }) => {
+    await page.goto("/hikaye");
+
+    await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
+    await expect(page.getByText("Açılışta açıklanacak")).toBeVisible();
+    await expect(page.getByText("0 dk")).toHaveCount(0);
+
+    // Sonraki karta geçince kişisel kart gelir, kampüs #1 kartı görünmez.
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByText("Kampüsün bir numarası")).toHaveCount(0);
+    await expect(page.getByText("Sen ve ESOGÜ · 2026")).toBeVisible();
+    await expect(page.getByText("Kampüsün ilk 5 sanatçısı")).toHaveCount(0);
+    await expect(page.getByText("Kampüs listesi 12 Aralık 20:00'de açılıyor")).toHaveCount(1);
+  });
+
+  test("/panel oturumsuz yönlendirir, giriş + veriler + flag değiştirme çalışır", async ({
+    page,
+  }) => {
+    // Oturumsuz erişim → /panel/giris
+    await page.goto("/panel");
+    await expect(page).toHaveURL(/\/panel\/giris$/);
+
+    // Yanlış parola reddi
+    await page.locator("#admin-password").fill("yanlis-parola");
+    await page.getByRole("button", { name: "Giriş yap" }).click();
+    await expect(page.getByText("Parola hatalı.")).toBeVisible();
+
+    // Doğru parola ile giriş
+    await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Giriş yap" }).click();
+    await expect(page).toHaveURL(/\/panel$/);
+
+    // Panel bölümleri
+    await expect(page.getByText("Toplam gönderim")).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: "Son 72 saatin saatlik gönderim grafiği" }),
+    ).toBeVisible();
+    await expect(page.getByText("Hat sağlığı (son 24 saat)")).toBeVisible();
+    await expect(page.getByText("Fakülte dağılımı")).toBeVisible();
+    await expect(page.getByText("< 10 (gizli)").first()).toBeVisible();
+    await expect(page.getByText("Canlı Top 10 Sanatçı")).toBeVisible();
+    await expect(page.getByText("Canlı Top 10 Şarkı")).toBeVisible();
+
+    // Flag değiştirme + kalıcılık
+    const firstNormalRow = page
+      .locator("tbody tr[data-submission-id]")
+      .filter({ hasText: "Normal" })
+      .first();
+    const submissionId = await firstNormalRow.getAttribute("data-submission-id");
+    expect(submissionId).toBeTruthy();
+
+    await firstNormalRow.getByRole("button", { name: "İşaretle" }).click();
+
+    const targetRow = page.locator(`tr[data-submission-id="${submissionId}"]`);
+    await expect(targetRow.getByText("İşaretli")).toBeVisible();
+    await expect(
+      targetRow.getByRole("button", { name: "İşareti kaldır" }),
+    ).toBeVisible();
+
+    // Yenileme sonrası kalıcı olmalı
+    await page.reload();
+    const reloadedRow = page.locator(`tr[data-submission-id="${submissionId}"]`);
+    await expect(reloadedRow.getByText("İşaretli")).toBeVisible();
+
+    // İşareti geri kaldır
+    await reloadedRow.getByRole("button", { name: "İşareti kaldır" }).click();
+    await expect(reloadedRow.getByText("Normal")).toBeVisible();
+
+    // Çıkış yap → tekrar /panel erişimi yönlendirmeli
+    await page.getByRole("button", { name: "Çıkış yap" }).click();
+    await expect(page).toHaveURL(/\/panel\/giris$/);
+    await page.goto("/panel");
+    await expect(page).toHaveURL(/\/panel\/giris$/);
+  });
+
+  test("/sen/<token> ve /hikaye paylaşım düğmeleri geçerli PNG indirir", async ({ page }) => {
+    await page.goto(PERSONAL_CARD_PATH);
+    await expectShareProducesPng(page);
+
+    await page.goto("/hikaye");
+    await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expectShareProducesPng(page);
+  });
+
+  test("paylaşım görseli zaman aşımında Türkçe hata gösterir ve tekrar dene ile kurtarır", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await page.goto(PERSONAL_CARD_PATH);
+    await page.waitForLoadState("networkidle");
+
+    let releaseBlocked: () => void = () => {};
+    const blocked = new Promise<void>((resolveBlocked) => {
+      releaseBlocked = resolveBlocked;
+    });
+    await page.route("**/_next/static/media/*.woff2", async (route) => {
+      await blocked;
+      await route.continue().catch(() => undefined);
+    });
+
+    const fontFetchPromise = page.waitForRequest("**/_next/static/media/*.woff2");
+    const shareButton = page.getByRole("button", { name: "Story’de paylaş" });
+    await shareButton.click();
+    await expect(page.getByRole("button", { name: "Hazırlanıyor" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await fontFetchPromise;
+
+    await page.clock.fastForward(15_100);
+
+    const retryButton = page.getByRole("button", {
+      name: "Görsel hazırlanamadı. Tekrar dene.",
+    });
+    await expect(retryButton).toBeVisible();
+    await expect(page.getByText("Görsel hazırlama zaman aşımına uğradı.")).toBeVisible();
+
+    releaseBlocked();
+    await page.unroute("**/_next/static/media/*.woff2");
+    await page.clock.resume();
+
+    await expectShareProducesPng(page, "Görsel hazırlanamadı. Tekrar dene.");
+  });
+
+  test("WebKit üzerinde /sen/<token> ve /hikaye paylaşım düğmeleri geçerli PNG indirir", async ({
+    baseURL,
+  }) => {
+    test.skip(!existsSync(webkit.executablePath()), "Playwright WebKit ikilisi kurulu değil.");
+    const browser = await webkit.launch({ headless: true, channel: undefined });
+    try {
+      const context = await browser.newContext({
+        baseURL,
+        acceptDownloads: true,
+        locale: "tr-TR",
+        timezoneId: "Europe/Istanbul",
+      });
+      const page = await context.newPage();
+
+      await page.goto(PERSONAL_CARD_PATH);
+      await expectShareProducesPng(page);
+
+      await page.goto("/hikaye");
+      await expect(page.getByText("ESOGÜ’lü katıldı")).toBeVisible();
+      await page.keyboard.press("ArrowRight");
+      await expectShareProducesPng(page);
+
+      await context.close();
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("mobil dokunmatik paylaşım ön-render sonrası tek dokunuşta aktif kullanıcı aktivasyonuyla paylaşır, iptal ve NotAllowedError durumlarını yönetir", async ({
+    browser,
+  }) => {
+    const iphone = devices["iPhone 13"];
+    const context = await browser.newContext({
+      viewport: iphone.viewport,
+      userAgent: iphone.userAgent,
+      deviceScaleFactor: iphone.deviceScaleFactor,
+      isMobile: iphone.isMobile,
+      hasTouch: iphone.hasTouch,
+    });
+    await installMobileShareStub(context);
+    const page = await context.newPage();
+
+    try {
+      await page.goto(PERSONAL_CARD_PATH);
+      const shareButton = page.getByRole("button", { name: "Story’de paylaş" });
+      await expect(shareButton).toBeVisible();
+      await expect(shareButton).toHaveAttribute("data-share-ready", "true", {
+        timeout: 20_000,
+      });
+
+      // İptal (AbortError) → sessizce bekleme durumuna döner
+      await setMobileShareStubMode(page, "abort-once");
+      await shareButton.tap();
+      await expect(page.getByRole("button", { name: "Story’de paylaş" })).toBeVisible();
+      await expect(page.locator("[data-share-helper]")).toHaveCount(0);
+      expect(await getRecordedShareCalls(page)).toHaveLength(0);
+
+      // Tek dokunuş → etkin kullanıcı aktivasyonuyla PNG paylaşılır
+      await shareButton.tap();
+      await expect(page.getByRole("button", { name: "Paylaşıldı" })).toBeVisible();
+      const firstCalls = await getRecordedShareCalls(page);
+      expect(firstCalls).toHaveLength(1);
+      expectRecordedShareValid(firstCalls[0]);
+
+      // NotAllowedError → açıklayıcı ikinci adım durumu açılır, sonraki dokunuşta paylaşır
+      await setMobileShareStubMode(page, "not-allowed-once");
+      await page.getByRole("button", { name: "Paylaşıldı" }).tap();
+      await expect(
+        page.getByRole("button", { name: "Görsel hazır — paylaş" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Paylaşım menüsünü açmak için bir kez daha dokun."),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Görsel hazır — paylaş" }).tap();
+      await expect(page.getByRole("button", { name: "Paylaşıldı" })).toBeVisible();
+      await expect(page.locator("[data-share-helper]")).toHaveCount(0);
+      const allCalls = await getRecordedShareCalls(page);
+      expect(allCalls).toHaveLength(2);
+      expectRecordedShareValid(allCalls[1]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("mobil dokunmatik paylaşımda ön-render bitmeden dokunulursa ilerleme ve açıklama metni gösterilir", async ({
+    browser,
+  }) => {
+    const iphone = devices["iPhone 13"];
+    const context = await browser.newContext({
+      viewport: iphone.viewport,
+      userAgent: iphone.userAgent,
+      deviceScaleFactor: iphone.deviceScaleFactor,
+      isMobile: iphone.isMobile,
+      hasTouch: iphone.hasTouch,
+    });
+    await installMobileShareStub(context);
+    const page = await context.newPage();
+
+    let releaseBlocked: () => void = () => {};
+    const blocked = new Promise<void>((resolveBlocked) => {
+      releaseBlocked = resolveBlocked;
+    });
+
+    await page.route("**/_next/static/media/*.woff2", async (route) => {
+      // Yalnızca html-to-image'in fetch() ile çektiği fontu beklet; sayfanın kendi CSS font yüklemesi geçsin.
+      if (route.request().resourceType() !== "fetch") {
+        await route.continue();
+        return;
+      }
+      await blocked;
+      await route.continue().catch(() => undefined);
+    });
+
+    try {
+      const fontFetchPromise = page.waitForRequest(
+        (request) =>
+          request.resourceType() === "fetch" &&
+          /\/_next\/static\/media\/.*\.woff2/.test(request.url()),
+      );
+      await page.goto(PERSONAL_CARD_PATH);
+      await fontFetchPromise;
+
+      const shareButton = page.getByRole("button", { name: "Story’de paylaş" });
+      await expect(shareButton).toBeVisible();
+      await expect(shareButton).not.toHaveAttribute("data-share-ready", "true");
+
+      await shareButton.tap();
+      await expect(page.getByRole("button", { name: "Hazırlanıyor" })).toHaveAttribute(
+        "aria-busy",
+        "true",
+      );
+
+      releaseBlocked();
+      await page.unroute("**/_next/static/media/*.woff2");
+
+      await expect(
+        page.getByRole("button", { name: "Görsel hazır — paylaş" }),
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        page.getByText("Paylaşım menüsünü açmak için bir kez daha dokun."),
+      ).toBeVisible();
+      expect(await getRecordedShareCalls(page)).toHaveLength(0);
+
+      await page.getByRole("button", { name: "Görsel hazır — paylaş" }).tap();
+      await expect(page.getByRole("button", { name: "Paylaşıldı" })).toBeVisible();
+      await expect(page.locator("[data-share-helper]")).toHaveCount(0);
+      const calls = await getRecordedShareCalls(page);
+      expect(calls).toHaveLength(1);
+      expectRecordedShareValid(calls[0]);
+    } finally {
+      releaseBlocked();
+      await context.close();
+    }
+  });
+});

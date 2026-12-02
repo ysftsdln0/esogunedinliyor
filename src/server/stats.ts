@@ -1,0 +1,308 @@
+import { and, asc, count, countDistinct, eq, lte, sql } from "drizzle-orm";
+import { REVEAL_AT, SITE } from "../config/site";
+import type { CampusStats, FacultyStats, GenreShare, PersonalStats } from "../lib/types";
+import { coverPathSql } from "./covers";
+import type { Db } from "./db";
+import { genreCanonicalKey } from "./normalize";
+import { artists, faculties, submissions, submissionArtists, submissionTracks, tracks } from "./schema";
+import { GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, topPercent } from "./stats-math";
+
+type ReadDb = Pick<Db, "select" | "selectDistinct">;
+
+const TOP_LIMIT = 10;
+const GENRE_MINIMUM = 30;
+const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+const included = (now: Date) => and(eq(submissions.flagged, false), lte(submissions.createdAt, now));
+
+export function isCampusRevealed(now: Date): boolean {
+  return now.getTime() >= Date.parse(REVEAL_AT);
+}
+
+function campusBase(now: Date, participants: number): CampusStats {
+  return {
+    source: "live",
+    year: SITE.year,
+    generatedAt: now.toISOString(),
+    participants,
+    totalMinutes: 0,
+    avgMinutes: 0,
+    topArtists: [],
+    topTracks: [],
+    genres: [],
+    faculties: [],
+    nicheArtists: [],
+  };
+}
+
+/**
+ * `imageUrl` her zaman kendi sunucumuzdaki kapak yoludur (`/kapak/<id>`) veya `NULL`;
+ * Spotify kaynak adresi (`artists.image_url`) istemciye hiç gönderilmez.
+ */
+const artistDetails = { name: artists.name, imageUrl: coverPathSql("artist", artists.id) };
+const trackDetails = { title: tracks.title, artist: artists.name, imageUrl: coverPathSql("track", tracks.id) };
+const artistCounts = {
+  id: artists.id,
+  ...artistDetails,
+  listeners: countDistinct(submissionArtists.submissionId),
+  firstPlaceCount: sql`count(*) filter (where ${submissionArtists.rank} = 1)`.mapWith(Number),
+};
+const trackCounts = {
+  id: tracks.id,
+  ...trackDetails,
+  listeners: countDistinct(submissionTracks.submissionId),
+  firstPlaceCount: sql`count(*) filter (where ${submissionTracks.rank} = 1)`.mapWith(Number),
+};
+
+interface RankedCount {
+  id: string;
+  listeners: number;
+  firstPlaceCount: number;
+}
+
+export function compareRank(a: RankedCount, b: RankedCount): number {
+  return b.listeners - a.listeners || b.firstPlaceCount - a.firstPlaceCount || a.id.localeCompare(b.id);
+}
+
+export function readArtistCounts(db: ReadDb, now: Date) {
+  return db.select(artistCounts)
+    .from(submissionArtists)
+    .innerJoin(submissions, eq(submissions.id, submissionArtists.submissionId))
+    .innerJoin(artists, eq(artists.id, submissionArtists.artistId))
+    .where(included(now))
+    .groupBy(artists.id);
+}
+
+export function readTrackCounts(db: ReadDb, now: Date) {
+  return db.select(trackCounts)
+    .from(submissionTracks)
+    .innerJoin(submissions, eq(submissions.id, submissionTracks.submissionId))
+    .innerJoin(tracks, eq(tracks.id, submissionTracks.trackId))
+    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .where(included(now))
+    .groupBy(tracks.id, artists.id);
+}
+
+async function readFacultyStats(db: ReadDb, now: Date): Promise<FacultyStats[]> {
+  const eligible = db.select({
+    ...facultiesColumns,
+    participants: count(submissions.id).as("participants"),
+    avgMinutes: sql`round(avg(${submissions.minutes}))`.mapWith(Number).as("avg_minutes"),
+  })
+    .from(faculties)
+    .innerJoin(submissions, eq(submissions.facultyId, faculties.id))
+    .where(included(now))
+    .groupBy(faculties.id)
+    .having(sql`count(*) >= ${GROUP_MINIMUM}`)
+    .as("eligible_faculties");
+
+  const [facultyRows, facultyArtists] = await Promise.all([
+    db.select().from(eligible),
+    db.select({ facultyId: submissions.facultyId, ...artistCounts })
+      .from(submissionArtists)
+      .innerJoin(submissions, eq(submissions.id, submissionArtists.submissionId))
+      .innerJoin(eligible, eq(eligible.id, submissions.facultyId))
+      .innerJoin(artists, eq(artists.id, submissionArtists.artistId))
+      .where(included(now))
+      .groupBy(submissions.facultyId, artists.id),
+  ]);
+
+  const leaders = new Map<string, (typeof facultyArtists)[number]>();
+  for (const artist of facultyArtists.sort(compareRank)) {
+    if (!leaders.has(artist.facultyId)) leaders.set(artist.facultyId, artist);
+  }
+  return facultyRows
+    .map((faculty) => {
+      const leader = leaders.get(faculty.id);
+      return { ...faculty, topArtist: leader?.name ?? "", topArtistImageUrl: leader?.imageUrl ?? undefined };
+    })
+    .sort((a, b) => b.avgMinutes - a.avgMinutes || a.id.localeCompare(b.id));
+}
+
+const facultiesColumns = { id: faculties.id, name: faculties.name, shortName: faculties.shortName };
+
+async function readGenres(db: ReadDb, now: Date): Promise<GenreShare[]> {
+  const genre = sql<string>`btrim(regexp_replace(${submissions.topGenre}, '[[:space:]]+', ' ', 'g'))`;
+  const rows = await db.select({ name: genre, participants: count() })
+    .from(submissions)
+    .where(and(included(now), sql`${submissions.topGenre} is not null and ${genre} <> ''`))
+    .groupBy(genre);
+  const cleanedRows = rows
+    .map((row) => ({ name: row.name.normalize("NFKC").replace(/\s+/g, " ").trim(), participants: row.participants }))
+    .filter((row) => row.name.length > 0);
+  const total = cleanedRows.reduce((sum, row) => sum + row.participants, 0);
+  if (!meetsGroupThreshold(total, GENRE_MINIMUM)) return [];
+
+  const groups = new Map<string, { participants: number; spellings: Map<string, number> }>();
+  for (const { name, participants } of cleanedRows) {
+    const key = genreCanonicalKey(name);
+    let group = groups.get(key);
+    if (!group) {
+      group = { participants: 0, spellings: new Map() };
+      groups.set(key, group);
+    }
+    group.participants += participants;
+    group.spellings.set(name, (group.spellings.get(name) ?? 0) + participants);
+  }
+
+  const published: { name: string; participants: number }[] = [];
+  const otherName = "Diğer";
+  const otherKey = genreCanonicalKey(otherName);
+  let otherParticipants = 0;
+  for (const [key, { participants, spellings }] of groups) {
+    if (key === otherKey || !meetsGroupThreshold(participants)) {
+      otherParticipants += participants;
+      continue;
+    }
+
+    let bestName = "";
+    let bestCount = -1;
+    for (const [spelling, countForSpelling] of spellings) {
+      if (countForSpelling > bestCount || (countForSpelling === bestCount && spelling < bestName)) {
+        bestName = spelling;
+        bestCount = countForSpelling;
+      }
+    }
+    published.push({ name: bestName, participants });
+  }
+
+  if (meetsGroupThreshold(otherParticipants)) {
+    published.push({ name: otherName, participants: otherParticipants });
+  }
+  const publishedTotal = published.reduce((sum, row) => sum + row.participants, 0);
+  return published
+    .map(({ name, participants }) => ({ name, share: participants / publishedTotal }))
+    .sort((a, b) => b.share - a.share || a.name.localeCompare(b.name, "tr"));
+}
+
+export async function computeCampusStats(db: Db, now: Date): Promise<CampusStats> {
+  if (!isCampusRevealed(now)) {
+    const [{ participants }] = await db.select({ participants: count() })
+      .from(submissions).where(included(now));
+    return campusBase(now, participants);
+  }
+
+  return db.transaction(async (tx) => {
+    const [{ participants, totalMinutes }] = await tx.select({
+      participants: count(),
+      totalMinutes: sql`coalesce(sum(${submissions.minutes}), 0)`.mapWith(Number),
+    }).from(submissions).where(included(now));
+    const base = campusBase(now, participants);
+    if (!meetsGroupThreshold(participants)) return base;
+
+    const [artistRows, trackRows, genreShares, facultyStats] = await Promise.all([
+      readArtistCounts(tx, now),
+      readTrackCounts(tx, now),
+      readGenres(tx, now),
+      readFacultyStats(tx, now),
+    ]);
+    return {
+      ...base,
+      totalMinutes,
+      avgMinutes: Math.round(totalMinutes / participants),
+      topArtists: artistRows.sort(compareRank).slice(0, TOP_LIMIT).map(
+        ({ name, imageUrl, listeners, firstPlaceCount }, index) => ({
+          rank: index + 1, name, imageUrl: imageUrl ?? undefined, listeners,
+          topListShare: listeners / participants, firstPlaceCount,
+        }),
+      ),
+      topTracks: trackRows.sort(compareRank).slice(0, TOP_LIMIT).map(
+        ({ title, artist, imageUrl, listeners }, index) => ({
+          rank: index + 1, title, artist, imageUrl: imageUrl ?? undefined, listeners,
+          topListShare: listeners / participants,
+        }),
+      ),
+      genres: genreShares,
+      faculties: facultyStats,
+      // Niş köşe, katılımcı bilgisi paylaşmadan 1–2 dinleyicili sanatçıları gösteren istisnadır.
+      nicheArtists: selectNicheArtists(artistRows, String(SITE.year)),
+    };
+  }, snapshot);
+}
+
+type MemberArtist = { submissionId: string; artistId: string };
+
+function artistPopularity(memberships: readonly MemberArtist[]) {
+  const listenerCounts = new Map<string, number>();
+  const byPerson = new Map<string, string[]>();
+  for (const { submissionId, artistId } of memberships) {
+    listenerCounts.set(artistId, (listenerCounts.get(artistId) ?? 0) + 1);
+    const list = byPerson.get(submissionId) ?? [];
+    list.push(artistId);
+    byPerson.set(submissionId, list);
+  }
+
+  const tasteScore = (ids: readonly string[]) =>
+    ids.reduce((sum, id) => sum + (listenerCounts.get(id) ?? 0), 0) / ids.length;
+  return { tasteScore, byPerson };
+}
+
+export async function computePersonalStats(
+  db: Db,
+  submissionId: string,
+  now = new Date(),
+): Promise<PersonalStats | null> {
+  return db.transaction(async (tx) => {
+    const [person] = await tx.select({
+      facultyId: submissions.facultyId, minutes: submissions.minutes, topGenre: submissions.topGenre,
+    }).from(submissions).where(and(eq(submissions.id, submissionId), lte(submissions.createdAt, now)));
+    if (!person) return null;
+
+    const [artistRows, trackRows, cohort] = await Promise.all([
+      tx.select({ id: artists.id, ...artistDetails })
+        .from(submissionArtists)
+        .innerJoin(artists, eq(artists.id, submissionArtists.artistId))
+        .where(eq(submissionArtists.submissionId, submissionId))
+        .orderBy(asc(submissionArtists.rank)),
+      tx.select(trackDetails)
+        .from(submissionTracks)
+        .innerJoin(tracks, eq(tracks.id, submissionTracks.trackId))
+        .innerJoin(artists, eq(artists.id, tracks.artistId))
+        .where(eq(submissionTracks.submissionId, submissionId))
+        .orderBy(asc(submissionTracks.rank)),
+      tx.select({ minutes: submissions.minutes }).from(submissions).where(included(now)),
+    ]);
+
+    const topArtists = artistRows.map(({ name, imageUrl }) => ({ name, imageUrl: imageUrl ?? undefined }));
+    const topTracks = trackRows.map(({ title, artist, imageUrl }) => ({ title, artist, imageUrl: imageUrl ?? undefined }));
+    const campusPending = !isCampusRevealed(now);
+    const comparisonAvailable = meetsGroupThreshold(cohort.length);
+    let tasteDistinctTopPercent = 100;
+    let campusRank = null;
+    if (comparisonAvailable && artistRows.length > 0) {
+      const memberships = await tx.selectDistinct({
+        submissionId: submissionArtists.submissionId, artistId: submissionArtists.artistId,
+      }).from(submissionArtists)
+        .innerJoin(submissions, eq(submissions.id, submissionArtists.submissionId))
+        .where(included(now));
+      const { tasteScore, byPerson } = artistPopularity(memberships);
+      if (meetsGroupThreshold(byPerson.size)) {
+        tasteDistinctTopPercent = topPercent(
+          Array.from(byPerson.values(), tasteScore),
+          tasteScore([...new Set(artistRows.map(({ id }) => id))]),
+          "lower",
+        );
+      }
+      if (!campusPending) {
+        const ranks = (await readArtistCounts(tx, now)).sort(compareRank).slice(0, TOP_LIMIT);
+        const index = ranks.findIndex(({ id }) => id === artistRows[0].id);
+        if (index >= 0) campusRank = index + 1;
+      }
+    }
+
+    return {
+      source: "live",
+      facultyId: person.facultyId,
+      minutes: person.minutes,
+      topGenre: person.topGenre?.normalize("NFKC").replace(/\s+/g, " ").trim() ?? "",
+      listenerTopPercent: comparisonAvailable
+        ? topPercent(cohort.map(({ minutes }) => minutes), person.minutes, "higher")
+        : 100,
+      topArtist: { ...(topArtists[0] ?? { name: "" }), campusRank },
+      topArtists,
+      topTracks,
+      tasteDistinctTopPercent,
+      campusPending,
+      comparisonAvailable,
+    };
+  }, snapshot);
+}

@@ -1,0 +1,946 @@
+"use client";
+
+import Link from "next/link";
+import type { FormEvent, RefObject } from "react";
+import { CoverArt } from "@/components/CoverArt";
+import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
+import type { FieldConfidence } from "@/lib/ocr/types";
+import {
+  CLASS_YEARS,
+  EXPECTED_WRAPPED_YEAR,
+  MAX_GENRE_LENGTH,
+  MAX_LIST_ITEMS,
+  MAX_MINUTES,
+  MAX_NAME_LENGTH,
+  type ActionError,
+  type ClassYear,
+  type EntryMethod,
+  type FacultyOption,
+  type SubmitErrorCode,
+} from "@/lib/upload-contract";
+
+export interface EditableArtist {
+  id: string;
+  value: string;
+  confidence: FieldConfidence | null;
+}
+
+export interface EditableTrack {
+  id: string;
+  title: string;
+  artist: string;
+  confidence: FieldConfidence | null;
+  missingArtist: boolean;
+}
+
+interface ReviewStepProps {
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  faculties: FacultyOption[];
+  entryMethod: EntryMethod;
+  ocrYear: number | null;
+  unreadableNotices: string[];
+  facultyId: string;
+  classYear: ClassYear | "";
+  minutesInput: string;
+  minutesConfidence: FieldConfidence | null;
+  missingMinutesFromOcr: boolean;
+  topGenre: string;
+  topGenreConfidence: FieldConfidence | null;
+  artists: EditableArtist[];
+  missingArtistsFromOcr: boolean;
+  tracks: EditableTrack[];
+  kvkkConsent: boolean;
+  /** ALTCHA çözüm yükü; boşken gönder düğmesi kapalıdır. */
+  botCheckPayload: string;
+  /** Değişince yeni bir ALTCHA meydan okuması alınır. */
+  botCheckResetKey: number;
+  submitting: boolean;
+  submitError: ActionError<SubmitErrorCode> | null;
+  onFacultyChange: (value: string) => void;
+  onClassYearChange: (value: ClassYear | "") => void;
+  onMinutesChange: (value: string) => void;
+  onTopGenreChange: (value: string) => void;
+  onArtistChange: (id: string, value: string) => void;
+  onArtistAdd: () => void;
+  onArtistRemove: (id: string) => void;
+  onArtistMove: (fromIndex: number, toIndex: number) => void;
+  onTrackTitleChange: (id: string, value: string) => void;
+  onTrackArtistChange: (id: string, value: string) => void;
+  onTrackAdd: () => void;
+  onTrackRemove: (id: string) => void;
+  onTrackMove: (fromIndex: number, toIndex: number) => void;
+  onKvkkChange: (checked: boolean) => void;
+  onBotCheckPayload: (payload: string) => void;
+  onBack: () => void;
+  onSubmit: (event: FormEvent) => void;
+}
+
+function WarningTriangleIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      className="size-3.5 shrink-0"
+    >
+      <path
+        d="M10 3.2L2.5 16.5h15L10 3.2z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M10 8v4M10 14.3h.01"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function FieldBadge({
+  kind,
+  label,
+}: {
+  kind: "low" | "missing";
+  label: string;
+}) {
+  return (
+    <span
+      data-testid={
+        kind === "low" ? "low-confidence-badge" : "missing-required-badge"
+      }
+      className={`inline-flex items-center gap-1 rounded-md border border-ink px-2 py-0.5 text-[11px] font-bold leading-tight text-ink ${
+        kind === "low" ? "bg-orange/35" : "bg-pink/35"
+      }`}
+    >
+      <WarningTriangleIcon />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function formatRetryWait(seconds: number): string {
+  if (seconds >= 120) {
+    return `Yaklaşık ${Math.ceil(seconds / 60)} dakika sonra tekrar dene.`;
+  }
+  return `${seconds} saniye sonra tekrar dene.`;
+}
+
+export function ReviewStep({
+  headingRef,
+  faculties,
+  entryMethod,
+  ocrYear,
+  unreadableNotices,
+  facultyId,
+  classYear,
+  minutesInput,
+  minutesConfidence,
+  missingMinutesFromOcr,
+  topGenre,
+  topGenreConfidence,
+  artists,
+  missingArtistsFromOcr,
+  tracks,
+  kvkkConsent,
+  botCheckPayload,
+  botCheckResetKey,
+  submitting,
+  submitError,
+  onFacultyChange,
+  onClassYearChange,
+  onMinutesChange,
+  onTopGenreChange,
+  onArtistChange,
+  onArtistAdd,
+  onArtistRemove,
+  onArtistMove,
+  onTrackTitleChange,
+  onTrackArtistChange,
+  onTrackAdd,
+  onTrackRemove,
+  onTrackMove,
+  onKvkkChange,
+  onBotCheckPayload,
+  onBack,
+  onSubmit,
+}: ReviewStepProps) {
+  const fieldErrors = submitError?.fieldErrors ?? {};
+
+  const minutesMissing = missingMinutesFromOcr && !minutesInput.trim();
+  const minutesLow = minutesConfidence === "low" && Boolean(minutesInput.trim());
+  const genreLow = topGenreConfidence === "low" && Boolean(topGenre.trim());
+
+  const hasAnyNonBlankArtist = artists.some((item) => Boolean(item.value.trim()));
+  const artistsEmptyFromOcr = missingArtistsFromOcr && !hasAnyNonBlankArtist;
+
+  const lowConfidenceCount =
+    (minutesLow ? 1 : 0) +
+    (genreLow ? 1 : 0) +
+    artists.filter((a) => a.confidence === "low" && Boolean(a.value.trim())).length +
+    tracks.filter((t) => t.confidence === "low").length;
+
+  const missingRequiredCount =
+    (minutesMissing ? 1 : 0) +
+    (artistsEmptyFromOcr ? 1 : 0) +
+    tracks.filter(
+      (t) =>
+        ((t.missingArtist || Boolean(t.title.trim())) && !t.artist.trim()) ||
+        (Boolean(t.artist.trim()) && !t.title.trim()),
+    ).length;
+
+  const hasWrongYear = ocrYear !== null && ocrYear !== EXPECTED_WRAPPED_YEAR;
+
+  return (
+    <form
+      onSubmit={onSubmit}
+      noValidate
+      className="space-y-6 rounded-3xl border-2 border-ink bg-paper p-5 text-ink shadow-[6px_6px_0_#0b0b0b] sm:p-8"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-bold uppercase tracking-wider text-blue">
+            Adım 3 / 3
+          </p>
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="headline mt-1 text-[clamp(2.2rem,8vw,3.75rem)] uppercase focus:outline-none"
+          >
+            Kontrol et
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-ink/80">
+            {entryMethod === "ocr"
+              ? "Ekran görüntülerinden okunan veriler aşağıda. İşaretli alanları dikkatle kontrol et; yanlış veya eksik gördüğün her yeri düzeltebilirsin."
+              : "Wrapped kartlarındaki bilgileri aşağıya gir. Göndermeden önce her alanı kontrol et; yalnızca burada onayladığın bilgiler kaydedilir."}
+          </p>
+        </div>
+        <span className="shrink-0 rounded-full border-2 border-ink bg-lime/45 px-3 py-1 text-xs font-bold text-ink">
+          {entryMethod === "ocr" ? "Görselden okundu" : "Elle giriş"}
+        </span>
+      </div>
+
+      {/* OCR uyarı bantları */}
+      {entryMethod === "ocr" &&
+        (hasWrongYear ||
+          unreadableNotices.length > 0 ||
+          lowConfidenceCount > 0 ||
+          missingRequiredCount > 0) && (
+          <div className="space-y-2.5">
+            {hasWrongYear && (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-2xl border-2 border-ink bg-orange/25 px-4 py-3 text-xs font-semibold text-ink sm:text-sm"
+              >
+                <span className="mt-0.5">
+                  <WarningTriangleIcon />
+                </span>
+                <p>
+                  Görsellerde {ocrYear} yılı görünüyor. {EXPECTED_WRAPPED_YEAR}{" "}
+                  Wrapped kartlarını yüklediğinden emin ol.
+                </p>
+              </div>
+            )}
+
+            {unreadableNotices.length > 0 && (
+              <div
+                role="status"
+                className="space-y-1.5 rounded-2xl border-2 border-ink bg-orange/20 px-4 py-3 text-xs text-ink sm:text-sm"
+              >
+                <p className="flex items-center gap-2 font-bold">
+                  <WarningTriangleIcon />
+                  <span>Bazı görseller okunamadı</span>
+                </p>
+                <ul className="list-disc space-y-0.5 pl-6 text-xs text-ink/85">
+                  {unreadableNotices.map((notice) => (
+                    <li key={notice}>{notice}</li>
+                  ))}
+                </ul>
+                <p className="text-xs text-ink/80">
+                  Eksik kalan alanları aşağıdan elle tamamlayabilirsin.
+                </p>
+              </div>
+            )}
+
+            {(lowConfidenceCount > 0 || missingRequiredCount > 0) && (
+              <div
+                role="status"
+                data-testid="ocr-attention-banner"
+                className="flex items-start gap-2.5 rounded-2xl border-2 border-ink bg-pink/20 px-4 py-3 text-xs font-semibold text-ink sm:text-sm"
+              >
+                <span className="mt-0.5">
+                  <WarningTriangleIcon />
+                </span>
+                <p>
+                  {lowConfidenceCount > 0 && missingRequiredCount > 0
+                    ? `${lowConfidenceCount} alanda okuma kesin değil, ${missingRequiredCount} zorunlu alan eksik. İşaretli yerleri gönderimden önce kontrol et.`
+                    : lowConfidenceCount > 0
+                      ? `${lowConfidenceCount} alanda okuma kesin değil. “Kontrol et” etiketli yerleri görselle karşılaştır.`
+                      : `${missingRequiredCount} zorunlu alan görsellerden okunamadı. İşaretli boş alanları tamamla veya gereksiz satırı sil.`}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+      {/* Fakülte & Sınıf hızlı düzenleme */}
+      <div className="grid gap-4 rounded-2xl border-2 border-ink/15 bg-ink/[0.03] p-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <label
+            htmlFor="review-faculty"
+            className="block text-xs font-bold uppercase tracking-wide text-ink/80"
+          >
+            Fakülte *
+          </label>
+          <select
+            id="review-faculty"
+            value={facultyId}
+            aria-invalid={Boolean(fieldErrors.facultyId) || undefined}
+            aria-describedby={
+              fieldErrors.facultyId ? "review-faculty-error" : undefined
+            }
+            onChange={(event) => onFacultyChange(event.target.value)}
+            className={`h-11 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
+              fieldErrors.facultyId ? "border-orange" : "border-ink"
+            }`}
+          >
+            <option value="">Fakülte seç…</option>
+            {faculties.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+          {fieldErrors.facultyId && (
+            <p
+              id="review-faculty-error"
+              className="flex items-center gap-1 text-xs font-semibold text-ink"
+            >
+              <WarningTriangleIcon />
+              <span>{fieldErrors.facultyId}</span>
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="review-class-year"
+            className="block text-xs font-bold uppercase tracking-wide text-ink/80"
+          >
+            Sınıf (isteğe bağlı)
+          </label>
+          <select
+            id="review-class-year"
+            value={classYear}
+            aria-invalid={Boolean(fieldErrors.classYear) || undefined}
+            aria-describedby={
+              fieldErrors.classYear ? "review-class-year-error" : undefined
+            }
+            onChange={(event) =>
+              onClassYearChange(event.target.value as ClassYear | "")
+            }
+            className={`h-11 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
+              fieldErrors.classYear ? "border-orange" : "border-ink"
+            }`}
+          >
+            <option value="">Belirtmek istemiyorum</option>
+            {CLASS_YEARS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          {fieldErrors.classYear && (
+            <p
+              id="review-class-year-error"
+              className="flex items-center gap-1 text-xs font-semibold text-ink"
+            >
+              <WarningTriangleIcon />
+              <span>{fieldErrors.classYear}</span>
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Dakika + Top Tür */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <label
+              htmlFor="review-minutes"
+              className="text-sm font-bold text-ink"
+            >
+              Dinleme dakikası <span className="text-pink">*</span>
+            </label>
+            {minutesMissing ? (
+              <FieldBadge kind="missing" label="Okunamadı — zorunlu" />
+            ) : minutesLow ? (
+              <FieldBadge kind="low" label="Kontrol et" />
+            ) : null}
+          </div>
+          <input
+            id="review-minutes"
+            name="minutes"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={MAX_MINUTES}
+            step={1}
+            required
+            placeholder="Örn. 34500"
+            value={minutesInput}
+            data-confidence={minutesLow ? "low" : undefined}
+            aria-invalid={Boolean(fieldErrors.minutes) || undefined}
+            aria-describedby={
+              fieldErrors.minutes
+                ? "review-minutes-error"
+                : minutesMissing || minutesLow
+                  ? "review-minutes-hint"
+                  : undefined
+            }
+            onChange={(event) => onMinutesChange(event.target.value)}
+            className={`h-11 w-full rounded-xl border-2 bg-paper px-3.5 text-sm font-semibold tabular-nums ${
+              fieldErrors.minutes || minutesMissing
+                ? "border-orange bg-orange/15"
+                : minutesLow
+                  ? "border-orange bg-orange/10"
+                  : "border-ink"
+            }`}
+          />
+          {fieldErrors.minutes ? (
+            <p
+              id="review-minutes-error"
+              className="flex items-center gap-1 text-xs font-semibold text-ink"
+            >
+              <WarningTriangleIcon />
+              <span>{fieldErrors.minutes}</span>
+            </p>
+          ) : minutesMissing ? (
+            <p
+              id="review-minutes-hint"
+              className="text-xs font-medium text-ink/80"
+            >
+              Dakika görsellerden okunamadı; Wrapped kartından bakıp elle gir.
+            </p>
+          ) : minutesLow ? (
+            <p
+              id="review-minutes-hint"
+              className="text-xs font-medium text-ink/80"
+            >
+              Okuma kesin değil — görselle karşılaştır.
+            </p>
+          ) : null}
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <label
+              htmlFor="review-genre"
+              className="text-sm font-bold text-ink"
+            >
+              Top tür{" "}
+              <span className="font-normal text-ink/60">(isteğe bağlı)</span>
+            </label>
+            {genreLow && <FieldBadge kind="low" label="Kontrol et" />}
+          </div>
+          <input
+            id="review-genre"
+            name="topGenre"
+            type="text"
+            maxLength={MAX_GENRE_LENGTH}
+            placeholder="Örn. Türkçe Pop, Rock…"
+            value={topGenre}
+            data-confidence={genreLow ? "low" : undefined}
+            aria-invalid={Boolean(fieldErrors.topGenre) || undefined}
+            aria-describedby={
+              fieldErrors.topGenre
+                ? "review-genre-error"
+                : genreLow
+                  ? "review-genre-hint"
+                  : undefined
+            }
+            onChange={(event) => onTopGenreChange(event.target.value)}
+            className={`h-11 w-full rounded-xl border-2 bg-paper px-3.5 text-sm font-medium ${
+              fieldErrors.topGenre || genreLow
+                ? "border-orange bg-orange/10"
+                : "border-ink"
+            }`}
+          />
+          {fieldErrors.topGenre ? (
+            <p
+              id="review-genre-error"
+              className="flex items-center gap-1 text-xs font-semibold text-ink"
+            >
+              <WarningTriangleIcon />
+              <span>{fieldErrors.topGenre}</span>
+            </p>
+          ) : genreLow ? (
+            <p
+              id="review-genre-hint"
+              className="text-xs font-medium text-ink/80"
+            >
+              Okuma kesin değil — görselle karşılaştır.
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Top 5 Sanatçılar */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-ink">
+                Top sanatçılar (1–{MAX_LIST_ITEMS}){" "}
+                <span className="text-pink">*</span>
+              </h2>
+              {artistsEmptyFromOcr && (
+                <FieldBadge kind="missing" label="Okunamadı — zorunlu" />
+              )}
+            </div>
+            <p className="text-xs text-ink/65">
+              1. sıra en çok dinlediğin sanatçı olmalı; oklarla sırayı
+              değiştirebilirsin.
+            </p>
+          </div>
+          {artists.length < MAX_LIST_ITEMS && (
+            <button
+              type="button"
+              onClick={onArtistAdd}
+              className="rounded-lg border-2 border-ink bg-lime px-3 py-1.5 text-xs font-bold text-ink"
+            >
+              + Sanatçı ekle
+            </button>
+          )}
+        </div>
+
+        {fieldErrors.topArtists && (
+          <p
+            role="alert"
+            className="flex items-center gap-1.5 text-xs font-semibold text-ink"
+          >
+            <WarningTriangleIcon />
+            <span>{fieldErrors.topArtists}</span>
+          </p>
+        )}
+
+        <ol className="space-y-2.5">
+          {artists.map((artist, index) => {
+            const rowError = fieldErrors[`topArtists.${index}`];
+            const isBlank = !artist.value.trim();
+            const isRequiredBlank =
+              isBlank && (artists.length === 1 || !hasAnyNonBlankArtist);
+            const isLow = artist.confidence === "low" && !isBlank;
+            const hintId = `artist-hint-${artist.id}`;
+            const errorId = `artist-error-${artist.id}`;
+
+            return (
+              <li
+                key={artist.id}
+                data-confidence={isLow ? "low" : undefined}
+                className={`space-y-2 rounded-xl border-2 p-2.5 sm:p-3 ${
+                  rowError || isRequiredBlank
+                    ? "border-orange bg-orange/10"
+                    : isLow
+                      ? "border-orange bg-orange/10"
+                      : "border-ink/20 bg-ink/[0.02]"
+                }`}
+              >
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="w-5 shrink-0 text-center text-xs font-bold text-ink/75 tabular-nums">
+                      {index + 1}
+                    </span>
+                    <CoverArt
+                      name={artist.value || `Sanatçı ${index + 1}`}
+                      className="size-8 shrink-0 rounded-lg border border-ink/25 sm:size-9"
+                    />
+                    <input
+                      type="text"
+                      aria-label={`${index + 1}. sanatçı`}
+                      maxLength={MAX_NAME_LENGTH}
+                      placeholder={`${index + 1}. sanatçı adı`}
+                      value={artist.value}
+                      data-confidence={isLow ? "low" : undefined}
+                      aria-required={isRequiredBlank || undefined}
+                      aria-invalid={Boolean(rowError) || undefined}
+                      aria-describedby={
+                        rowError
+                          ? errorId
+                          : isLow || isRequiredBlank
+                            ? hintId
+                            : undefined
+                      }
+                      onChange={(event) =>
+                        onArtistChange(artist.id, event.target.value)
+                      }
+                      className={`h-10 min-w-0 flex-1 rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
+                        rowError || isRequiredBlank || isLow
+                          ? "border-orange"
+                          : "border-ink"
+                      }`}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-1 pl-7 sm:pl-0">
+                    <button
+                      type="button"
+                      disabled={index === 0 || submitting}
+                      aria-label={`${index + 1}. sanatçıyı yukarı taşı`}
+                      onClick={() => onArtistMove(index, index - 1)}
+                      className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-lime disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={index === artists.length - 1 || submitting}
+                      aria-label={`${index + 1}. sanatçıyı aşağı taşı`}
+                      onClick={() => onArtistMove(index, index + 1)}
+                      className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-lime disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      ↓
+                    </button>
+                    {artists.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        aria-label={`${index + 1}. sanatçıyı sil`}
+                        onClick={() => onArtistRemove(artist.id)}
+                        className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-paper disabled:opacity-35"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {rowError ? (
+                  <p
+                    id={errorId}
+                    className="flex items-center gap-1 pl-7 text-xs font-semibold text-ink sm:pl-16"
+                  >
+                    <WarningTriangleIcon />
+                    <span>{rowError}</span>
+                  </p>
+                ) : isLow ? (
+                  <div
+                    id={hintId}
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-ink/85 sm:pl-16"
+                  >
+                    <FieldBadge kind="low" label="Kontrol et" />
+                    <span>Okuma kesin değil — görselle karşılaştır.</span>
+                  </div>
+                ) : isRequiredBlank ? (
+                  <div
+                    id={hintId}
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-ink/85 sm:pl-16"
+                  >
+                    <FieldBadge
+                      kind="missing"
+                      label={artistsEmptyFromOcr ? "Okunamadı" : "Zorunlu"}
+                    />
+                    <span>
+                      {artistsEmptyFromOcr
+                        ? "Görsellerden sanatçı okunamadı; en az 1 sanatçı gir."
+                        : "En az 1 sanatçı girmelisin."}
+                    </span>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      {/* Top 5 Şarkılar */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-ink">
+              Top şarkılar (0–{MAX_LIST_ITEMS})
+            </h2>
+            <p className="text-xs text-ink/65">
+              Her şarkı için şarkı adı ve sanatçı adı gerekir.
+            </p>
+          </div>
+          {tracks.length < MAX_LIST_ITEMS && (
+            <button
+              type="button"
+              onClick={onTrackAdd}
+              className="rounded-lg border-2 border-ink bg-pink/35 px-3 py-1.5 text-xs font-bold text-ink"
+            >
+              + Şarkı ekle
+            </button>
+          )}
+        </div>
+
+        {fieldErrors.topTracks && (
+          <p
+            role="alert"
+            className="flex items-center gap-1.5 text-xs font-semibold text-ink"
+          >
+            <WarningTriangleIcon />
+            <span>{fieldErrors.topTracks}</span>
+          </p>
+        )}
+
+        {tracks.length === 0 ? (
+          <p className="rounded-xl border-2 border-dashed border-ink/25 px-4 py-3 text-xs text-ink/70">
+            Şarkı listesi boş. İstersen yukarıdan şarkı ekleyebilir veya bu
+            şekilde devam edebilirsin.
+          </p>
+        ) : (
+          <ol className="space-y-3">
+            {tracks.map((track, index) => {
+              const titleErr = fieldErrors[`topTracks.${index}.title`];
+              const artistErr = fieldErrors[`topTracks.${index}.artist`];
+              const needsArtist =
+                (track.missingArtist || Boolean(track.title.trim())) &&
+                !track.artist.trim();
+              const needsTitle =
+                Boolean(track.artist.trim()) && !track.title.trim();
+              const isLow = track.confidence === "low";
+              const titleErrorId = `track-title-err-${track.id}`;
+              const artistErrorId = `track-artist-err-${track.id}`;
+              const trackHintId = `track-hint-${track.id}`;
+
+              return (
+                <li
+                  key={track.id}
+                  data-confidence={isLow ? "low" : undefined}
+                  className={`space-y-2.5 rounded-xl border-2 p-3 ${
+                    titleErr || artistErr || needsArtist || needsTitle || isLow
+                      ? "border-orange bg-orange/10"
+                      : "border-ink/20 bg-ink/[0.02]"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-ink/75 tabular-nums">
+                        #{index + 1} şarkı
+                      </span>
+                      {isLow && <FieldBadge kind="low" label="Kontrol et" />}
+                      {needsArtist && (
+                        <FieldBadge kind="missing" label="Sanatçı eksik" />
+                      )}
+                      {needsTitle && (
+                        <FieldBadge kind="missing" label="Şarkı adı eksik" />
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={index === 0 || submitting}
+                        aria-label={`${index + 1}. şarkıyı yukarı taşı`}
+                        onClick={() => onTrackMove(index, index - 1)}
+                        className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-lime disabled:cursor-not-allowed disabled:opacity-35"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === tracks.length - 1 || submitting}
+                        aria-label={`${index + 1}. şarkıyı aşağı taşı`}
+                        onClick={() => onTrackMove(index, index + 1)}
+                        className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-lime disabled:cursor-not-allowed disabled:opacity-35"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        aria-label={`${index + 1}. şarkıyı sil`}
+                        onClick={() => onTrackRemove(track.id)}
+                        className="grid size-8 place-items-center rounded-lg border-2 border-ink/30 bg-paper text-xs font-bold text-ink/80 hover:border-ink hover:bg-ink hover:text-paper disabled:opacity-35"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                    <div>
+                      <input
+                        type="text"
+                        aria-label={`${index + 1}. şarkı adı`}
+                        maxLength={MAX_NAME_LENGTH}
+                        placeholder="Şarkı adı"
+                        value={track.title}
+                        data-confidence={isLow ? "low" : undefined}
+                        aria-invalid={Boolean(titleErr) || undefined}
+                        aria-describedby={
+                          titleErr
+                            ? titleErrorId
+                            : isLow
+                              ? trackHintId
+                              : undefined
+                        }
+                        onChange={(event) =>
+                          onTrackTitleChange(track.id, event.target.value)
+                        }
+                        className={`h-10 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
+                          titleErr || needsTitle || isLow
+                            ? "border-orange"
+                            : "border-ink"
+                        }`}
+                      />
+                      {titleErr && (
+                        <p
+                          id={titleErrorId}
+                          className="mt-1 flex items-center gap-1 text-xs font-semibold text-ink"
+                        >
+                          <WarningTriangleIcon />
+                          <span>{titleErr}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <input
+                        type="text"
+                        aria-label={`${index + 1}. şarkının sanatçısı`}
+                        maxLength={MAX_NAME_LENGTH}
+                        placeholder={
+                          needsArtist
+                            ? "Sanatçı okunamadı — doldur"
+                            : "Sanatçı adı"
+                        }
+                        value={track.artist}
+                        data-confidence={isLow ? "low" : undefined}
+                        aria-invalid={Boolean(artistErr) || undefined}
+                        aria-describedby={
+                          artistErr
+                            ? artistErrorId
+                            : needsArtist || isLow
+                              ? trackHintId
+                              : undefined
+                        }
+                        onChange={(event) =>
+                          onTrackArtistChange(track.id, event.target.value)
+                        }
+                        className={`h-10 w-full rounded-xl border-2 bg-paper px-3 text-sm font-medium ${
+                          artistErr || needsArtist || isLow
+                            ? "border-orange"
+                            : "border-ink"
+                        }`}
+                      />
+                      {artistErr && (
+                        <p
+                          id={artistErrorId}
+                          className="mt-1 flex items-center gap-1 text-xs font-semibold text-ink"
+                        >
+                          <WarningTriangleIcon />
+                          <span>{artistErr}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {(needsArtist || isLow) && !artistErr && !titleErr && (
+                    <p
+                      id={trackHintId}
+                      className="text-xs font-medium text-ink/80"
+                    >
+                      {needsArtist
+                        ? "Sanatçı okunamadı; doldur veya bu şarkıyı sil."
+                        : "Okuma kesin değil — görselle karşılaştır."}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </div>
+
+      {/* Gönderim için taze, tek kullanımlık bot doğrulaması (ALTCHA, kendi sunucumuz) */}
+      <div className="space-y-2 border-t-2 border-ink/10 pt-5">
+        <BotCheckWidget resetKey={botCheckResetKey} onPayload={onBotCheckPayload} />
+      </div>
+
+      {/* KVKK onay kutusu (baştan işaretsiz) */}
+      <div className="rounded-2xl border-2 border-ink bg-lime/25 p-4">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            id="kvkk-consent"
+            name="kvkkConsent"
+            type="checkbox"
+            checked={kvkkConsent}
+            disabled={submitting}
+            onChange={(event) => onKvkkChange(event.target.checked)}
+            className="mt-0.5 size-5 shrink-0 accent-ink"
+          />
+          <span className="text-xs leading-relaxed text-ink sm:text-sm">
+            Bu formda onayladığım sanatçı ve şarkı adlarının, dakikanın, türün,
+            fakültemin ve sınıfımın{" "}
+            <Link
+              href="/kvkk"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold text-blue underline underline-offset-4"
+            >
+              KVKK Aydınlatma Metni
+            </Link>{" "}
+            kapsamında işlenmesini onaylıyorum.
+          </span>
+        </label>
+        {!kvkkConsent && (
+          <p className="mt-2 pl-8 text-xs font-medium text-ink/75">
+            Göndermek için KVKK onay kutusunu işaretle.
+          </p>
+        )}
+      </div>
+
+      {/* Gönderim hatası */}
+      {submitError && (
+        <div
+          role="alert"
+          className="space-y-2.5 rounded-2xl border-2 border-ink bg-orange/25 p-4 text-sm text-ink"
+        >
+          <p className="flex items-start gap-2 font-bold">
+            <span className="mt-0.5">
+              <WarningTriangleIcon />
+            </span>
+            <span>{submitError.message}</span>
+          </p>
+          {submitError.code === "rate_limited" &&
+            submitError.retryAfterSeconds !== undefined && (
+              <p className="pl-5 text-xs font-medium text-ink/85">
+                {formatRetryWait(submitError.retryAfterSeconds)}
+              </p>
+            )}
+          {submitError.code === "already_submitted" && submitError.cardPath && (
+            <Link
+              href={submitError.cardPath}
+              className="inline-flex h-10 items-center rounded-xl border-2 border-ink bg-ink px-4 text-xs font-bold uppercase text-lime"
+            >
+              Kartını gör →
+            </Link>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink/10 pt-5">
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={onBack}
+          className="inline-flex h-12 items-center rounded-xl border-2 border-ink bg-paper px-5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-50"
+        >
+          ← Geri
+        </button>
+        <button
+          type="submit"
+          disabled={submitting || !botCheckPayload || !kvkkConsent}
+          className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#3d2bff] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#ff4fb6] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+        >
+          {submitting ? "Kaydediliyor…" : "Gönder ve kartımı oluştur"}
+        </button>
+      </div>
+    </form>
+  );
+}
