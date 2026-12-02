@@ -52,6 +52,8 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   const runRef = useRef(0);
   const [state, setState] = useState<WidgetState>("loading");
   const [retryKey, setRetryKey] = useState(0);
+  /** Sunucu `rate_limited` döndürdüyse onun metni; diğer hatalarda genel metin gösterilir. */
+  const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
     onPayloadRef.current = onPayload;
@@ -101,11 +103,13 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       const run = runRef.current + 1;
       runRef.current = run;
       onPayloadRef.current("");
+      setErrorText(null);
       setState("loading");
       void Promise.all([loadAltcha(), requestBotChallenge()])
         .then(([, result]) => {
           if (cancelled || runRef.current !== run) return;
           if (!result.ok) {
+            if (result.error.code === "rate_limited") setErrorText(result.error.message);
             setState("error");
             return;
           }
@@ -127,14 +131,14 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
     <div data-testid="bot-check" data-state={state} className="w-full min-w-0 max-w-full space-y-2">
       <div ref={mountRef} className="min-h-[56px] w-full min-w-0 max-w-full overflow-hidden" />
       <p aria-live="polite" className="sr-only">
-        {STATE_TEXT[state]}
+        {state === "error" && errorText ? errorText : STATE_TEXT[state]}
       </p>
       {state === "loading" && (
         <p className="text-xs font-medium text-ink/70">{STATE_TEXT.loading}</p>
       )}
       {state === "error" && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs font-medium text-orange">
-          <span>Doğrulama yüklenemedi. Bağlantını kontrol edip tekrar dene.</span>
+          <span>{errorText ?? "Doğrulama yüklenemedi. Bağlantını kontrol edip tekrar dene."}</span>
           <button
             type="button"
             onClick={() => setRetryKey((key) => key + 1)}

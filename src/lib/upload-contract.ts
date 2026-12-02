@@ -183,7 +183,8 @@ export type SubmitResult = ActionResult<SubmitSuccess, SubmitErrorCode>;
 // requestBotChallenge
 // ---------------------------------------------------------------------------
 
-export type BotChallengeResult = ActionResult<BotChallenge, "upload_closed" | "origin_rejected" | "server_misconfigured">;
+/** `rate_limited`: IP başına süreç içi sınır (dakikada 60) aşıldı; `retryAfterSeconds` döner. */
+export type BotChallengeResult = ActionResult<BotChallenge, "upload_closed" | "origin_rejected" | "server_misconfigured" | "rate_limited">;
 
 // ---------------------------------------------------------------------------
 // Yükleme durumu
