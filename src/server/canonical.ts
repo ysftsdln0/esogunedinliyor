@@ -95,7 +95,7 @@ export interface CanonicalPlan {
   misses: { kind: "artist" | "track"; reason: "not_found" | "unavailable" | "mismatch" }[];
 }
 
-function acceptArtist(norm: string, lookup: CatalogLookup<CatalogArtist>): CatalogLookup<CatalogArtist> {
+export function acceptArtist(norm: string, lookup: CatalogLookup<CatalogArtist>): CatalogLookup<CatalogArtist> {
   if (lookup.status !== "found") return lookup;
   return trigramSimilarity(norm, normalizeName(lookup.item.name)) >= CATALOG_ACCEPT_THRESHOLD ? lookup : { status: "not_found" };
 }

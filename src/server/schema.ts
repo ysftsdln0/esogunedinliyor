@@ -57,6 +57,12 @@ export const artists = pgTable("artists", {
    * sunucu indirmesi için saklanır; tarayıcıya asla gönderilmez (bkz. `cover_images`).
    */
   imageUrl: text("image_url"),
+  /**
+   * Spotify yeniden eşleştirmesinin (`covers:backfill`) bu satırı kesin sonuçla
+   * aradığı an (bulundu, bulunamadı veya başka satırla çakıştı). Doluysa satır
+   * tekrar aranmaz; ağ hatası veya anahtarsız çalışma bu alanı yazmaz.
+   */
+  spotifyCheckedAt: timestamp("spotify_checked_at", { withTimezone: true }),
 }, (table) => [
   index("artists_name_norm_trgm_idx").using("gin", table.nameNorm.op("gin_trgm_ops")),
 ]);
@@ -69,6 +75,8 @@ export const tracks = pgTable("tracks", {
   spotifyId: text("spotify_id").unique(),
   /** Spotify kapak kaynağı; yalnızca sunucu indirmesi için (bkz. `artists.imageUrl`). */
   imageUrl: text("image_url"),
+  /** Bkz. `artists.spotifyCheckedAt`. */
+  spotifyCheckedAt: timestamp("spotify_checked_at", { withTimezone: true }),
 }, (table) => [
   index("tracks_title_norm_trgm_idx").using("gin", table.titleNorm.op("gin_trgm_ops")),
 ]);
