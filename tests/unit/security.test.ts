@@ -7,9 +7,10 @@ import { hashPassword, isValidPasswordHash, verifyPassword } from "../../src/ser
 import { rateLimitKey } from "../../src/server/rate-limit";
 import { isSameOriginRequest } from "../../src/server/request-guard";
 import { createSpotifyCatalog, getMusicCatalog, mockCatalog, safeArtworkUrl } from "../../src/server/spotify";
-import { createTurnstileVerifier, getTurnstileVerifier, mockTurnstileVerifier } from "../../src/server/turnstile";
+import { BOT_CHECK_DIFFICULTY, MOCK_BOT_CHECK_DIFFICULTY, getBotCheckDifficulty } from "../../src/server/bot-check";
+import { getCoverFetcher, mockCoverFetcher } from "../../src/server/covers";
 import { contentFingerprint, isContentHashConflict, outlierReasons, submitSchema } from "../../src/server/upload";
-import { ENTRY_METHODS, MOCK_TURNSTILE_TOKEN_PREFIX, mockTurnstileToken } from "../../src/lib/upload-contract";
+import { ENTRY_METHODS } from "../../src/lib/upload-contract";
 import { entryMethods } from "../../src/server/schema";
 
 const SECRET = "test-secret-0123456789-abcdefghijklmnop";
@@ -45,21 +46,23 @@ describe("configuration", () => {
     vi.stubEnv("MOCK_EXTERNAL", "1");
     vi.stubEnv("NODE_ENV", "production");
     expect(() => isMockExternalEnabled()).toThrow(ConfigError);
-    expect(() => getTurnstileVerifier()).toThrow(ConfigError);
+    expect(() => getBotCheckDifficulty()).toThrow(ConfigError);
+    expect(() => getCoverFetcher()).toThrow(ConfigError);
     expect(() => getMusicCatalog()).toThrow(ConfigError);
   });
 
   it("uses mock clients outside production when MOCK_EXTERNAL=1", () => {
     vi.stubEnv("MOCK_EXTERNAL", "1");
     vi.stubEnv("NODE_ENV", "test");
-    expect(getTurnstileVerifier()).toBe(mockTurnstileVerifier);
+    expect(getBotCheckDifficulty()).toBe(MOCK_BOT_CHECK_DIFFICULTY);
+    expect(getCoverFetcher()).toBe(mockCoverFetcher);
     expect(getMusicCatalog()).toBe(mockCatalog);
   });
 
-  it("does not fall back to mocks when real keys are missing", () => {
+  it("uses the production bot-check difficulty without MOCK_EXTERNAL", () => {
     vi.stubEnv("MOCK_EXTERNAL", "");
-    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
-    expect(() => getTurnstileVerifier()).toThrow(ConfigError);
+    expect(getBotCheckDifficulty()).toBe(BOT_CHECK_DIFFICULTY);
+    expect(getCoverFetcher()).not.toBe(mockCoverFetcher);
   });
 });
 
@@ -84,7 +87,7 @@ describe("client IP", () => {
     expect(key.startsWith("submit:")).toBe(true);
     expect(key).not.toContain("203.0.113.9");
     expect(rateLimitKey("submit", "203.0.113.9")).toBe(key);
-    expect(rateLimitKey("turnstile", "203.0.113.9")).not.toBe(key);
+    expect(rateLimitKey("bot_check", "203.0.113.9")).not.toBe(key);
     expect(rateLimitKey("login", "203.0.113.9")).not.toBe(key);
     expect(rateLimitKey("rejected", "203.0.113.9")).not.toBe(key);
   });
@@ -201,76 +204,6 @@ describe("admin password and session", () => {
   });
 });
 
-describe("turnstile", () => {
-  const respond = (body: unknown, status = 200) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
-
-  it("accepts success, rejects failure and fails closed on network errors", async () => {
-    const ok = respond({ success: true });
-    expect(await createTurnstileVerifier("secret", { fetchImpl: ok }).verify("token", "submit")).toEqual({ ok: true });
-    const sent = ok.mock.calls[0][1]?.body;
-    expect(sent instanceof URLSearchParams && sent.get("remoteip")).toBe(null);
-
-    expect(await createTurnstileVerifier("secret", { fetchImpl: respond({ success: false }) }).verify("token", "submit"))
-      .toEqual({ ok: false, reason: "rejected" });
-    expect(await createTurnstileVerifier("secret", { fetchImpl: respond({}, 500) }).verify("token", "submit"))
-      .toEqual({ ok: false, reason: "unavailable" });
-    const offline = vi.fn<typeof fetch>(async () => { throw new TypeError("fetch failed"); });
-    expect(await createTurnstileVerifier("secret", { fetchImpl: offline }).verify("token", "submit"))
-      .toEqual({ ok: false, reason: "unavailable" });
-    expect(await createTurnstileVerifier("secret", { fetchImpl: ok }).verify("", "submit")).toEqual({ ok: false, reason: "missing" });
-  });
-
-  it("validates hostname and action from Siteverify", async () => {
-    const strict = (body: unknown) => createTurnstileVerifier("secret", {
-      fetchImpl: respond(body), expectedHostname: "wrapped.example", strictAction: true,
-    });
-    expect(await strict({ success: true, hostname: "wrapped.example", action: "submit" }).verify("t", "submit")).toEqual({ ok: true });
-    const mismatch = { ok: false, reason: "mismatch" };
-    expect(await strict({ success: true, hostname: "evil.test", action: "submit" }).verify("t", "submit")).toEqual(mismatch);
-    expect(await strict({ success: true, action: "submit" }).verify("t", "submit")).toEqual(mismatch);
-    expect(await strict({ success: true, hostname: "wrapped.example", action: "parse" }).verify("t", "submit")).toEqual(mismatch);
-    expect(await strict({ success: true, hostname: "wrapped.example", action: "" }).verify("t", "submit")).toEqual(mismatch);
-    expect(await strict({ success: true, hostname: "wrapped.example" }).verify("t", "submit")).toEqual(mismatch);
-
-    const lenient = (body: unknown) => createTurnstileVerifier("secret", { fetchImpl: respond(body) });
-    expect(await lenient({ success: true, hostname: "example.com", action: "" }).verify("t", "submit")).toEqual({ ok: true });
-    expect(await lenient({ success: true, hostname: "example.com", action: "parse" }).verify("t", "submit")).toEqual(mismatch);
-  });
-
-  it("checks the APP_ORIGIN hostname and exact action in production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("MOCK_EXTERNAL", "");
-    vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
-    vi.stubEnv("APP_ORIGIN", "https://wrapped.example");
-    const fetchMock = respond({ success: true, hostname: "staging.wrapped.example", action: "submit" });
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      expect(await getTurnstileVerifier().verify("t", "submit")).toEqual({ ok: false, reason: "mismatch" });
-      fetchMock.mockImplementation(async () => Response.json({ success: true, hostname: "wrapped.example", action: "submit" }));
-      expect(await getTurnstileVerifier().verify("t", "submit")).toEqual({ ok: true });
-      vi.stubEnv("APP_ORIGIN", "");
-      expect(() => getTurnstileVerifier()).toThrow(ConfigError);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-});
-
-describe("mock turnstile", () => {
-  it("honors the action encoded in mock widget tokens", async () => {
-    expect(await mockTurnstileVerifier.verify(mockTurnstileToken("submit", 2), "submit")).toEqual({ ok: true });
-    // Kaldırılan okuma widget'ının tokenı gibi başka bir action için üretilmiş token reddedilir.
-    expect(await mockTurnstileVerifier.verify(`${MOCK_TURNSTILE_TOKEN_PREFIX}parse:1`, "submit")).toEqual({ ok: false, reason: "mismatch" });
-    expect(await mockTurnstileVerifier.verify("mock-turnstile:", "submit")).toEqual({ ok: false, reason: "mismatch" });
-  });
-
-  it("keeps plain test tokens, the fail token and empty tokens working", async () => {
-    expect(await mockTurnstileVerifier.verify("ok", "submit")).toEqual({ ok: true });
-    expect(await mockTurnstileVerifier.verify("mock-turnstile-fail", "submit")).toEqual({ ok: false, reason: "rejected" });
-    expect(await mockTurnstileVerifier.verify("", "submit")).toEqual({ ok: false, reason: "missing" });
-  });
-});
-
 describe("spotify catalog", () => {
   it("caches the client-credentials token and maps search results", async () => {
     let tokenRequests = 0;
@@ -339,7 +272,7 @@ describe("spotify catalog", () => {
 
 describe("submission input", () => {
   const valid = {
-    turnstileToken: "ok",
+    botCheckPayload: "ok",
     facultyId: "fen",
     classYear: null,
     topArtists: ["Sezen Aksu", "Tarkan"],

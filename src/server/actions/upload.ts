@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { after } from "next/server";
 import { actionError, type SubmitResult } from "../../lib/upload-contract";
+import { getBotCheckVerifier } from "../bot-check";
 import { ConfigError, getNow } from "../config";
 import { CARD_COOKIE, cardCookieOptions } from "../cookies";
 import { getCoverFetcher } from "../covers";
@@ -10,7 +11,6 @@ import { getDb } from "../db";
 import { logError } from "../log";
 import { guardRequest } from "../request-guard";
 import { getMusicCatalog } from "../spotify";
-import { getTurnstileVerifier } from "../turnstile";
 import { submitWrappedCore } from "../upload";
 
 /**
@@ -23,11 +23,12 @@ export async function submitWrapped(input: unknown): Promise<SubmitResult> {
   if (!guard.ok) return actionError(guard.code);
   const cookieStore = await cookies();
   try {
+    const db = getDb();
     const { result, issuedToken } = await submitWrappedCore({
-      db: getDb(),
+      db,
       now: getNow(),
       ip: guard.ip,
-      turnstile: getTurnstileVerifier(),
+      botCheck: getBotCheckVerifier(db),
       catalog: getMusicCatalog(),
       covers: getCoverFetcher(),
       // Bütçede bitmeyen kapak indirmeleri yanıttan sonra tamamlanır.

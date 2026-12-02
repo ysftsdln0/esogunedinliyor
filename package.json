@@ -24,6 +24,8 @@
   },
   "dependencies": {
     "@next/env": "16.4.6",
+    "altcha": "3.7.0",
+    "altcha-lib": "2.10.0",
     "drizzle-orm": "^0.45.4",
     "html-to-image": "^1.11.13",
     "motion": "^14.14.0",

@@ -36,7 +36,6 @@ import {
   type EntryMethod,
   type FacultyOption,
   type SubmitErrorCode,
-  type UploadStatus,
 } from "@/lib/upload-contract";
 import {
   moveItem,
@@ -46,7 +45,6 @@ import {
 import { submitWrapped } from "@/server/actions/upload";
 
 type UploadFlowProps = {
-  status: UploadStatus;
   faculties: FacultyOption[];
   ownCardPath: string | null;
 };
@@ -104,7 +102,6 @@ async function readFileHeaderBytes(file: File): Promise<Uint8Array | undefined> 
 }
 
 export function UploadFlow({
-  status,
   faculties,
   ownCardPath,
 }: UploadFlowProps) {
@@ -143,8 +140,8 @@ export function UploadFlow({
   const [topGenre, setTopGenre] = useState("");
   const [topGenreConfidence, setTopGenreConfidence] =
     useState<FieldConfidence | null>(null);
-  const [submitToken, setSubmitToken] = useState("");
-  const [submitTurnstileReset, setSubmitTurnstileReset] = useState(0);
+  const [botCheckPayload, setBotCheckPayload] = useState("");
+  const [botCheckResetKey, setBotCheckResetKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] =
     useState<ActionError<SubmitErrorCode> | null>(null);
@@ -201,8 +198,8 @@ export function UploadFlow({
     return `${prefix}-${idCounterRef.current}`;
   };
 
-  const handleSubmitToken = useCallback((token: string) => {
-    setSubmitToken(token);
+  const handleBotCheckPayload = useCallback((payload: string) => {
+    setBotCheckPayload(payload);
   }, []);
 
   function clearFieldError(keys: string[]) {
@@ -422,8 +419,8 @@ export function UploadFlow({
       setTopGenre(draft.topGenre?.value ?? "");
       setTopGenreConfidence(draft.topGenre?.confidence ?? null);
       setSubmitError(null);
-      setSubmitToken("");
-      setSubmitTurnstileReset((k) => k + 1);
+      setBotCheckPayload("");
+      setBotCheckResetKey((k) => k + 1);
       goToStep(3);
     } catch (error) {
       if (ocrRunIdRef.current !== runId) return;
@@ -573,8 +570,8 @@ export function UploadFlow({
     setTopGenre("");
     setTopGenreConfidence(null);
     setSubmitError(null);
-    setSubmitToken("");
-    setSubmitTurnstileReset((k) => k + 1);
+    setBotCheckPayload("");
+    setBotCheckResetKey((k) => k + 1);
     goToStep(3);
   }
 
@@ -591,7 +588,7 @@ export function UploadFlow({
         minutesInput,
         topGenre,
         kvkkConsent,
-        turnstileToken: submitToken,
+        botCheckPayload,
         entryMethod,
         ocrDraft,
       },
@@ -605,7 +602,7 @@ export function UploadFlow({
 
     setSubmitting(true);
     setSubmitError(null);
-    setSubmitToken("");
+    setBotCheckPayload("");
 
     try {
       const result = await submitWrapped(validation.payload);
@@ -620,7 +617,7 @@ export function UploadFlow({
           ),
         };
         setSubmitError(remappedError);
-        setSubmitTurnstileReset((k) => k + 1);
+        setBotCheckResetKey((k) => k + 1);
         return;
       }
 
@@ -638,7 +635,7 @@ export function UploadFlow({
         code: "submit_failed",
         message: "Gönderim sırasında bağlantı koptu. Tekrar dene.",
       });
-      setSubmitTurnstileReset((k) => k + 1);
+      setBotCheckResetKey((k) => k + 1);
     } finally {
       setSubmitting(false);
     }
@@ -909,7 +906,6 @@ export function UploadFlow({
       {step === 3 && (
         <ReviewStep
           headingRef={stepHeadingRef}
-          status={status}
           faculties={faculties}
           entryMethod={entryMethod}
           ocrYear={ocrDraft?.year ?? null}
@@ -925,8 +921,8 @@ export function UploadFlow({
           missingArtistsFromOcr={missingArtistsFromOcr}
           tracks={tracks}
           kvkkConsent={kvkkConsent}
-          submitToken={submitToken}
-          submitTurnstileReset={submitTurnstileReset}
+          botCheckPayload={botCheckPayload}
+          botCheckResetKey={botCheckResetKey}
           submitting={submitting}
           submitError={submitError}
           onFacultyChange={(value) => {
@@ -1041,7 +1037,7 @@ export function UploadFlow({
               setSubmitError(null);
             }
           }}
-          onSubmitToken={handleSubmitToken}
+          onBotCheckPayload={handleBotCheckPayload}
           onBack={() => goToStep(2)}
           onSubmit={handleSubmit}
         />

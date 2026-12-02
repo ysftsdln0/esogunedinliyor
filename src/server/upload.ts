@@ -4,7 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   CLASS_YEARS, ENTRY_METHODS, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES, MAX_NAME_LENGTH, MAX_OCR_CORRECTIONS,
-  TURNSTILE_ACTIONS, actionError,
+  BOT_CHECK_ACTIONS, MAX_BOT_CHECK_PAYLOAD_LENGTH, actionError,
   type SubmitResult,
 } from "../lib/upload-contract";
 import type { PersonalStats } from "../lib/types";
@@ -21,7 +21,7 @@ import { consumeRateLimit, peekRateLimit, type RateLimitBucket, type RateLimitCa
 import { faculties, submissionArtists, submissionTracks, submissions } from "./schema";
 import type { MusicCatalog } from "./spotify";
 import { computePersonalStats } from "./stats";
-import type { TurnstileVerifier } from "./turnstile";
+import type { BotCheckVerifier } from "./bot-check";
 
 /** Bu dakikanın üstü veya aynı öğelerden oluşan listeler istatistiğe girmez (`flagged`). */
 export const FLAG_MINUTES_ABOVE = 300_000;
@@ -37,8 +37,6 @@ export function cardPathFor(token: string): string {
 // ---------------------------------------------------------------------------
 // Doğrulama
 // ---------------------------------------------------------------------------
-
-const MAX_TURNSTILE_TOKEN_LENGTH = 2048;
 
 const name = z.string()
   .transform((value) => value.replace(/\s+/g, " ").trim())
@@ -60,7 +58,7 @@ function rejectRepeats<T>(items: readonly T[], key: (item: T) => string, message
 }
 
 export const submitSchema = z.object({
-  turnstileToken: z.string().max(MAX_TURNSTILE_TOKEN_LENGTH),
+  botCheckPayload: z.string().max(MAX_BOT_CHECK_PAYLOAD_LENGTH),
   facultyId: z.string().min(1, "Fakülte seç.").max(64),
   classYear: z.enum(classYearValues, { error: "Geçerli bir sınıf seç." }).nullable(),
   topArtists: z.array(name)
@@ -101,7 +99,7 @@ export type ValidSubmission = z.output<typeof submitSchema>;
 
 /** Zod'dan önce okunur: KVKK onayı olmadan hiçbir alan işlenmez. */
 const consentGate = z.object({ kvkkConsent: z.literal(true) });
-const tokenGate = z.object({ turnstileToken: z.string().max(MAX_TURNSTILE_TOKEN_LENGTH) });
+const botCheckGate = z.object({ botCheckPayload: z.string().max(MAX_BOT_CHECK_PAYLOAD_LENGTH) });
 
 function fieldErrors(error: z.ZodError): Record<string, string> {
   const errors: Record<string, string> = {};
@@ -162,7 +160,8 @@ export interface SubmitContext {
   now: Date;
   /** `getClientIp` çıktısı; yalnızca HMAC'lenmiş hâli saklanır. */
   ip: string;
-  turnstile: TurnstileVerifier;
+  /** ALTCHA doğrulayıcı (imza, çözüm, süre ve tekrar oynatma kontrolü). */
+  botCheck: BotCheckVerifier;
   catalog: MusicCatalog;
   /** Kapak indirici; gönderim kaydedildikten sonra eksik kapakları sunucuya alır. */
   covers: CoverFetcher;
@@ -210,7 +209,7 @@ async function waitAtMost(work: Promise<unknown>, budgetMs: number): Promise<voi
 }
 
 /**
- * Sıra: yükleme açık mı → KVKK onayı → Turnstile (`submit`) → hız sınırı
+ * Sıra: yükleme açık mı → KVKK onayı → ALTCHA (`submit`) → hız sınırı
  * kontrolü (hak tüketmeden) → zod + fakülte → çerezdeki kart
  * (`already_submitted`) → içerik parmak izi → tek transaction'da kayıt +
  * kanonikleştirme + başarı kotası → aykırı işaretleme → kart tokenı.
@@ -232,17 +231,17 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   if (!getKvkkController()) return fail(actionError("upload_closed"));
   if (!consentGate.safeParse(rawInput).success) return fail(actionError("consent_required"));
 
-  const token = tokenGate.safeParse(rawInput);
-  const turnstile = await context.turnstile.verify(token.success ? token.data.turnstileToken : "", TURNSTILE_ACTIONS.submit);
-  if (!turnstile.ok) {
-    await recordEvent(db, "turnstile_fail", { stage: "submit", reason: turnstile.reason }, now);
+  const gate = botCheckGate.safeParse(rawInput);
+  const botCheck = await context.botCheck.verify(gate.success ? gate.data.botCheckPayload : "", BOT_CHECK_ACTIONS.submit);
+  if (!botCheck.ok) {
+    await recordEvent(db, "bot_check_fail", { stage: "submit", reason: botCheck.reason }, now);
     // Başarısız doğrulamalar ayrı kovadan düşer; bot denemeleri sınırsız kalmaz.
-    const failures = await consumeRateLimit(db, "turnstile", context.ip, now, caps);
+    const failures = await consumeRateLimit(db, "bot_check", context.ip, now, caps);
     if (!failures.allowed) {
-      await recordEvent(db, "rate_limited", { bucket: "turnstile" }, now);
+      await recordEvent(db, "rate_limited", { bucket: "bot_check" }, now);
       return fail(actionError("rate_limited", { retryAfterSeconds: failures.retryAfterSeconds }));
     }
-    return fail(actionError("turnstile_failed"));
+    return fail(actionError("bot_check_failed"));
   }
 
   const rateLimited = async (bucket: RateLimitBucket, retryAfterSeconds: number) => {

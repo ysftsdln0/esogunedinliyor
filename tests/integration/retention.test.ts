@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { RATE_LIMITS } from "../../src/server/rate-limit";
 import { cleanupExpiredData } from "../../src/server/retention";
 import {
-  events, rateLimits, submissionArtists, submissions, submissionTracks, artists, tracks,
+  botCheckReplays, events, rateLimits, submissionArtists, submissions, submissionTracks, artists, tracks,
 } from "../../src/server/schema";
 import { connectTestDb } from "./database";
 
@@ -14,7 +14,7 @@ const day = 86_400_000;
 const ago = (ms: number) => new Date(now.getTime() - ms);
 
 beforeEach(async () => {
-  await db.execute(sql`truncate rate_limits, events,
+  await db.execute(sql`truncate rate_limits, events, bot_check_replays,
     submission_artists, submission_tracks, submissions, tracks, artists`);
 });
 afterAll(close);
@@ -28,6 +28,17 @@ describe("scheduled data retention", () => {
     await db.insert(rateLimits).values([expired, boundary, active]);
     await cleanupExpiredData(db, now);
     expect(await db.select().from(rateLimits)).toEqual([active]);
+  });
+
+  it("forgets used ALTCHA signatures once their challenge has expired", async () => {
+    const active = { signatureHash: randomBytes(32), expiresAt: new Date(now.getTime() + 1) };
+    await db.insert(botCheckReplays).values([
+      { signatureHash: randomBytes(32), expiresAt: ago(1) },
+      { signatureHash: randomBytes(32), expiresAt: now },
+      active,
+    ]);
+    await cleanupExpiredData(db, now);
+    expect(await db.select().from(botCheckReplays)).toEqual([active]);
   });
 
   it("deletes events at 30 days and keeps newer ones", async () => {

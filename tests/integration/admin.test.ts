@@ -249,13 +249,23 @@ describe("getDashboard", () => {
     // 13 gönderimin 4'ü elle (0, 4, 8, 12); 9 OCR gönderiminde toplam 9 düzeltme.
     expect(dashboard.pipeline).toEqual({
       submissions: 13, ocrSubmissions: 9, manualSubmissions: 4, ocrShare: 9 / 13, avgOcrCorrections: 1,
-      duplicateRejected: 1, rateLimited: 0, turnstileFail: 0,
+      duplicateRejected: 1, rateLimited: 0, botCheckFail: 0,
       flagged: 0, spotifyLookups: 5, spotifyMisses: 1, spotifyMatchRate: 0.8,
     });
 
     expect(dashboard.recent).toHaveLength(13);
     expect(dashboard.recent[0]).toMatchObject({ minutes: 10_000, flagged: true, facultyShortName: "Tıp", topArtist: "Tarkan", classYear: "1" });
     expect(JSON.stringify(dashboard)).not.toMatch(/198\.51\.100/);
+  });
+
+  it("counts ALTCHA failures together with legacy Turnstile rows", async () => {
+    const recent = new Date(BASE_NOW.getTime() - 3_600_000);
+    await db.insert(events).values([
+      { type: "bot_check_fail", createdAt: recent, meta: { stage: "submit", reason: "replayed" } },
+      { type: "bot_check_fail", createdAt: recent, meta: { stage: "submit", reason: "expired" } },
+      { type: "turnstile_fail", createdAt: recent, meta: { stage: "submit", reason: "rejected" } },
+    ]);
+    expect((await getDashboard(db, BASE_NOW)).pipeline.botCheckFail).toBe(3);
   });
 
   it("counts only the last 24 hours of submissions in pipeline health", async () => {

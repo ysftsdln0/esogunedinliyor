@@ -7,6 +7,8 @@ FROM dependencies AS tooling
 COPY drizzle.config.ts ./
 COPY drizzle ./drizzle
 COPY src/server ./src/server
+# Server code imports shared contracts and helpers (e.g. bot-check -> upload-contract).
+COPY src/lib ./src/lib
 COPY src/config/site.ts ./src/config/site.ts
 COPY scripts/cleanup.ts scripts/backfill-covers.ts scripts/hash-admin-password.ts scripts/seed-fake*.ts ./scripts/
 USER node

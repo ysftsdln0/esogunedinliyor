@@ -108,7 +108,8 @@ async function readPipeline(db: Db, now: Date): Promise<PipelineHealth> {
     avgOcrCorrections: entries.ocr > 0 ? entries.avgCorrections : null,
     duplicateRejected: total("duplicate_rejected"),
     rateLimited: total("rate_limited"),
-    turnstileFail: total("turnstile_fail"),
+    // Eski Turnstile ret kayıtları 30 gün saklanır; geçiş süresince ikisi birlikte sayılır.
+    botCheckFail: total("bot_check_fail") + total("turnstile_fail"),
     flagged: total("flagged"),
     spotifyLookups,
     spotifyMisses,

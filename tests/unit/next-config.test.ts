@@ -19,11 +19,18 @@ describe("next.config security settings", () => {
     const csp = await cspDirectives();
     expect(csp.get("script-src")).toContain("'wasm-unsafe-eval'");
     expect(csp.get("worker-src")).toEqual(["'self'", "blob:"]);
-    const allowedHosts = [...csp.values()].flat().filter((source) => source.startsWith("https://"));
-    expect(allowedHosts.every((host) => host === "https://challenges.cloudflare.com")).toBe(true);
-    expect(csp.get("connect-src")?.filter((source) => source !== "ws:")).toEqual([
-      "'self'", "https://challenges.cloudflare.com",
+  });
+
+  it("lets the browser talk to our own origin only (no third-party hosts, no Cloudflare)", async () => {
+    const csp = await cspDirectives();
+    const sources = [...csp.values()].flat();
+    expect(sources.filter((source) => /^(https?:|wss?:\/\/|\*)/.test(source) || source.includes("."))).toEqual([]);
+    expect(csp.get("connect-src")?.filter((source) => source !== "ws:")).toEqual(["'self'"]);
+    expect(csp.get("script-src")?.filter((source) => source !== "'unsafe-eval'")).toEqual([
+      "'self'", "'unsafe-inline'", "'wasm-unsafe-eval'",
     ]);
+    expect(csp.get("frame-src")).toEqual(["'none'"]);
+    expect(sources.join(" ")).not.toMatch(/cloudflare|challenges/);
   });
 
   it("serves cover images from our own origin only (no Spotify image hosts)", async () => {

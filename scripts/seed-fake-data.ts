@@ -91,7 +91,7 @@ const GENRES = [
   { value: null, weight: 20 },
 ];
 
-const FAILED_EVENTS = ["duplicate_rejected", "rate_limited", "turnstile_fail"] as const;
+const FAILED_EVENTS = ["duplicate_rejected", "rate_limited", "bot_check_fail"] as const;
 type Event = typeof events.$inferInsert;
 
 function fixtureId(key: string): string {

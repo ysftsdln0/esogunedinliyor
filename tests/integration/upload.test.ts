@@ -8,11 +8,12 @@ import {
 } from "../../src/server/schema";
 import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
 import { cardPathFor, contentFingerprint, submitWrappedCore } from "../../src/server/upload";
-import { mockTurnstileVerifier } from "../../src/server/turnstile";
-import { MOCK_TURNSTILE_TOKEN_PREFIX } from "../../src/lib/upload-contract";
+import { getBotCheckVerifier } from "../../src/server/bot-check";
+import { botCheckReplays } from "../../src/server/schema";
+import { encodePayload, freshPayload } from "../support/altcha";
 import { connectTestDb } from "./database";
 import {
-  BASE_NOW, MOCK_TURNSTILE_FAIL_TOKEN, resetUploadTables, stubUploadEnv, submitContext, submitInput,
+  BASE_NOW, FAIL_BOT_CHECK_PAYLOAD, resetUploadTables, stubBotCheckVerifier, stubUploadEnv, submitContext, submitInput,
   unavailableCatalogStub,
 } from "./upload-fixtures";
 
@@ -372,45 +373,59 @@ describe("rate limits", () => {
     expect((await submitWrappedCore(submitContext(db, { now: nextHour }), submitInput({}, 2))).result.ok).toBe(true);
   });
 
-  it("limits failed Turnstile checks to 10 per hour without spending the submit quota", async () => {
+  it("limits failed bot checks to 10 per hour without spending the submit quota", async () => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
-      const failed = await submitWrappedCore(submitContext(db), submitInput({ turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN }));
-      expect(failed.result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
+      const failed = await submitWrappedCore(submitContext(db), submitInput({ botCheckPayload: FAIL_BOT_CHECK_PAYLOAD }));
+      expect(failed.result).toMatchObject({
+        ok: false, error: { code: "bot_check_failed", message: "Doğrulama başarısız oldu. Tekrar dene." },
+      });
     }
-    const blocked = await submitWrappedCore(submitContext(db), submitInput({ turnstileToken: MOCK_TURNSTILE_FAIL_TOKEN }));
+    const blocked = await submitWrappedCore(submitContext(db), submitInput({ botCheckPayload: FAIL_BOT_CHECK_PAYLOAD }));
     expect(blocked.result).toMatchObject({ ok: false, error: { code: "rate_limited", retryAfterSeconds: 3600 } });
-    expect(await eventCounts()).toEqual({ turnstile_fail: 11, rate_limited: 1 });
+    expect(await eventCounts()).toEqual({ bot_check_fail: 11, rate_limited: 1 });
 
     const [failedBucket] = await db.select({ key: rateLimits.key }).from(rateLimits);
-    expect(failedBucket.key.startsWith("turnstile:")).toBe(true);
+    expect(failedBucket.key.startsWith("bot_check:")).toBe(true);
     expect((await submitWrappedCore(submitContext(db), submitInput())).result.ok).toBe(true);
   });
 });
 
 describe("refusals", () => {
-  it("rejects a Turnstile token issued for another action and verifies the submit action", async () => {
-    const turnstile = { verify: vi.fn(mockTurnstileVerifier.verify) };
-    const wrongAction = await submitWrappedCore(
-      submitContext(db, { turnstile }),
-      submitInput({ turnstileToken: `${MOCK_TURNSTILE_TOKEN_PREFIX}parse:1` }),
-    );
-    expect(wrongAction.result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
-    const empty = await submitWrappedCore(submitContext(db, { turnstile }), submitInput({ turnstileToken: "" }));
-    expect(empty.result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
-    const tooLong = await submitWrappedCore(submitContext(db, { turnstile }), submitInput({ turnstileToken: "x".repeat(2049) }));
-    expect(tooLong.result).toMatchObject({ ok: false, error: { code: "turnstile_failed" } });
+  it("verifies a real ALTCHA solution once and stores its signature against replay", async () => {
+    const verifier = getBotCheckVerifier(db);
+    const botCheck = { verify: vi.fn(verifier.verify) };
+    const payload = await freshPayload();
 
-    expect(turnstile.verify.mock.calls).toEqual([[`${MOCK_TURNSTILE_TOKEN_PREFIX}parse:1`, "submit"], ["", "submit"], ["", "submit"]]);
-    const failures = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "turnstile_fail"));
-    expect(failures.map(({ meta }) => meta.reason)).toEqual(["mismatch", "missing", "missing"]);
-    expect(await db.select().from(submissions)).toHaveLength(0);
+    await submitOk({ botCheckPayload: payload }, 0, { botCheck });
+    expect(botCheck.verify).toHaveBeenLastCalledWith(payload, "submit");
+    const [replay] = await db.select().from(botCheckReplays);
+    expect(replay.signatureHash).toHaveLength(32);
+    expect(replay.expiresAt.getTime()).toBeGreaterThan(Date.now());
 
-    await submitOk({ turnstileToken: `${MOCK_TURNSTILE_TOKEN_PREFIX}submit:2` }, 0, { turnstile });
-    expect(turnstile.verify).toHaveBeenLastCalledWith(`${MOCK_TURNSTILE_TOKEN_PREFIX}submit:2`, "submit");
+    // Aynı çözüm ikinci gönderimde (başka içerik, başka cihaz) geçmez.
+    const replayed = await submitWrappedCore(submitContext(db, { botCheck }), submitInput({ botCheckPayload: payload }, 1));
+    expect(replayed.result).toMatchObject({ ok: false, error: { code: "bot_check_failed" } });
+
+    const forged = JSON.parse(Buffer.from(await freshPayload(), "base64").toString("utf8")) as {
+      challenge: { parameters: { cost: number } };
+    };
+    forged.challenge.parameters.cost = 1;
+    const tampered = await submitWrappedCore(submitContext(db, { botCheck }), submitInput({ botCheckPayload: encodePayload(forged) }, 2));
+    expect(tampered.result).toMatchObject({ ok: false, error: { code: "bot_check_failed" } });
+    const empty = await submitWrappedCore(submitContext(db, { botCheck }), submitInput({ botCheckPayload: "" }, 3));
+    expect(empty.result).toMatchObject({ ok: false, error: { code: "bot_check_failed" } });
+    const tooLong = await submitWrappedCore(submitContext(db, { botCheck }), submitInput({ botCheckPayload: "x".repeat(4097) }, 4));
+    expect(tooLong.result).toMatchObject({ ok: false, error: { code: "bot_check_failed" } });
+
+    const failures = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "bot_check_fail"));
+    expect(failures.map(({ meta }) => meta.reason)).toEqual(["replayed", "rejected", "missing", "missing"]);
+    expect(failures.every(({ meta }) => meta.stage === "submit")).toBe(true);
+    expect(await db.select().from(submissions)).toHaveLength(1);
+    expect(await db.select().from(botCheckReplays)).toHaveLength(1);
   });
 
-  it("requires KVKK consent before Turnstile, rate limiting or validation", async () => {
-    const turnstile = { verify: vi.fn(mockTurnstileVerifier.verify) };
+  it("requires KVKK consent before the bot check, rate limiting or validation", async () => {
+    const botCheck = { verify: vi.fn(stubBotCheckVerifier.verify) };
     for (const input of [
       submitInput({ kvkkConsent: false }),
       submitInput({ kvkkConsent: undefined }),
@@ -418,10 +433,10 @@ describe("refusals", () => {
       null,
       "kvkkConsent=true",
     ]) {
-      const { result } = await submitWrappedCore(submitContext(db, { turnstile }), input);
+      const { result } = await submitWrappedCore(submitContext(db, { botCheck }), input);
       expect(result).toMatchObject({ ok: false, error: { code: "consent_required" } });
     }
-    expect(turnstile.verify).not.toHaveBeenCalled();
+    expect(botCheck.verify).not.toHaveBeenCalled();
     expect(await db.select().from(rateLimits)).toHaveLength(0);
     expect(await db.select().from(submissions)).toHaveLength(0);
   });

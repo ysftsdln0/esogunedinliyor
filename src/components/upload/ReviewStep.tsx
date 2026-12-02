@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { FormEvent, RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
-import { TurnstileWidget } from "@/components/upload/TurnstileWidget";
+import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
 import type { FieldConfidence } from "@/lib/ocr/types";
 import {
   CLASS_YEARS,
@@ -12,13 +12,11 @@ import {
   MAX_LIST_ITEMS,
   MAX_MINUTES,
   MAX_NAME_LENGTH,
-  TURNSTILE_ACTIONS,
   type ActionError,
   type ClassYear,
   type EntryMethod,
   type FacultyOption,
   type SubmitErrorCode,
-  type UploadStatus,
 } from "@/lib/upload-contract";
 
 export interface EditableArtist {
@@ -37,7 +35,6 @@ export interface EditableTrack {
 
 interface ReviewStepProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
-  status: UploadStatus;
   faculties: FacultyOption[];
   entryMethod: EntryMethod;
   ocrYear: number | null;
@@ -53,8 +50,10 @@ interface ReviewStepProps {
   missingArtistsFromOcr: boolean;
   tracks: EditableTrack[];
   kvkkConsent: boolean;
-  submitToken: string;
-  submitTurnstileReset: number;
+  /** ALTCHA çözüm yükü; boşken gönder düğmesi kapalıdır. */
+  botCheckPayload: string;
+  /** Değişince yeni bir ALTCHA meydan okuması alınır. */
+  botCheckResetKey: number;
   submitting: boolean;
   submitError: ActionError<SubmitErrorCode> | null;
   onFacultyChange: (value: string) => void;
@@ -71,7 +70,7 @@ interface ReviewStepProps {
   onTrackRemove: (id: string) => void;
   onTrackMove: (fromIndex: number, toIndex: number) => void;
   onKvkkChange: (checked: boolean) => void;
-  onSubmitToken: (token: string) => void;
+  onBotCheckPayload: (payload: string) => void;
   onBack: () => void;
   onSubmit: (event: FormEvent) => void;
 }
@@ -131,7 +130,6 @@ function formatRetryWait(seconds: number): string {
 
 export function ReviewStep({
   headingRef,
-  status,
   faculties,
   entryMethod,
   ocrYear,
@@ -147,8 +145,8 @@ export function ReviewStep({
   missingArtistsFromOcr,
   tracks,
   kvkkConsent,
-  submitToken,
-  submitTurnstileReset,
+  botCheckPayload,
+  botCheckResetKey,
   submitting,
   submitError,
   onFacultyChange,
@@ -165,7 +163,7 @@ export function ReviewStep({
   onTrackRemove,
   onTrackMove,
   onKvkkChange,
-  onSubmitToken,
+  onBotCheckPayload,
   onBack,
   onSubmit,
 }: ReviewStepProps) {
@@ -859,15 +857,9 @@ export function ReviewStep({
         )}
       </div>
 
-      {/* Gönderim için taze Turnstile doğrulaması */}
+      {/* Gönderim için taze, tek kullanımlık bot doğrulaması (ALTCHA, kendi sunucumuz) */}
       <div className="space-y-2 border-t-2 border-ink/10 pt-5">
-        <TurnstileWidget
-          siteKey={status.turnstileSiteKey}
-          mockExternal={status.mockExternal}
-          action={TURNSTILE_ACTIONS.submit}
-          resetKey={submitTurnstileReset}
-          onToken={onSubmitToken}
-        />
+        <BotCheckWidget resetKey={botCheckResetKey} onPayload={onBotCheckPayload} />
       </div>
 
       {/* KVKK onay kutusu (baştan işaretsiz) */}
@@ -943,7 +935,7 @@ export function ReviewStep({
         </button>
         <button
           type="submit"
-          disabled={submitting || !submitToken || !kvkkConsent}
+          disabled={submitting || !botCheckPayload || !kvkkConsent}
           className="inline-flex h-12 items-center gap-2 rounded-xl border-2 border-ink bg-ink px-6 text-sm font-bold text-lime shadow-[4px_4px_0_#3d2bff] transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[6px_6px_0_#ff4fb6] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
         >
           {submitting ? "Kaydediliyor…" : "Gönder ve kartımı oluştur"}

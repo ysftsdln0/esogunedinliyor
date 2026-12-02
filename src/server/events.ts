@@ -4,8 +4,8 @@ import type { Db } from "./db";
 import { logError } from "./log";
 import { events, type eventTypes } from "./schema";
 
-/** Yazılabilen olay türleri; `parse_ok`/`parse_fail` yalnızca eski satırlarda kalır. */
-export type EventType = Exclude<(typeof eventTypes)[number], "parse_ok" | "parse_fail">;
+/** Yazılabilen olay türleri; `parse_ok`/`parse_fail`/`turnstile_fail` yalnızca eski satırlarda kalır. */
+export type EventType = Exclude<(typeof eventTypes)[number], "parse_ok" | "parse_fail" | "turnstile_fail">;
 /** Olay ayrıntısı. Asla IP, token, parola veya kullanıcı içeriği yazılmaz. */
 export type EventMeta = Record<string, string | number | boolean | null>;
 

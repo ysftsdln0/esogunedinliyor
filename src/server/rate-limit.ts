@@ -17,13 +17,13 @@ const HOUR = 60 * MINUTE;
  *   transaction'ında, gönderim satırıyla birlikte artar.
  * - `rejected`: `invalid_input`, `already_submitted` ve `duplicate_submission`
  *   ile biten denemeler (60/saat). Betikli denemeleri durdurur; başarı kotasına dokunmaz.
- * - `turnstile`: başarısız bot doğrulamaları (10/saat).
+ * - `bot_check`: başarısız ALTCHA bot doğrulamaları (10/saat).
  * - `login`: panel girişi (5/15 dk).
  */
 export const RATE_LIMITS = {
   submit: { limit: 1000, windowMs: 24 * HOUR },
   rejected: { limit: 60, windowMs: HOUR },
-  turnstile: { limit: 10, windowMs: HOUR },
+  bot_check: { limit: 10, windowMs: HOUR },
   login: { limit: 5, windowMs: 15 * MINUTE },
 } as const;
 

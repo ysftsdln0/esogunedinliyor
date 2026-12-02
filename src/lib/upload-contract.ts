@@ -8,6 +8,7 @@
  * öğrenci alanları elle doldurur. Sunucuya yalnızca formda onaylanan metin gelir.
  *
  * Server Action'lar:
+ * - `requestBotChallenge()`       → `BotChallengeResult` (`src/server/actions/bot-check.ts`)
  * - `submitWrapped(input)`        → `SubmitResult`       (`src/server/actions/upload.ts`)
  * - `loginAdmin(prev, formData)`  → `LoginResult`        (`src/server/actions/admin.ts`)
  * - `logoutAdmin()`               → `void` (yönlendirir)  (`src/server/actions/admin.ts`)
@@ -47,26 +48,38 @@ export const ENTRY_METHODS = ["ocr", "manual"] as const;
 export type EntryMethod = (typeof ENTRY_METHODS)[number];
 
 /**
- * Cloudflare Turnstile widget'ına verilecek `action` (`data-action` / `action`
- * seçeneği). Sunucu Siteverify yanıtındaki `action`'ı bununla karşılaştırır;
- * gönderim widget'ı `submit` kullanmalıdır. Üretimde yanıttaki `hostname` de
- * `APP_ORIGIN` hostu ile eşleşmelidir.
+ * Kendi sunucumuzda çalışan ALTCHA proof-of-work bot doğrulaması. Meydan okuma
+ * `requestBotChallenge()` Server Action'ı ile gelir (yeni bir kamusal API yolu
+ * yok), tarayıcıda çözülür ve çözüm yükü gönderimle birlikte döner. Meydan
+ * okumanın `data.action` alanı imzalıdır; sunucu bunu beklenen işle karşılaştırır.
  *
- * Başarısız doğrulamalar ayrı bir kovadan düşer (`rate_limited`, 10/saat/IP);
- * başarılı gönderim kotasına (1000/gün/IP) dokunmaz.
+ * Her meydan okuma 10 dakika geçerlidir ve yalnızca bir kez kullanılabilir;
+ * başarısız bir gönderimden sonra arayüz yenisini ister. Başarısız doğrulamalar
+ * ayrı bir kovadan düşer (`rate_limited`, 10/saat/IP); başarılı gönderim
+ * kotasına (1000/gün/IP) dokunmaz.
  */
-export const TURNSTILE_ACTIONS = { submit: "submit" } as const;
-export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[keyof typeof TURNSTILE_ACTIONS];
+export const BOT_CHECK_ACTIONS = { submit: "submit" } as const;
+/** Çözüm yükünün (base64 JSON) en fazla uzunluğu; gerçek yük ~700 karakterdir. */
+export const MAX_BOT_CHECK_PAYLOAD_LENGTH = 4096;
+export type BotCheckAction = (typeof BOT_CHECK_ACTIONS)[keyof typeof BOT_CHECK_ACTIONS];
 
-/** Sahte (`MOCK_EXTERNAL=1`) Turnstile tokenlarının ön eki; gerçek tokenlar bu biçimde değildir. */
-export const MOCK_TURNSTILE_TOKEN_PREFIX = "mock-turnstile:";
-
-/**
- * Sahte widget'ın ürettiği token: `mock-turnstile:<action>:<nonce>`. Sahte doğrulayıcı
- * gerçek Siteverify gibi tokendaki action'ı beklenen action ile karşılaştırır.
- */
-export function mockTurnstileToken(action: TurnstileAction, nonce: number): string {
-  return `${MOCK_TURNSTILE_TOKEN_PREFIX}${action}:${nonce}`;
+/** ALTCHA v2 meydan okuması (widget'a `configure({ challenge })` ile verilir). Gizli bilgi içermez. */
+export interface BotChallenge {
+  parameters: {
+    algorithm: string;
+    nonce: string;
+    salt: string;
+    cost: number;
+    keyLength: number;
+    keyPrefix: string;
+    keySignature?: string;
+    memoryCost?: number;
+    parallelism?: number;
+    /** Unix saniyesi. */
+    expiresAt?: number;
+    data?: Record<string, string | number | boolean | null>;
+  };
+  signature: string;
 }
 
 /** Sınıf seçenekleri; değer DB'ye yazılır, etiket arayüzde gösterilir. */
@@ -86,7 +99,7 @@ export const ERROR_MESSAGES = {
   upload_closed: "Yükleme henüz açılmadı.",
   server_misconfigured: "Sunucu yapılandırması eksik. Lütfen daha sonra tekrar dene.",
   origin_rejected: "İstek doğrulanamadı. Sayfayı yenileyip tekrar dene.",
-  turnstile_failed: "Bot doğrulaması başarısız oldu. Doğrulamayı yenileyip tekrar dene.",
+  bot_check_failed: "Doğrulama başarısız oldu. Tekrar dene.",
   rate_limited: "Çok fazla deneme yapıldı. Biraz sonra tekrar dene.",
   invalid_input: "Bazı alanlar geçersiz. İşaretli alanları düzelt.",
   consent_required: "Devam etmek için KVKK aydınlatma metnini onaylaman gerekiyor.",
@@ -121,13 +134,16 @@ export type ActionResult<T, C extends ErrorCode = ErrorCode> =
 // ---------------------------------------------------------------------------
 
 export type SubmitErrorCode =
-  | "upload_closed" | "server_misconfigured" | "origin_rejected" | "consent_required" | "turnstile_failed"
+  | "upload_closed" | "server_misconfigured" | "origin_rejected" | "consent_required" | "bot_check_failed"
   | "rate_limited" | "invalid_input" | "already_submitted" | "duplicate_submission" | "submit_failed";
 
 /** Kullanıcının kontrol ekranında onayladığı son hâl. */
 export interface SubmitInput {
-  /** Widget `action`: `TURNSTILE_ACTIONS.submit`. */
-  turnstileToken: string;
+  /**
+   * ALTCHA widget'ının ürettiği çözüm yükü (base64 JSON), `BOT_CHECK_ACTIONS.submit`
+   * için alınmış meydan okumadan. Tek kullanımlıktır.
+   */
+  botCheckPayload: string;
   /** `faculties.id` (ör. `muhendislik-mimarlik`). */
   facultyId: string;
   classYear: ClassYear | null;
@@ -164,6 +180,12 @@ export interface SubmitSuccess {
 export type SubmitResult = ActionResult<SubmitSuccess, SubmitErrorCode>;
 
 // ---------------------------------------------------------------------------
+// requestBotChallenge
+// ---------------------------------------------------------------------------
+
+export type BotChallengeResult = ActionResult<BotChallenge, "upload_closed" | "origin_rejected" | "server_misconfigured">;
+
+// ---------------------------------------------------------------------------
 // Yükleme durumu
 // ---------------------------------------------------------------------------
 
@@ -176,10 +198,6 @@ export interface FacultyOption {
 export interface UploadStatus {
   /** KVKK veri sorumlusu bilgisi tanımlı değilse `false`; form "Yükleme henüz açılmadı" gösterir. */
   open: boolean;
-  /** Cloudflare Turnstile site anahtarı (gizli değil); yoksa `null`. */
-  turnstileSiteKey: string | null;
-  /** Yalnızca geliştirme/e2e'de `MOCK_EXTERNAL=1` iken `true`; sahte Turnstile widget'ı gösterir. */
-  mockExternal: boolean;
   /** `/kvkk` sayfası için veri sorumlusu bilgisi; kapalıysa `null`. */
   controller: { name: string; contact: string } | null;
 }
@@ -268,7 +286,8 @@ export interface PipelineHealth {
   /** Aynı içerik (`duplicate_submission`) reddi. */
   duplicateRejected: number;
   rateLimited: number;
-  turnstileFail: number;
+  /** Başarısız bot doğrulaması (ALTCHA; eski Turnstile kayıtları dahil). */
+  botCheckFail: number;
   flagged: number;
   spotifyLookups: number;
   spotifyMisses: number;

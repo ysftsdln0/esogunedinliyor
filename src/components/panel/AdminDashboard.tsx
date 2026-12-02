@@ -367,9 +367,9 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
                 </dd>
               </div>
               <div className="rounded-lg bg-neutral-50 p-3">
-                <dt className="text-xs text-neutral-500">Turnstile reddi</dt>
+                <dt className="text-xs text-neutral-500">Bot doğrulaması reddi</dt>
                 <dd className="mt-1 font-semibold tabular-nums text-neutral-950">
-                  {formatNumber(data.pipeline.turnstileFail)}
+                  {formatNumber(data.pipeline.botCheckFail)}
                 </dd>
               </div>
               <div className="rounded-lg bg-neutral-50 p-3">

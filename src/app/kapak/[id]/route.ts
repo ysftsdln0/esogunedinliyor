@@ -13,7 +13,7 @@ import { getDb } from "@/server/db";
  * sanatçı/şarkı kapağı görünür. Yanıt en fazla 1 MiB'tır, bir yıl `immutable`
  * önbelleklenir ve tekrar istekler `If-None-Match` ile 304 döner.
  */
-export async function GET(request: NextRequest, context: RouteContext<"/kapak/[id]">): Promise<Response> {
+export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }): Promise<Response> {
   await connection();
   const { id } = await context.params;
   return coverResponse(getDb, id, request.headers.get("if-none-match"));

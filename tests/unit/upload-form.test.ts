@@ -21,7 +21,7 @@ function baseForm(overrides: Partial<UploadFormValues> = {}): UploadFormValues {
     minutesInput: "48275",
     topGenre: "Anadolu Rock",
     kvkkConsent: true,
-    turnstileToken: "mock-turnstile:submit:0",
+    botCheckPayload: "eyJjaGFsbGVuZ2UiOnt9fQ==",
     entryMethod: "manual",
     ocrDraft: null,
     ...overrides,
@@ -193,11 +193,11 @@ describe("validateUploadForm — parity with server submitSchema", () => {
     expect(res.error.code).toBe("consent_required");
   });
 
-  it("rejects missing Turnstile token", () => {
-    const res = validateUploadForm(baseForm({ turnstileToken: "" }), VALID_FACULTIES);
+  it("rejects a missing bot-check payload", () => {
+    const res = validateUploadForm(baseForm({ botCheckPayload: "" }), VALID_FACULTIES);
     expect(res.ok).toBe(false);
     if (res.ok) return;
-    expect(res.error.code).toBe("turnstile_failed");
+    expect(res.error.code).toBe("bot_check_failed");
   });
 
   it("rejects invalid faculty, minutes bounds, duplicate artists/tracks, missing track artist, punctuation-only names, and overlong strings", () => {

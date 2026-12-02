@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import type { PersonalStats } from "../lib/types";
 import type { FacultyOption, UploadStatus } from "../lib/upload-contract";
-import { getKvkkController, getNow, getTurnstileConfig, isMockExternalEnabled } from "./config";
+import { getKvkkController, getNow } from "./config";
 import { CARD_COOKIE } from "./cookies";
 import { isWellFormedToken } from "./crypto";
 import { getDb } from "./db";
@@ -18,8 +18,6 @@ export async function getUploadStatus(): Promise<UploadStatus> {
   const controller = getKvkkController();
   return {
     open: controller !== null,
-    turnstileSiteKey: getTurnstileConfig().siteKey,
-    mockExternal: isMockExternalEnabled(),
     controller,
   };
 }

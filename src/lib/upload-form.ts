@@ -3,6 +3,7 @@ import { normalizeGenre, normalizeName } from "@/lib/normalize";
 import {
   CLASS_YEARS,
   MAX_GENRE_LENGTH,
+  MAX_BOT_CHECK_PAYLOAD_LENGTH,
   MAX_LIST_ITEMS,
   MAX_MINUTES,
   MAX_NAME_LENGTH,
@@ -15,7 +16,6 @@ import {
   type SubmitInput,
 } from "@/lib/upload-contract";
 
-const MAX_TURNSTILE_TOKEN_LENGTH = 2048;
 const CLASS_YEAR_SET: ReadonlySet<string> = new Set(CLASS_YEARS.map((item) => item.value));
 
 export interface UploadFormTrackValue {
@@ -31,7 +31,8 @@ export interface UploadFormValues {
   minutesInput: string;
   topGenre: string;
   kvkkConsent: boolean;
-  turnstileToken: string;
+  /** ALTCHA çözüm yükü; widget doğrulamayı bitirmeden boştur. */
+  botCheckPayload: string;
   entryMethod: EntryMethod;
   ocrDraft: OcrDraft | null;
 }
@@ -133,7 +134,7 @@ function validateNameValue(value: string): string | null {
 
 /**
  * İstemci tarafı doğrulaması: `src/server/upload.ts` içindeki `submitSchema` ve
- * fakülte/onay/Turnstile kurallarını birebir yansıtır. Böylece geçersiz formlar
+ * fakülte/onay/bot doğrulaması kurallarını birebir yansıtır. Böylece geçersiz formlar
  * sunucuya gönderilmez ve 60/saat/IP `rejected` hız sınırı boşa tüketilmez.
  */
 export function validateUploadForm(
@@ -145,10 +146,10 @@ export function validateUploadForm(
   }
 
   if (
-    values.turnstileToken.length === 0 ||
-    values.turnstileToken.length > MAX_TURNSTILE_TOKEN_LENGTH
+    values.botCheckPayload.length === 0 ||
+    values.botCheckPayload.length > MAX_BOT_CHECK_PAYLOAD_LENGTH
   ) {
-    return actionError("turnstile_failed");
+    return actionError("bot_check_failed");
   }
 
   const fieldErrors: Record<string, string> = {};
@@ -281,7 +282,7 @@ export function validateUploadForm(
   return {
     ok: true,
     payload: {
-      turnstileToken: values.turnstileToken,
+      botCheckPayload: values.botCheckPayload,
       facultyId: values.facultyId,
       classYear: parsedClassYear,
       topArtists,

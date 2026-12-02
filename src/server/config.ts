@@ -36,7 +36,8 @@ export function getAppSecret(): string {
 }
 
 /**
- * Sahte dış istemciler (Spotify, Turnstile) yalnızca test/geliştirmede açılabilir.
+ * Sahte dış istemciler (Spotify araması, kapak indirme) ve kolay ALTCHA zorluğu
+ * yalnızca test/geliştirmede açılabilir.
  * Üretimde `MOCK_EXTERNAL=1` görülürse kapalı kalmak için hata fırlatır.
  */
 export function isMockExternalEnabled(): boolean {
@@ -78,10 +79,6 @@ export function getKvkkController(): { name: string; contact: string } | null {
   const name = read("KVKK_CONTROLLER_NAME");
   const contact = read("KVKK_CONTACT");
   return name && contact ? { name, contact } : null;
-}
-
-export function getTurnstileConfig() {
-  return { siteKey: read("TURNSTILE_SITE_KEY"), secretKey: read("TURNSTILE_SECRET_KEY") };
 }
 
 export function getSpotifyCredentials(): { clientId: string; clientSecret: string } | null {

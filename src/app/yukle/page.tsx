@@ -82,7 +82,6 @@ async function UploadContent() {
 
   return (
     <UploadFlow
-      status={status}
       faculties={faculties}
       ownCardPath={ownCardPath}
     />
