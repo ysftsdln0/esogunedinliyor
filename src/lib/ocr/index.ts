@@ -6,6 +6,7 @@ export {
   preprocessImageFile,
   preprocessRgbaColorAccent,
   preprocessRgbaPrimary,
+  suppressLargeGraphicRegions,
 } from "./preprocess";
 export { runOcr, tesseractPageToOcrPage } from "./run-ocr";
 export {

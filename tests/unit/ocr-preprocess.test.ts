@@ -5,6 +5,7 @@ import {
   isUnsupportedHeicFile,
   preprocessRgbaColorAccent,
   preprocessRgbaPrimary,
+  suppressLargeGraphicRegions,
 } from "@/lib/ocr";
 
 function makeSolidRgba(width: number, height: number, r: number, g: number, b: number): Uint8ClampedArray {
@@ -100,5 +101,53 @@ describe("preprocess helpers", () => {
     // Ön plan (ilk piksel) siyah (0), arka plan (son piksel) beyaz (255)
     expect(accent[0]).toBeLessThan(20);
     expect(accent[(width * height - 1) * 4]).toBeGreaterThan(235);
+  });
+
+  it("paints large dense graphics (album covers) with the background but keeps thin text strokes", () => {
+    const width = 540;
+    const height = 400;
+    const img = makeSolidRgba(width, height, 240, 240, 240);
+    const paint = (x0: number, y0: number, x1: number, y1: number, v: number): void => {
+      for (let y = y0; y < y1; y += 1) {
+        for (let x = x0; x < x1; x += 1) {
+          const o = (y * width + x) * 4;
+          img[o] = v;
+          img[o + 1] = v;
+          img[o + 2] = v;
+        }
+      }
+    };
+    // 120×120 koyu "kapak" ve yanında 6 px kalınlığında metin benzeri dikey/yatay çizgiler
+    paint(60, 60, 180, 180, 20);
+    paint(260, 60, 266, 120, 20);
+    paint(260, 114, 320, 120, 20);
+
+    const masked = suppressLargeGraphicRegions(img, width, height);
+
+    expect(masked).toBe(1);
+    expect(img[(120 * width + 120) * 4]).toBe(240);
+    expect(img[(90 * width + 262) * 4]).toBe(20);
+    expect(img[(116 * width + 300) * 4]).toBe(20);
+    expect(suppressLargeGraphicRegions(new Uint8ClampedArray(0), 0, 0)).toBe(0);
+  });
+
+  it("keeps soft gradient blobs (and text next to them) untouched", () => {
+    const width = 540;
+    const height = 400;
+    const img = makeSolidRgba(width, height, 240, 240, 240);
+    // Merkezden kenara yumuşakça açılan koyu leke (renk geçişli arka plan)
+    for (let y = 0; y < 260; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const d = Math.hypot((x - 270) / 260, (y - 60) / 200);
+        const v = Math.round(Math.min(240, 20 + Math.max(0, d) * 260));
+        const o = (y * width + x) * 4;
+        img[o] = v;
+        img[o + 1] = v;
+        img[o + 2] = v;
+      }
+    }
+    const snapshot = new Uint8ClampedArray(img);
+    expect(suppressLargeGraphicRegions(img, width, height)).toBe(0);
+    expect(img).toEqual(snapshot);
   });
 });

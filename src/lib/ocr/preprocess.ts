@@ -150,6 +150,203 @@ function stretchGrayscaleBuffer(gray: Uint8Array, histogram: Uint32Array): Uint8
   return out;
 }
 
+const GRAPHIC_INK_DELTA = 64;
+const GRAPHIC_DENSE_CELL_RATIO = 0.9;
+const GRAPHIC_MIN_SIDE_FRACTION = 0.085;
+const GRAPHIC_MIN_FILL_RATIO = 0.4;
+const GRAPHIC_MAX_RING_SOFTNESS = 30;
+
+interface CellGrid {
+  cell: number;
+  cols: number;
+  rows: number;
+}
+
+function forEachCellPixel(
+  grid: CellGrid,
+  width: number,
+  height: number,
+  cellIdx: number,
+  visit: (offset: number) => void,
+): void {
+  const cx = cellIdx % grid.cols;
+  const cy = (cellIdx - cx) / grid.cols;
+  const x0 = cx * grid.cell;
+  const y0 = cy * grid.cell;
+  const x1 = Math.min(width, x0 + grid.cell);
+  const y1 = Math.min(height, y0 + grid.cell);
+  for (let y = y0; y < y1; y += 1) {
+    let offset = (y * width + x0) * 4;
+    for (let x = x0; x < x1; x += 1) {
+      visit(offset);
+      offset += 4;
+    }
+  }
+}
+
+function cellNeighbours(idx: number, grid: CellGrid): number[] {
+  const cx = idx % grid.cols;
+  const cy = (idx - cx) / grid.cols;
+  const result: number[] = [];
+  if (cx > 0) result.push(idx - 1);
+  if (cx < grid.cols - 1) result.push(idx + 1);
+  if (cy > 0) result.push(idx - grid.cols);
+  if (cy < grid.rows - 1) result.push(idx + grid.cols);
+  return result;
+}
+
+/**
+ * Ön işlenmiş gri tonlu RGBA tamponunda (R=G=B) albüm kapağı, sanatçı kartı şeridi gibi
+ * büyük, yoğun ve keskin kenarlı "metin olmayan" bölgeleri arka plan tonuyla boyar.
+ *
+ * - Görsel `cell×cell` hücrelere bölünür; piksellerinin ≥ %90'ı arka plandan belirgin farklı olan
+ *   hücreler "yoğun" sayılır.
+ * - Yoğun hücrelerin bağlı bileşenlerinden iki kenarı da görsel genişliğinin ≥ %8,5'i olan ve
+ *   kutusunu ≥ %40 dolduranlar aday olur. Metin vuruşları ince olduğundan böyle bileşen oluşturmaz.
+ * - Adayın çevresindeki hücrelerde "mürekkep olmayan" piksellerin arka plandan ortalama farkı
+ *   (yumuşaklık) ≤ 30 olmalıdır: kapaklar keskin kenarlıdır, renk geçişli arka plan lekeleri ve
+ *   fotoğraf kenarları yumuşaktır ve silinmez (yakınındaki başlık metni korunur).
+ * - Bileşen kutu olarak değil, her hücre satırındaki en sol–en sağ yoğun hücre aralığı olarak
+ *   boyanır; bir hücrelik çevrede yalnız mürekkep pikselleri silinir (kapak kenarı kırıntıları).
+ *
+ * Böylece Tesseract'ın satır bulma adımı kapakların yanındaki sıra numaralarını yanlış satırlara
+ * bağlamaz. Girdi tamponunu yerinde değiştirir ve silinen bölge sayısını döner.
+ */
+export function suppressLargeGraphicRegions(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+): number {
+  const pixelCount = width * height;
+  if (pixelCount === 0 || rgba.length < pixelCount * 4) {
+    return 0;
+  }
+
+  const histogram = new Uint32Array(256);
+  for (let i = 0; i < pixelCount; i += 1) {
+    histogram[rgba[i * 4]] += 1;
+  }
+  const background = percentileFromHistogram(histogram, pixelCount, 0.5);
+  const isInk = (offset: number): boolean =>
+    Math.abs(rgba[offset] - background) > GRAPHIC_INK_DELTA;
+
+  const cell = Math.max(4, Math.round(width / 135));
+  const grid: CellGrid = { cell, cols: Math.ceil(width / cell), rows: Math.ceil(height / cell) };
+  const cellCount = grid.cols * grid.rows;
+  const dense = new Uint8Array(cellCount);
+
+  for (let idx = 0; idx < cellCount; idx += 1) {
+    let ink = 0;
+    let area = 0;
+    forEachCellPixel(grid, width, height, idx, (offset) => {
+      area += 1;
+      if (isInk(offset)) ink += 1;
+    });
+    if (area > 0 && ink / area >= GRAPHIC_DENSE_CELL_RATIO) {
+      dense[idx] = 1;
+    }
+  }
+
+  const minSideCells = Math.max(3, Math.ceil((width * GRAPHIC_MIN_SIDE_FRACTION) / cell));
+  const visited = new Uint8Array(cellCount);
+  const regions: number[][] = [];
+
+  for (let start = 0; start < cellCount; start += 1) {
+    if (dense[start] === 0 || visited[start] === 1) continue;
+
+    visited[start] = 1;
+    const stack: number[] = [start];
+    const component: number[] = [];
+    while (stack.length > 0) {
+      const idx = stack.pop() ?? 0;
+      component.push(idx);
+      for (const n of cellNeighbours(idx, grid)) {
+        if (dense[n] === 1 && visited[n] === 0) {
+          visited[n] = 1;
+          stack.push(n);
+        }
+      }
+    }
+
+    const xs = component.map((idx) => idx % grid.cols);
+    const ys = component.map((idx) => Math.floor(idx / grid.cols));
+    const boxW = Math.max(...xs) - Math.min(...xs) + 1;
+    const boxH = Math.max(...ys) - Math.min(...ys) + 1;
+    if (boxW < minSideCells || boxH < minSideCells) continue;
+    if (component.length / (boxW * boxH) < GRAPHIC_MIN_FILL_RATIO) continue;
+
+    const members = new Set(component);
+    const ring = new Set<number>();
+    for (const idx of component) {
+      for (const n of cellNeighbours(idx, grid)) {
+        if (!members.has(n)) ring.add(n);
+      }
+    }
+    let softSum = 0;
+    let softCount = 0;
+    for (const idx of ring) {
+      forEachCellPixel(grid, width, height, idx, (offset) => {
+        if (!isInk(offset)) {
+          softSum += Math.abs(rgba[offset] - background);
+          softCount += 1;
+        }
+      });
+    }
+    const softness = softCount > 0 ? softSum / softCount : 0;
+    if (softness > GRAPHIC_MAX_RING_SOFTNESS) continue;
+
+    regions.push(component);
+  }
+
+  for (const component of regions) {
+    const spans = new Map<number, { min: number; max: number }>();
+    for (const idx of component) {
+      const cx = idx % grid.cols;
+      const cy = (idx - cx) / grid.cols;
+      const span = spans.get(cy);
+      if (span) {
+        span.min = Math.min(span.min, cx);
+        span.max = Math.max(span.max, cx);
+      } else {
+        spans.set(cy, { min: cx, max: cx });
+      }
+    }
+
+    const filled = new Set<number>();
+    for (const [cy, span] of spans) {
+      for (let cx = span.min; cx <= span.max; cx += 1) {
+        filled.add(cy * grid.cols + cx);
+      }
+    }
+
+    const halo = new Set<number>();
+    for (const [cy, span] of spans) {
+      for (let ry = Math.max(0, cy - 1); ry <= Math.min(grid.rows - 1, cy + 1); ry += 1) {
+        for (let cx = Math.max(0, span.min - 1); cx <= Math.min(grid.cols - 1, span.max + 1); cx += 1) {
+          const idx = ry * grid.cols + cx;
+          if (!filled.has(idx)) halo.add(idx);
+        }
+      }
+    }
+
+    const paint = (offset: number): void => {
+      rgba[offset] = background;
+      rgba[offset + 1] = background;
+      rgba[offset + 2] = background;
+    };
+    for (const idx of filled) {
+      forEachCellPixel(grid, width, height, idx, paint);
+    }
+    for (const idx of halo) {
+      forEachCellPixel(grid, width, height, idx, (offset) => {
+        if (isInk(offset)) paint(offset);
+      });
+    }
+  }
+
+  return regions.length;
+}
+
 /**
  * Görselde belirgin renkli bölgeler olup olmadığını örnekleyerek kontrol eder.
  * Siyah-beyaz görsellerde ikinci renk geçişini atlamak için kullanılır.
@@ -212,6 +409,7 @@ export function preprocessRgbaPrimary(
   }
 
   const data = stretchGrayscaleBuffer(gray, finalHistogram);
+  suppressLargeGraphicRegions(data, width, height);
   return { data, inverted, medianLuminance };
 }
 
@@ -278,7 +476,9 @@ export function preprocessRgbaColorAccent(
     histogram[v] += 1;
   }
 
-  return stretchGrayscaleBuffer(gray, histogram);
+  const data = stretchGrayscaleBuffer(gray, histogram);
+  suppressLargeGraphicRegions(data, width, height);
+  return data;
 }
 
 interface DecodedSource {
