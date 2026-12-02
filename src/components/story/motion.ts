@@ -89,3 +89,21 @@ export const fade: Variants = {
   hidden: { opacity: 0 },
   show: { opacity: 1, transition: { duration: 0.34, ease: EASE } },
 };
+
+/** Koleksiyon kartının masaya fırlatılır gibi dönerek oturması (`custom` = son eğim). */
+export const dealIn: Variants = {
+  hidden: (tilt: number = 0) => ({ opacity: 0, y: 46, rotate: tilt - 9, scale: 0.9 }),
+  show: (tilt: number = 0) => ({
+    opacity: 1,
+    y: 0,
+    rotate: tilt,
+    scale: 1,
+    transition: SPRING_POP,
+  }),
+};
+
+/** Kademeli listede satırın soldan kayarak yerine oturması. */
+export const stepIn: Variants = {
+  hidden: { opacity: 0, x: -28 },
+  show: { opacity: 1, x: 0, transition: SPRING_SNAPPY },
+};

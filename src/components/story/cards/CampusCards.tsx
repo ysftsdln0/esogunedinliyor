@@ -3,20 +3,15 @@
 import * as m from "motion/react-m";
 import { CoverArt } from "@/components/CoverArt";
 import { CountUp } from "@/components/story/CountUp";
-import { ConfettiBurst } from "@/components/story/ConfettiBurst";
 import {
-  EqualizerBars,
-  Sparkle,
-  Starburst,
-  WaveRibbon,
-} from "@/components/story/StoryDecor";
-import {
-  popBounce,
+  dealIn,
   rise,
-  slamIn,
+  scaleIn,
   stagger,
+  stepIn,
 } from "@/components/story/motion";
-import { CardLead, CardShell, MaskLine } from "@/components/story/primitives";
+import { CardLead, CardShell, MaskLine, WrappedHeading } from "@/components/story/primitives";
+import { Iridescence } from "@/components/wrapped/Iridescence";
 import { fitSize } from "@/lib/fit";
 import { formatNumber } from "@/lib/format";
 import type { CampusStats } from "@/lib/types";
@@ -31,6 +26,10 @@ const BAR_SPRING = {
   damping: 18,
 };
 
+/** Tür çubuklarının holografik dolgusu. */
+const HOLO_BAR =
+  "linear-gradient(90deg, #f6d76a 0%, #a9d4f5 38%, #b2aef7 66%, #a3dc74 100%)";
+
 /** 5 · Tür dağılımı */
 export function GenreCard({ campus }: { campus: CampusStats }) {
   const genres = campus.genres.slice(0, 7);
@@ -39,50 +38,22 @@ export function GenreCard({ campus }: { campus: CampusStats }) {
   const max = Math.max(...genres.map((g) => g.share), 0.0001);
 
   return (
-    <CardShell className="bg-orange text-ink">
-      <Starburst
-        points={14}
-        innerRatio={0.62}
-        color="#c6f432"
-        className="absolute -bottom-[16cqw] -right-[16cqw] -z-10 size-[50cqw] opacity-40"
-      />
-      <WaveRibbon
-        color="#0b0b0b"
-        className="absolute -right-[6cqw] top-[15cqw] -z-10 h-[5cqw] w-[38cqw] rotate-6 opacity-18"
-      />
-      <Sparkle
-        color="#3d2bff"
-        delay="200ms"
-        className="absolute right-[7cqw] top-[19cqw] -z-10 size-[5.5cqw]"
-      />
-
+    <CardShell className="bg-[radial-gradient(110%_60%_at_80%_0%,#1f4a33_0%,#12291d_55%,#0b1a12_100%)] text-mint">
       <m.div
         variants={stagger(0.05, 0.045)}
         initial="hidden"
         animate="show"
         className="flex h-full flex-col"
       >
-        <MaskLine className="headline text-[14cqw] uppercase">
-          Tür dağılımı
-        </MaskLine>
+        <WrappedHeading className="text-[7.6cqw]">Tür dağılımı</WrappedHeading>
 
-        <m.div
-          variants={slamIn}
-          className="mt-[3.6cqw] shrink-0 rounded-[2.8cqw] border-2 border-ink bg-ink p-[4.2cqw] text-lime shadow-[5px_5px_0_#3d2bff]"
-        >
-          <div className="flex items-center justify-between gap-[2cqw]">
-            <p className="text-[3.3cqw] font-medium text-paper/75">
-              Kampüsün bir numaralı türü
-            </p>
-            <EqualizerBars
-              count={4}
-              colors={["#c6f432", "#ff4fb6", "#ff7a1a", "#f4f1ea"]}
-              className="h-[3.4cqw]"
-              barClassName="w-[0.85cqw] rounded-full"
-            />
-          </div>
-          <div className="mt-[1.4cqw] flex items-baseline justify-between gap-[3cqw]">
-            <span className="headline min-w-0 truncate pb-[0.04em] pt-[0.14em] text-[10.5cqw] leading-[0.92]! uppercase">
+        <m.div variants={scaleIn} className="mt-[7cqw] shrink-0">
+          <p className="text-[3.8cqw] font-normal">Kampüsün bir numaralı türü</p>
+          <div className="mt-[1.6cqw] flex items-baseline justify-between gap-[3cqw]">
+            <span
+              className="headline-x min-w-0 truncate leading-[1.05]!"
+              style={{ fontSize: fitSize(top.name, 11, 74, "cqw") }}
+            >
               {top.name}
             </span>
             <CountUp
@@ -90,12 +61,13 @@ export function GenreCard({ campus }: { campus: CampusStats }) {
               format={formatPercent}
               delay={0.18}
               duration={1}
-              className="headline shrink-0 text-[10.5cqw] tabular-nums"
+              className="shrink-0 text-[9cqw] font-bold leading-none tabular-nums"
             />
           </div>
-          <div className="mt-[2.6cqw] h-[2.4cqw] overflow-hidden rounded-full bg-paper/15">
+          <div className="mt-[3cqw] h-[2.2cqw] overflow-hidden rounded-full bg-mint/15">
             <m.div
-              className="h-full w-full origin-left rounded-full bg-lime"
+              className="h-full w-full origin-left rounded-full"
+              style={{ backgroundImage: HOLO_BAR }}
               initial={{ scaleX: 0 }}
               animate={{ scaleX: 1 }}
               transition={{ ...BAR_SPRING, delay: 0.22 }}
@@ -103,21 +75,17 @@ export function GenreCard({ campus }: { campus: CampusStats }) {
           </div>
         </m.div>
 
-        <ul className="mt-[3cqw] flex min-h-0 flex-1 flex-col justify-between">
+        <ul className="mt-[6cqw] flex min-h-0 flex-1 flex-col justify-between">
           {rest.map((genre, i) => {
             const ratio = genre.share / max;
-            const typeSize = Math.round((5.2 + ratio * 3.6) * 10) / 10;
             return (
               <m.li
                 key={genre.name}
                 variants={rise}
-                className="flex flex-1 flex-col justify-center gap-[1.3cqw] border-b border-ink/18 py-[1.1cqw] last:border-b-0"
+                className="flex flex-1 flex-col justify-center gap-[1.4cqw] py-[1cqw]"
               >
                 <div className="flex items-baseline justify-between gap-[3cqw]">
-                  <span
-                    className="headline min-w-0 truncate pb-[0.04em] pt-[0.14em] leading-[0.92]! uppercase"
-                    style={{ fontSize: `${typeSize}cqw` }}
-                  >
+                  <span className="min-w-0 truncate text-[5cqw] font-bold leading-tight">
                     {genre.name}
                   </span>
                   <CountUp
@@ -125,13 +93,12 @@ export function GenreCard({ campus }: { campus: CampusStats }) {
                     format={formatPercent}
                     delay={0.26 + i * 0.05}
                     duration={0.9}
-                    className="headline shrink-0 tabular-nums"
-                    style={{ fontSize: `${typeSize}cqw` }}
+                    className="shrink-0 text-[4.6cqw] font-normal tabular-nums"
                   />
                 </div>
-                <div className="h-[1.7cqw] overflow-hidden rounded-full bg-ink/18">
+                <div className="h-[1.2cqw] overflow-hidden rounded-full bg-mint/12">
                   <m.div
-                    className="h-full w-full origin-left rounded-full bg-ink"
+                    className="h-full w-full origin-left rounded-full bg-mint/85"
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: ratio }}
                     transition={{ ...BAR_SPRING, delay: 0.26 + i * 0.05 }}
@@ -153,26 +120,10 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
   if (!winner) return null;
 
   return (
-    <CardShell className="bg-blue text-paper">
-      <ConfettiBurst
-        palette={["#c6f432", "#ff4fb6", "#ff7a1a", "#f4f1ea"]}
-        count={16}
-      />
-      <Starburst
-        points={14}
-        innerRatio={0.6}
-        color="#c6f432"
-        className="absolute -right-[14cqw] top-[10cqw] -z-10 size-[44cqw] opacity-28"
-      />
-      <Sparkle
-        color="#ff4fb6"
-        delay="180ms"
-        className="absolute left-[4cqw] top-[20cqw] -z-10 size-[6cqw]"
-      />
-      <Sparkle
-        color="#c6f432"
-        delay="520ms"
-        className="absolute bottom-[10cqw] right-[5cqw] -z-10 size-[5.5cqw]"
+    <CardShell className="bg-[radial-gradient(120%_70%_at_20%_0%,#4a2253_0%,#2c1532_50%,#1a0c1e_100%)] text-orchid">
+      <Iridescence
+        variant="arc"
+        className="absolute -right-[46cqw] -top-[44cqw] -z-10 h-[100cqw] w-[130cqw] opacity-70"
       />
 
       <m.div
@@ -181,106 +132,69 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
         animate="show"
         className="flex h-full flex-col"
       >
-        <div className="shrink-0 border-b border-paper/25 pb-[4cqw]">
-          <CardLead className="text-paper/80">En çok dinleyen fakülte</CardLead>
-          <div className="mt-[2cqw] flex items-end justify-between gap-[4cqw]">
-            <div className="min-w-0 flex-1">
-              <MaskLine
-                className="headline uppercase text-lime drop-shadow-[0_3px_0_rgba(11,11,11,0.35)]"
-                style={{ fontSize: fitSize(winner.shortName, 18.5, 130, "cqw") }}
-              >
-                {winner.shortName}
-              </MaskLine>
-              <m.p
-                variants={rise}
-                className="mt-[2cqw] flex items-baseline gap-[1.8cqw]"
-              >
-                <CountUp
-                  value={winner.avgMinutes}
-                  format={formatMinutes}
-                  delay={0.22}
-                  duration={1.1}
-                  className="headline text-[9.5cqw] text-paper tabular-nums"
-                />
-                <span className="text-[3.5cqw] font-normal text-paper/80">
-                  kişi başı
-                </span>
-              </m.p>
-            </div>
-
-            <m.div
-              variants={popBounce}
-              className="flex shrink-0 flex-col items-end gap-[1.2cqw]"
-            >
+        <div className="shrink-0 pt-[4cqw]">
+          <CardLead className="text-[4cqw]! font-normal!">En çok dinleyen fakülte</CardLead>
+          <MaskLine
+            className="headline-x mt-[2cqw]"
+            style={{ fontSize: fitSize(winner.shortName, 13, 88, "cqw") }}
+          >
+            {winner.shortName}
+          </MaskLine>
+          <m.div variants={rise} className="mt-[3cqw] flex items-center gap-[3.5cqw]">
+            <div className="size-[14cqw] shrink-0 overflow-hidden rounded-full ring-[0.8cqw] ring-orchid/40">
               <CoverArt
                 name={winner.topArtist}
                 imageUrl={winner.topArtistImageUrl}
-                className="size-[17cqw] rounded-[2cqw] border-2 border-lime shadow-[4px_4px_0_#ff4fb6]"
+                fill
               />
-              <span className="max-w-[26cqw] truncate text-[3cqw] font-medium text-paper/85">
-                {winner.topArtist}
-              </span>
-            </m.div>
-          </div>
+            </div>
+            <div className="min-w-0">
+              <CountUp
+                value={winner.avgMinutes}
+                format={formatMinutes}
+                delay={0.22}
+                duration={1.1}
+                className="block text-[7.4cqw] font-bold leading-none tracking-tight tabular-nums"
+              />
+              <p className="mt-[1cqw] truncate text-[3.6cqw] font-normal">
+                kişi başı, favorisi {winner.topArtist}
+              </p>
+            </div>
+          </m.div>
         </div>
 
-        <div className="mt-[3.5cqw] flex min-h-0 flex-1 flex-col">
-          <p className="mb-[1.5cqw] text-[3.4cqw] font-medium text-paper/75">
-            Fakültelerin bir numaraları
-          </p>
+        <div className="mt-[6cqw] flex min-h-0 flex-1 flex-col">
+          <p className="mb-[2cqw] text-[3.8cqw] font-normal">Fakültelerin bir numaraları</p>
           <m.ol
             variants={stagger(0.14, 0.04)}
             className="flex min-h-0 flex-1 flex-col justify-between"
           >
-            {ranked.map((faculty, i) => {
-              const isWinner = i === 0;
-              return (
-                <m.li
-                  key={faculty.id}
-                  variants={rise}
-                  className="flex flex-1 items-center gap-[2.4cqw] border-b border-paper/15 py-[1cqw] last:border-b-0"
-                >
-                  <span
-                    className={`headline w-[5.2cqw] text-[5.4cqw] tabular-nums ${
-                      isWinner ? "text-lime" : "text-paper/65"
-                    }`}
-                  >
-                    {i + 1}
+            {ranked.map((faculty, i) => (
+              <m.li
+                key={faculty.id}
+                variants={stepIn}
+                className="flex flex-1 items-center gap-[3cqw]"
+              >
+                <span className="w-[5cqw] shrink-0 text-[4.4cqw] font-normal tabular-nums">
+                  {i + 1}
+                </span>
+                <span className="headline-x min-w-0 flex-1 truncate text-[4.4cqw]">
+                  {faculty.shortName}
+                </span>
+                <span className="flex w-[34cqw] shrink-0 items-center justify-end gap-[2cqw]">
+                  <span className="min-w-0 truncate text-right text-[3.4cqw] font-normal">
+                    {faculty.topArtist}
                   </span>
-                  <span
-                    className={`headline flex min-w-0 flex-1 items-center gap-[1.8cqw] truncate pb-[0.04em] pt-[0.14em] text-[5.8cqw] leading-[0.92]! uppercase ${
-                      isWinner ? "text-lime" : "text-paper"
-                    }`}
-                  >
-                    <span className="truncate">{faculty.shortName}</span>
-                    {isWinner && (
-                      <EqualizerBars
-                        count={3}
-                        colors={["#c6f432", "#ff4fb6", "#ff7a1a"]}
-                        className="h-[3.2cqw] shrink-0"
-                        barClassName="w-[0.75cqw] rounded-full"
-                      />
-                    )}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-[2cqw]">
+                  <span className="size-[6.4cqw] shrink-0 overflow-hidden rounded-full">
                     <CoverArt
                       name={faculty.topArtist}
                       imageUrl={faculty.topArtistImageUrl}
-                      className="size-[6.8cqw] shrink-0 rounded-[0.9cqw]"
+                      fill
                     />
-                    <span
-                      className={`w-[22cqw] truncate text-right text-[3.3cqw] ${
-                        isWinner
-                          ? "font-semibold text-lime"
-                          : "font-normal text-paper/85"
-                      }`}
-                    >
-                      {faculty.topArtist}
-                    </span>
-                  </div>
-                </m.li>
-              );
-            })}
+                  </span>
+                </span>
+              </m.li>
+            ))}
           </m.ol>
         </div>
       </m.div>
@@ -288,40 +202,16 @@ export function FacultyCard({ campus }: { campus: CampusStats }) {
   );
 }
 
-const STICKER_TILT = [-2.6, 2.2, 1.9, -2.4, -1.9, 2.5, 1.7, -2.1] as const;
-const STICKER_ACCENTS = [
-  { border: "border-lime/55", shadow: "#c6f432", tag: "text-lime" },
-  { border: "border-pink/55", shadow: "#ff4fb6", tag: "text-pink" },
-  { border: "border-orange/55", shadow: "#ff7a1a", tag: "text-orange" },
-  { border: "border-blue/80", shadow: "#3d2bff", tag: "text-lime" },
-] as const;
+const STICKER_TILT = [-3, 2.4, 2, -2.6, -2, 2.8, 1.8, -2.2] as const;
 
 /** 7 · Niş köşe */
 export function NicheCard({ campus }: { campus: CampusStats }) {
   const artists = campus.nicheArtists.slice(0, 8);
   return (
-    <CardShell className="bg-ink text-paper">
-      <Starburst
-        points={12}
-        innerRatio={0.5}
-        color="#3d2bff"
-        reverse
-        className="absolute -bottom-[14cqw] -right-[14cqw] -z-10 size-[46cqw] opacity-35"
-      />
-      <Sparkle
-        color="#c6f432"
-        delay="0ms"
-        className="absolute right-[8cqw] top-[16cqw] -z-10 size-[6cqw]"
-      />
-      <Sparkle
-        color="#ff4fb6"
-        delay="460ms"
-        className="absolute right-[20cqw] top-[24cqw] -z-10 size-[4.5cqw]"
-      />
-      <Sparkle
-        color="#ff7a1a"
-        delay="820ms"
-        className="absolute bottom-[10cqw] left-[4cqw] -z-10 size-[5.5cqw]"
+    <CardShell className="bg-night-deep text-lilac">
+      <Iridescence
+        variant="swirl"
+        className="absolute -bottom-[62cqw] -left-[30cqw] -z-10 h-[120cqw] w-[160cqw] opacity-50"
       />
 
       <m.div
@@ -330,17 +220,13 @@ export function NicheCard({ campus }: { campus: CampusStats }) {
         animate="show"
         className="flex h-full flex-col"
       >
-        <div className="shrink-0">
-          <CardLead className="text-lime">Niş köşe</CardLead>
-          <MaskLine className="headline mt-[1.5cqw] text-[12cqw] uppercase">
-            Sadece 1–2 kişinin
-          </MaskLine>
-          <MaskLine className="headline text-[12cqw] uppercase text-lime">
-            listesinde
-          </MaskLine>
+        <div className="shrink-0 pt-[3cqw]">
+          <CardLead className="text-[4cqw]! font-normal!">Niş köşe</CardLead>
+          <MaskLine className="headline-x mt-[2cqw] text-[8.2cqw]">Sadece 1–2</MaskLine>
+          <MaskLine className="headline-x text-[8.2cqw]">kişinin listesinde</MaskLine>
           <m.p
             variants={rise}
-            className="mt-[2cqw] text-[3.8cqw] font-normal leading-snug text-paper/80"
+            className="mt-[3cqw] text-[3.9cqw] font-normal leading-snug text-lilac/85"
           >
             Kampüste neredeyse kimsenin dinlemediği sanatçılar. Belki biri senin
             gizli hazinendir.
@@ -348,45 +234,39 @@ export function NicheCard({ campus }: { campus: CampusStats }) {
         </div>
 
         <m.ul
-          variants={stagger(0.14, 0.045)}
-          className="mt-[4cqw] grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-[3cqw]"
+          variants={stagger(0.14, 0.05)}
+          className="mt-[5cqw] grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-x-[4cqw] gap-y-[3cqw]"
         >
-          {artists.map((artist, i) => {
-            const accent = STICKER_ACCENTS[i % STICKER_ACCENTS.length];
-            const tilt = STICKER_TILT[i % STICKER_TILT.length];
-            return (
-              <m.li key={artist.name} variants={popBounce} className="flex items-center">
-                <div
-                  style={{
-                    transform: `rotate(${tilt}deg)`,
-                  }}
-                  className="w-full"
-                >
-                  <div
-                    style={{
-                      animationDelay: `${i * 340}ms`,
-                      boxShadow: `3px 3px 0 ${accent.shadow}`,
-                    }}
-                    className={`flex w-full animate-rock items-center gap-[2.2cqw] rounded-[2.2cqw] border ${accent.border} bg-paper/10 p-[2.2cqw]`}
-                  >
-                    <CoverArt
-                      name={artist.name}
-                      imageUrl={artist.imageUrl}
-                      className="size-[11cqw] shrink-0 rounded-[1.2cqw]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="headline truncate pb-[0.04em] pt-[0.14em] text-[4.8cqw] leading-[0.94]! uppercase text-paper">
-                        {artist.name}
-                      </p>
-                      <p className={`mt-[0.6cqw] text-[3cqw] font-semibold tabular-nums ${accent.tag}`}>
-                        {artist.listeners} kişi
-                      </p>
-                    </div>
-                  </div>
+          {artists.map((artist, i) => (
+            <m.li
+              key={artist.name}
+              custom={STICKER_TILT[i % STICKER_TILT.length]}
+              variants={dealIn}
+              className="flex items-center"
+            >
+              <div className="flex w-full items-center gap-[2.6cqw] rounded-[3cqw] bg-[#121212] p-[2.2cqw] pr-[3cqw] shadow-[0_2cqw_5cqw_rgb(0_0_0/45%),inset_0_0_0_0.4cqw_rgb(174_168_248/25%)]">
+                <div className="size-[12cqw] shrink-0 rounded-full bg-[conic-gradient(from_200deg,#f6d76a,#a9d4f5,#b2aef7,#a3dc74,#f6d76a)] p-[0.6cqw]">
+                  <CoverArt
+                    name={artist.name}
+                    imageUrl={artist.imageUrl}
+                    fill
+                    className="rounded-full"
+                  />
                 </div>
-              </m.li>
-            );
-          })}
+                <div className="min-w-0 flex-1">
+                  <p
+                    className="headline line-clamp-2 break-words pb-[0.04em] pt-[0.14em] leading-[0.98]! text-cream"
+                    style={{ fontSize: fitSize(artist.name, 5.2, 46, "cqw") }}
+                  >
+                    {artist.name}
+                  </p>
+                  <p className="mt-[0.4cqw] text-[3.2cqw] font-semibold tabular-nums">
+                    {artist.listeners} kişi
+                  </p>
+                </div>
+              </div>
+            </m.li>
+          ))}
         </m.ul>
       </m.div>
     </CardShell>

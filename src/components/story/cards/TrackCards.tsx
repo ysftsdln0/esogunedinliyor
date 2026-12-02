@@ -2,135 +2,90 @@
 
 import * as m from "motion/react-m";
 import { CoverArt } from "@/components/CoverArt";
-import {
-  EqualizerBars,
-  Sparkle,
-  Starburst,
-  VinylDisc,
-  WaveRibbon,
-} from "@/components/story/StoryDecor";
-import {
-  rise,
-  scaleIn,
-  slideIn,
-  stagger,
-  vinylSlide,
-} from "@/components/story/motion";
-import { CardShell, MaskLine } from "@/components/story/primitives";
-import { fitSize } from "@/lib/fit";
+import { stagger, stepIn } from "@/components/story/motion";
+import { CardShell, WrappedHeading } from "@/components/story/primitives";
+import { Iridescence } from "@/components/wrapped/Iridescence";
 import { formatNumber } from "@/lib/format";
 import type { CampusStats } from "@/lib/types";
 
+/** İlk beş şarkının kapak genişliği (cqw); Wrapped'taki küçülen merdiven. */
+const COVER_SIZES = [23, 20.5, 18.5, 16.5, 14.5] as const;
+
 /** 4 · Kampüsün #1 şarkısı + top 10 şarkı */
 export function TopTracksCard({ campus }: { campus: CampusStats }) {
-  const [top, ...rest] = campus.topTracks;
+  const tracks = campus.topTracks.slice(0, 10);
+  const featured = tracks.slice(0, 5);
+  const rest = tracks.slice(5);
+  const [top] = tracks;
   if (!top) return null;
 
   return (
-    <CardShell className="bg-paper text-ink">
-      <Starburst
-        points={12}
-        innerRatio={0.55}
-        color="#c6f432"
-        className="absolute -right-[15cqw] -top-[8cqw] -z-10 size-[44cqw] opacity-70"
+    <CardShell className="bg-night text-salmon">
+      <Iridescence
+        variant="wave"
+        className="absolute -left-[30cqw] -top-[46cqw] -z-10 h-[84cqw] w-[160cqw]"
       />
-      <WaveRibbon
-        color="#ff4fb6"
-        className="absolute -left-[4cqw] bottom-[2.5cqw] -z-10 h-[4.5cqw] w-[42cqw] -rotate-3 opacity-35"
-      />
-      <Sparkle
-        color="#ff7a1a"
-        delay="220ms"
-        className="absolute right-[6cqw] top-[28cqw] -z-10 size-[5.5cqw]"
-      />
+      <div className="absolute inset-x-0 top-0 -z-10 h-[30cqw] bg-gradient-to-b from-night/60 to-transparent" />
 
       <m.div
-        variants={stagger(0.05, 0.045)}
+        variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
         className="flex h-full flex-col"
       >
-        <div className="flex shrink-0 items-center gap-[5.5cqw] border-b-2 border-ink/15 pb-[4cqw]">
-          {/* Kapak + arkasından dönerek çıkan vinil plak */}
-          <div className="relative shrink-0 pr-[7.5cqw]">
-            <m.div
-              variants={vinylSlide}
-              className="pointer-events-none absolute right-0 top-[2cqw] z-0 size-[22cqw]"
-            >
-              <VinylDisc
-                labelColor="#ff4fb6"
-                accentColor="#c6f432"
-                className="size-full"
-              />
-            </m.div>
-            <m.div variants={scaleIn} className="relative z-10">
-              <CoverArt
-                name={top.title}
-                imageUrl={top.imageUrl}
-                className="size-[25.5cqw] rounded-[2cqw] border-2 border-ink shadow-[4px_4px_0_#3d2bff]"
-                alt={`${top.title} kapak görseli`}
-              />
-            </m.div>
-          </div>
-
-          <div className="flex min-w-0 flex-1 flex-col">
-            <m.p
-              variants={rise}
-              className="inline-flex items-center gap-[1.8cqw] text-[3.5cqw] font-semibold text-blue"
-            >
-              <EqualizerBars
-                count={3}
-                colors={["#3d2bff", "#ff4fb6", "#ff7a1a"]}
-                className="h-[3.2cqw]"
-                barClassName="w-[0.85cqw] rounded-full"
-              />
-              #1 · Kampüsün şarkısı
-            </m.p>
-            <MaskLine
-              className="headline mt-[1.2cqw] uppercase"
-              style={{ fontSize: fitSize(top.title, 15, 92, "cqw") }}
-            >
-              {top.title}
-            </MaskLine>
-            <m.p
-              variants={rise}
-              className="mt-[1.4cqw] truncate text-[4.5cqw] font-semibold text-ink"
-            >
-              {top.artist}
-            </m.p>
-            <m.p
-              variants={rise}
-              className="mt-[1cqw] text-[3.4cqw] font-normal text-ink/70 tabular-nums"
-            >
-              {formatNumber(top.listeners)} kişinin top listesinde
-            </m.p>
-          </div>
+        <div className="mt-[16cqw] shrink-0">
+          <WrappedHeading className="text-[7.6cqw]">Top şarkılar</WrappedHeading>
         </div>
 
-        {rest.length > 0 && (
-          <m.ol
-            variants={stagger(0.15, 0.038)}
-            className="mt-[2cqw] flex min-h-0 flex-1 flex-col justify-between"
-          >
-            {rest.slice(0, 9).map((track) => (
-              <m.li
-                key={track.rank}
-                variants={slideIn}
-                className="flex flex-1 items-center gap-[2.6cqw] border-b border-ink/12 py-[0.75cqw] last:border-b-0"
-              >
-                <span className="headline w-[6cqw] text-[5.4cqw] text-blue/80 tabular-nums">
-                  {track.rank}
-                </span>
+        <m.ol variants={stagger(0.12, 0.06)} className="mt-[5cqw] shrink-0">
+          {featured.map((track, i) => (
+            <m.li
+              key={track.rank}
+              variants={stepIn}
+              className="flex items-center"
+            >
+              <span className="w-[13cqw] shrink-0 pl-[1cqw] text-[5.4cqw] font-normal tabular-nums">
+                {track.rank}
+              </span>
+              <div className="shrink-0" style={{ width: `${COVER_SIZES[i]}cqw` }}>
                 <CoverArt
                   name={track.title}
                   imageUrl={track.imageUrl}
-                  className="size-[7.4cqw] shrink-0 rounded-[1.1cqw] ring-1 ring-ink/20"
+                  alt={i === 0 ? `${track.title} kapak görseli` : undefined}
                 />
-                <span className="headline min-w-0 flex-1 truncate pb-[0.04em] pt-[0.14em] text-[5.6cqw] leading-[0.92]! uppercase">
-                  {track.title}
-                </span>
-                <span className="max-w-[28cqw] truncate text-right text-[3.3cqw] font-medium text-ink/70">
+              </div>
+              <div className="min-w-0 flex-1 pl-[3cqw]">
+                <p className="headline-x truncate text-[4.4cqw] leading-tight">{track.title}</p>
+                <p className="mt-[0.6cqw] truncate text-[3.9cqw] font-normal leading-tight">
                   {track.artist}
+                </p>
+                {i === 0 && (
+                  <p className="mt-[0.8cqw] truncate text-[3.2cqw] font-normal text-salmon/80 tabular-nums">
+                    {formatNumber(top.listeners)} kişinin top listesinde
+                  </p>
+                )}
+              </div>
+            </m.li>
+          ))}
+        </m.ol>
+
+        {rest.length > 0 && (
+          <m.ol
+            variants={stagger(0.45, 0.05)}
+            className="mt-auto grid shrink-0 grid-cols-2 gap-x-[5cqw] gap-y-[1.6cqw] pb-[1cqw]"
+          >
+            {rest.map((track) => (
+              <m.li key={track.rank} variants={stepIn} className="flex min-w-0 items-baseline gap-[2.4cqw]">
+                <span className="w-[5cqw] shrink-0 text-[3.8cqw] font-normal tabular-nums">
+                  {track.rank}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[3.8cqw] font-bold leading-tight">
+                    {track.title}
+                  </span>
+                  <span className="block truncate text-[3.2cqw] font-normal leading-tight text-salmon/80">
+                    {track.artist}
+                  </span>
                 </span>
               </m.li>
             ))}

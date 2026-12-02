@@ -4,21 +4,15 @@ import * as m from "motion/react-m";
 import { CoverArt } from "@/components/CoverArt";
 import { CountUp } from "@/components/story/CountUp";
 import {
-  EqualizerBars,
-  SoundRings,
-  Sparkle,
-  Starburst,
-} from "@/components/story/StoryDecor";
-import {
-  EASE,
-  popBounce,
+  dealIn,
   rise,
-  slamIn,
-  slideIn,
+  scaleIn,
   stagger,
-  stampIn,
+  stepIn,
 } from "@/components/story/motion";
-import { CardLead, CardShell, MaskLine } from "@/components/story/primitives";
+import { CardShell, MaskLine, WrappedHeading } from "@/components/story/primitives";
+import { Iridescence } from "@/components/wrapped/Iridescence";
+import { TradingCard } from "@/components/wrapped/TradingCard";
 import { fitSize } from "@/lib/fit";
 import {
   describeShare,
@@ -27,129 +21,102 @@ import {
   formatYears,
   minutesToYears,
 } from "@/lib/format";
-import type { CampusStats } from "@/lib/types";
+import type { CampusStats, RankedArtist } from "@/lib/types";
 
-const MOSAIC_TILTS = [-2.4, 2, -1.6, 2.2, 1.8, -2.2, 2.4, -1.8, -2, 1.5, -2.2, 2] as const;
+/** Kademeli listelerde satırların yatay kayması (Wrapped'ın merdiven dizilimi). */
+const LADDER = [0, 9, 3, 12, 6] as const;
+
+function artistStats(artist: RankedArtist) {
+  return [
+    { label: "Top listede", value: formatShare(artist.topListShare) },
+    { label: "Bir numarası", value: `${formatNumber(artist.firstPlaceCount)} kişi` },
+  ] as const;
+}
 
 /** 1 · Katılım */
 export function ParticipationCard({ campus }: { campus: CampusStats }) {
   const years = minutesToYears(campus.totalMinutes);
   const mosaic = [
-    ...campus.topArtists.slice(0, 10).map((a) => ({
+    ...campus.topArtists.slice(0, 5).map((a) => ({
       key: `a-${a.rank}`,
       name: a.name,
       imageUrl: a.imageUrl,
     })),
-    ...campus.topTracks.slice(0, 6).map((t) => ({
+    ...campus.topTracks.slice(0, 5).map((t) => ({
       key: `t-${t.rank}`,
       name: t.title,
       imageUrl: t.imageUrl,
     })),
-  ].slice(0, 12);
+  ].slice(0, 5);
+  const count = formatNumber(campus.participants);
 
   return (
-    <CardShell className="bg-blue text-paper">
-      {/* Canlı arka plan grafikleri */}
-      <Starburst
-        points={14}
-        innerRatio={0.6}
-        color="#ff4fb6"
-        className="absolute -right-[18cqw] -top-[8cqw] -z-10 size-[52cqw] opacity-40"
+    <CardShell className="bg-night text-salmon">
+      <Iridescence
+        variant="wave"
+        className="absolute -left-[30cqw] -top-[42cqw] -z-10 h-[130cqw] w-[160cqw]"
       />
-      <SoundRings
-        color="#c6f432"
-        className="absolute -left-[22cqw] top-[10cqw] -z-10 size-[70cqw] opacity-25"
-      />
-      <Sparkle
-        color="#c6f432"
-        delay="120ms"
-        className="absolute right-[8cqw] top-[24cqw] -z-10 size-[6.5cqw]"
-      />
-      <Sparkle
-        color="#ff7a1a"
-        delay="540ms"
-        className="absolute bottom-[20cqw] right-[5cqw] -z-10 size-[5.5cqw]"
-      />
+      <div className="absolute inset-x-0 top-0 -z-10 h-[30cqw] bg-gradient-to-b from-night/60 to-transparent" />
 
       <m.div
         variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
-        className="flex h-full flex-col justify-between gap-[3.5cqw]"
+        className="flex h-full flex-col justify-end gap-[6cqw]"
       >
         <div>
-          <MaskLine className="headline text-[11.5cqw] uppercase">Bu yıl</MaskLine>
-          <m.div variants={slamIn} className="mt-[0.8cqw] shrink-0">
+          <MaskLine className="headline-x text-[8.5cqw]">Bu yıl</MaskLine>
+          <m.div variants={scaleIn} className="shrink-0">
             <CountUp
               value={campus.participants}
               duration={1}
               delay={0.08}
-              className="headline block text-[31cqw] leading-[0.88]! text-lime drop-shadow-[0_4px_0_rgba(11,11,11,0.35)]"
+              className="headline-x block leading-[0.98]! tabular-nums"
+              style={{ fontSize: fitSize(count, 30, 112, "cqw") }}
             />
           </m.div>
-          <MaskLine className="headline mt-[0.8cqw] text-[11.5cqw] uppercase">
-            ESOGÜ’lü katıldı
-          </MaskLine>
+          <MaskLine className="headline-x text-[8.5cqw]">ESOGÜ’lü katıldı</MaskLine>
         </div>
 
         {mosaic.length > 0 && (
           <m.div
-            variants={stagger(0.14, 0.035)}
+            variants={stagger(0.14, 0.05)}
             aria-hidden="true"
-            className="grid grid-cols-4 gap-[2.4cqw]"
+            className="flex items-end"
           >
             {mosaic.map((tile, i) => (
-              <m.div key={tile.key} variants={popBounce}>
-                <div
-                  style={{
-                    transform: `rotate(${MOSAIC_TILTS[i % MOSAIC_TILTS.length]}deg)`,
-                  }}
-                >
-                  <CoverArt
-                    name={tile.name}
-                    imageUrl={tile.imageUrl}
-                    className="rounded-[1.8cqw] ring-[1.5px] ring-ink/60 shadow-[2px_3px_0_rgba(11,11,11,0.45)]"
-                  />
-                </div>
+              <m.div
+                key={tile.key}
+                variants={rise}
+                style={{ width: `${22 - i * 2.2}cqw`, marginTop: `${i * 2}cqw` }}
+                className="shrink-0"
+              >
+                <CoverArt name={tile.name} imageUrl={tile.imageUrl} />
               </m.div>
             ))}
           </m.div>
         )}
 
         {campus.totalMinutes > 0 ? (
-          <m.div
-            variants={rise}
-            className="grid grid-cols-[1.5fr_0.85fr] gap-[4cqw] border-t border-paper/25 pt-[3.6cqw]"
-          >
+          <m.div variants={rise} className="grid grid-cols-2 gap-[5cqw]">
             <div className="min-w-0">
-              <p className="text-[3.4cqw] font-normal text-paper/80">
-                Toplam dinleme
-              </p>
-              <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-lime tabular-nums">
+              <p className="text-[3.8cqw] font-normal">Toplam dinleme</p>
+              <p className="mt-[1.4cqw] whitespace-nowrap text-[7.2cqw] font-bold leading-none tracking-tight tabular-nums">
                 <CountUp value={campus.totalMinutes} duration={1} delay={0.15} /> dk
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-[3.4cqw] font-normal text-paper/80">
-                Arka arkaya
-              </p>
-              <p className="headline mt-[1cqw] whitespace-nowrap text-[8.4cqw] text-paper tabular-nums">
+              <p className="text-[3.8cqw] font-normal">Arka arkaya</p>
+              <p className="mt-[1.4cqw] whitespace-nowrap text-[7.2cqw] font-bold leading-none tracking-tight tabular-nums">
                 {formatYears(years)} yıl
               </p>
             </div>
           </m.div>
         ) : (
-          <m.div
-            variants={rise}
-            className="border-t border-paper/25 pt-[3.6cqw]"
-          >
-            <p className="text-[3.4cqw] font-normal text-paper/80">
-              Kampüs istatistikleri
-            </p>
-            <p className="headline mt-[1cqw] text-[7.6cqw] uppercase text-lime">
-              Açılışta açıklanacak
-            </p>
-            <p className="mt-[1.4cqw] text-[3.5cqw] font-normal leading-snug text-paper/85">
+          <m.div variants={rise}>
+            <p className="text-[3.8cqw] font-normal">Kampüs istatistikleri</p>
+            <p className="headline-x mt-[1.4cqw] text-[6.4cqw]">Açılışta açıklanacak</p>
+            <p className="mt-[1.6cqw] text-[3.7cqw] font-normal leading-snug text-salmon/85">
               Toplam dinleme ve kampüs sıralaması 12 Aralık 20:00’de açılıyor.
             </p>
           </m.div>
@@ -165,176 +132,126 @@ export function TopArtistCard({ campus }: { campus: CampusStats }) {
   if (!top) return null;
 
   return (
-    <CardShell className="bg-ink text-paper">
-      <Starburst
-        points={12}
-        innerRatio={0.55}
-        color="#ff4fb6"
-        className="absolute -right-[14cqw] top-[8cqw] -z-10 size-[38cqw] opacity-35"
-      />
-      <Sparkle
-        color="#c6f432"
-        delay="160ms"
-        className="absolute bottom-[18cqw] right-[6cqw] z-10 size-[6cqw]"
-      />
-      <Sparkle
-        color="#ff7a1a"
-        delay="620ms"
-        className="absolute left-[5cqw] top-[23cqw] z-10 size-[5cqw]"
-      />
-
+    <CardShell className="bg-[radial-gradient(120%_70%_at_50%_100%,#3b3492_0%,#27225c_45%,#16133a_100%)] text-lilac">
       <m.div
         variants={stagger(0.05, 0.06)}
         initial="hidden"
         animate="show"
-        className="flex h-full flex-col"
+        className="flex h-full flex-col items-center"
       >
-        <div className="flex items-center justify-between gap-[3cqw]">
-          <div className="flex items-center gap-[2cqw]">
-            <EqualizerBars
-              count={3}
-              colors={["#c6f432", "#ff4fb6", "#ff7a1a"]}
-              className="h-[4cqw]"
-              barClassName="w-[1cqw] rounded-full"
+        <WrappedHeading className="text-[7.4cqw]">Kampüsün bir numarası</WrappedHeading>
+
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center py-[3cqw]">
+          <m.div custom={-3} variants={dealIn} className="w-[74cqw] max-w-full">
+            <TradingCard
+              rank={1}
+              name={top.name}
+              imageUrl={top.imageUrl}
+              alt={`${top.name} kapak görseli`}
+              rankLabel="1. kampüs sanatçısı"
+              serial={formatNumber(top.listeners)}
+              stats={artistStats(top)}
             />
-            <CardLead className="text-paper/85">Kampüsün bir numarası</CardLead>
-          </div>
-          <m.span
-            variants={stampIn}
-            className="headline inline-flex items-center justify-center rounded-[2cqw] bg-lime px-[2.8cqw] py-[0.8cqw] text-[8.5cqw] text-ink tabular-nums shadow-[3px_3px_0_#ff4fb6]"
-          >
-            #1
-          </m.span>
+          </m.div>
         </div>
 
-        <m.div
-          initial={{ opacity: 0, scale: 1.12 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.62, delay: 0.08, ease: EASE }}
-          className="relative -mx-[6cqw] mt-[3cqw] min-h-0 flex-1 overflow-hidden border-y-2 border-lime/70"
+        <m.p
+          variants={rise}
+          className="shrink-0 text-center text-[4.6cqw] font-semibold leading-snug"
         >
-          <CoverArt
-            name={top.name}
-            imageUrl={top.imageUrl}
-            fill
-            alt={`${top.name} kapak görseli`}
-          />
-        </m.div>
-
-        <div className="mt-[4cqw] shrink-0">
-          <MaskLine
-            className="headline uppercase text-paper"
-            style={{ fontSize: fitSize(top.name, 22, 165, "cqw") }}
-          >
-            {top.name}
-          </MaskLine>
-          <m.p
-            variants={rise}
-            className="mt-[2.2cqw] text-[4.8cqw] font-medium leading-snug text-lime"
-          >
-            {describeShare(top.topListShare)} onu top 5’ine koydu
-          </m.p>
-          <m.p
-            variants={rise}
-            className="mt-[1.2cqw] text-[3.5cqw] font-normal text-paper/75 tabular-nums"
-          >
-            {formatNumber(top.firstPlaceCount)} kişinin bir numarası ·{" "}
-            {formatShare(top.topListShare)} top listede
-          </m.p>
-        </div>
+          {describeShare(top.topListShare)} onu top 5’ine koydu
+        </m.p>
+        <m.p
+          variants={rise}
+          className="mt-[1.2cqw] shrink-0 text-center text-[3.6cqw] font-normal text-lilac/85 tabular-nums"
+        >
+          {formatNumber(top.firstPlaceCount)} kişinin bir numarası
+        </m.p>
       </m.div>
     </CardShell>
   );
 }
 
+/** Kart destesinin yerleşimi: üstte iki büyük, altta üç küçük, hafif eğik. */
+const DECK = [
+  { tilt: -4, className: "w-[43cqw]" },
+  { tilt: 3, className: "-ml-[3cqw] mt-[4cqw] w-[40cqw]" },
+  { tilt: -2, className: "w-[33cqw]" },
+  { tilt: 2.5, className: "-ml-[4cqw] w-[33cqw]" },
+  { tilt: 4, className: "-ml-[4cqw] mt-[2cqw] w-[32cqw]" },
+] as const;
+
 /** 3 · Top 10 sanatçı */
 export function TopArtistsCard({ campus }: { campus: CampusStats }) {
-  const [first, ...rest] = campus.topArtists.slice(0, 10);
-  if (!first) return null;
+  const artists = campus.topArtists.slice(0, 10);
+  const deck = artists.slice(0, 5);
+  const rest = artists.slice(5);
+  if (deck.length === 0) return null;
+
+  const renderDeckCard = (artist: RankedArtist, i: number) => {
+    const slot = DECK[i];
+    return (
+      <m.div
+        key={artist.rank}
+        custom={slot.tilt}
+        variants={dealIn}
+        className={`shrink-0 ${slot.className}`}
+        style={{ zIndex: 10 - i }}
+      >
+        <TradingCard
+          rank={artist.rank}
+          name={artist.name}
+          imageUrl={artist.imageUrl}
+          rankLabel={`${artist.rank}. sanatçı`}
+          serial={formatNumber(artist.listeners)}
+          stats={artistStats(artist)}
+        />
+      </m.div>
+    );
+  };
 
   return (
-    <CardShell className="bg-pink text-ink">
-      <Starburst
-        points={14}
-        innerRatio={0.58}
-        color="#c6f432"
-        className="absolute -right-[16cqw] -top-[8cqw] -z-10 size-[46cqw] opacity-65"
-      />
-      <Starburst
-        points={10}
-        innerRatio={0.52}
-        color="#ff7a1a"
-        reverse
-        className="absolute -bottom-[14cqw] -left-[16cqw] -z-10 size-[40cqw] opacity-40"
-      />
-      <Sparkle
-        color="#3d2bff"
-        delay="240ms"
-        className="absolute right-[7cqw] top-[18cqw] -z-10 size-[5.5cqw]"
-      />
-
+    <CardShell className="bg-[radial-gradient(120%_60%_at_50%_100%,#3b3492_0%,#27225c_50%,#16133a_100%)] text-lilac">
       <m.div
-        variants={stagger(0.05, 0.045)}
+        variants={stagger(0.05, 0.05)}
         initial="hidden"
         animate="show"
         className="flex h-full flex-col"
       >
-        <MaskLine className="headline text-[13cqw] uppercase">
-          Top 10 sanatçı
-        </MaskLine>
+        <WrappedHeading className="text-[7.6cqw]">Top 10 sanatçı</WrappedHeading>
 
         <m.div
-          variants={slamIn}
-          className="mt-[3.2cqw] flex shrink-0 items-center gap-[3cqw] rounded-[2.6cqw] border-2 border-ink bg-ink px-[3cqw] py-[2.4cqw] text-lime shadow-[4px_4px_0_#c6f432]"
+          variants={stagger(0.1, 0.07)}
+          aria-hidden="true"
+          className="mt-[3cqw] flex shrink-0 flex-col items-center"
         >
-          <span className="headline w-[6.5cqw] text-[8cqw] tabular-nums">
-            {first.rank}
-          </span>
-          <CoverArt
-            name={first.name}
-            imageUrl={first.imageUrl}
-            className="size-[12cqw] shrink-0 rounded-[1.4cqw]"
-          />
-          <span className="headline min-w-0 flex-1 truncate pb-[0.04em] pt-[0.14em] text-[8cqw] leading-[0.92]! uppercase">
-            {first.name}
-          </span>
-          <div className="flex shrink-0 items-center gap-[1.8cqw]">
-            <EqualizerBars
-              count={3}
-              colors={["#c6f432", "#ff4fb6", "#ff7a1a"]}
-              className="h-[3.6cqw]"
-              barClassName="w-[0.9cqw] rounded-full"
-            />
-            <span className="text-[3.8cqw] font-medium tabular-nums">
-              {formatShare(first.topListShare)}
-            </span>
+          <div className="flex justify-center">{deck.slice(0, 2).map(renderDeckCard)}</div>
+          <div className="-mt-[3cqw] flex justify-center">
+            {deck.slice(2).map((artist, i) => renderDeckCard(artist, i + 2))}
           </div>
         </m.div>
 
         <m.ol
-          variants={stagger(0.15, 0.038)}
-          className="mt-[2.4cqw] flex min-h-0 flex-1 flex-col justify-between"
+          variants={stagger(0.3, 0.05)}
+          className="mt-[3cqw] flex min-h-0 flex-1 flex-col justify-center gap-[1.2cqw]"
         >
-          {rest.map((artist) => (
+          {/* Ekran okuyucular için ilk beş de listede; görsel deste aria-hidden. */}
+          {deck.map((artist) => (
+            <li key={artist.rank} className="sr-only">
+              {artist.rank}. {artist.name}, top listede {formatShare(artist.topListShare)}
+            </li>
+          ))}
+          {rest.map((artist, i) => (
             <m.li
               key={artist.rank}
-              variants={slideIn}
-              className="flex flex-1 items-center gap-[2.8cqw] border-b border-ink/18 py-[0.8cqw] last:border-b-0"
+              variants={stepIn}
+              style={{ paddingLeft: `${16 + LADDER[i % LADDER.length]}cqw` }}
+              className="flex min-w-0 items-baseline gap-[4cqw]"
             >
-              <span className="headline w-[6.5cqw] text-[5.8cqw] text-ink/75 tabular-nums">
+              <span className="w-[5cqw] shrink-0 text-right text-[4.6cqw] font-normal tabular-nums">
                 {artist.rank}
               </span>
-              <CoverArt
-                name={artist.name}
-                imageUrl={artist.imageUrl}
-                className="size-[7.6cqw] shrink-0 rounded-[1.1cqw] ring-1 ring-ink/30"
-              />
-              <span className="headline min-w-0 flex-1 truncate pb-[0.04em] pt-[0.14em] text-[6cqw] leading-[0.92]! uppercase">
-                {artist.name}
-              </span>
-              <span className="shrink-0 text-[3.5cqw] font-semibold text-ink/85 tabular-nums">
-                {formatShare(artist.topListShare)}
-              </span>
+              <span className="headline-x min-w-0 truncate text-[5cqw]">{artist.name}</span>
             </m.li>
           ))}
         </m.ol>

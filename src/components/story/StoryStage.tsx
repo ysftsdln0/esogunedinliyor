@@ -34,7 +34,7 @@ function buildStoryCards(
       id: "participation",
       label: "Katılım",
       tone: "dark",
-      accent: "blue",
+      accent: "night",
       render: () => <ParticipationCard campus={campus} />,
     },
   ];
@@ -45,14 +45,14 @@ function buildStoryCards(
         id: "top-artist",
         label: "Kampüsün 1 numaralı sanatçısı",
         tone: "dark",
-        accent: "ink",
+        accent: "indigo",
         render: () => <TopArtistCard campus={campus} />,
       },
       {
         id: "top-artists",
         label: "Top 10 sanatçı",
-        tone: "light",
-        accent: "pink",
+        tone: "dark",
+        accent: "indigo",
         render: () => <TopArtistsCard campus={campus} />,
       },
     );
@@ -62,8 +62,8 @@ function buildStoryCards(
     cards.push({
       id: "top-tracks",
       label: "Kampüsün 1 numaralı şarkısı ve Top 10 şarkı",
-      tone: "light",
-      accent: "paper",
+      tone: "dark",
+      accent: "night",
       render: () => <TopTracksCard campus={campus} />,
     });
   }
@@ -72,8 +72,8 @@ function buildStoryCards(
     cards.push({
       id: "genres",
       label: "Tür dağılımı",
-      tone: "light",
-      accent: "orange",
+      tone: "dark",
+      accent: "moss",
       render: () => <GenreCard campus={campus} />,
     });
   }
@@ -83,7 +83,7 @@ function buildStoryCards(
       id: "faculties",
       label: "Fakülte kapışması",
       tone: "dark",
-      accent: "blue",
+      accent: "plum",
       render: () => <FacultyCard campus={campus} />,
     });
   }
@@ -93,7 +93,7 @@ function buildStoryCards(
       id: "niche",
       label: "Niş köşe",
       tone: "dark",
-      accent: "ink",
+      accent: "deep",
       render: () => <NicheCard campus={campus} />,
     });
   }
@@ -101,8 +101,8 @@ function buildStoryCards(
   cards.push({
     id: "personal",
     label: "Sen ve ESOGÜ",
-    tone: "light",
-    accent: "lime",
+    tone: "dark",
+    accent: "night",
     autoAdvance: false,
     hasFooterActions: true,
     render: ({ restart }) => (
