@@ -11,6 +11,17 @@ const archivo = localFont({
   style: "normal",
   variable: "--font-archivo",
   display: "swap",
+  preload: false,
+  adjustFontFallback: "Arial",
+});
+
+/** Wrapped başlıkları: Archivo genişlik ekseni 125 (expanded), 800 ağırlık; hero LCP fontu. */
+const archivoExpanded = localFont({
+  src: "./fonts/archivo-expanded-800.woff2",
+  weight: "800",
+  style: "normal",
+  variable: "--font-archivo-expanded",
+  display: "swap",
   preload: true,
   adjustFontFallback: "Arial",
 });
@@ -42,7 +53,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0b0b",
+  themeColor: "#1d1b1a",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -54,7 +65,7 @@ export default function RootLayout({
   return (
     <html
       lang="tr"
-      className={`${archivo.variable} ${archivoWide.variable} ${figtree.variable} h-full antialiased`}
+      className={`${archivo.variable} ${archivoExpanded.variable} ${archivoWide.variable} ${figtree.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-ink text-paper">{children}</body>
     </html>

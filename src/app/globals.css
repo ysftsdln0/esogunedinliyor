@@ -8,9 +8,23 @@
   --color-ink: #0b0b0b;
   --color-paper: #f4f1ea;
 
+  /* Wrapped 2026 paleti: grenli koyu zeminler ve her zemine eşlik eden pastel vurgu. */
+  --color-night: #1d1b1a;
+  --color-night-deep: #121110;
+  --color-salmon: #f5a69a;
+  --color-indigo: #27225c;
+  --color-indigo-deep: #16133a;
+  --color-lilac: #aea8f8;
+  --color-moss: #12291d;
+  --color-mint: #a8e8bf;
+  --color-plum: #2c1532;
+  --color-orchid: #f4abdb;
+  --color-cream: #f7efe7;
+
   --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-archivo), "Arial Narrow", ui-sans-serif, sans-serif;
   --font-display-wide: var(--font-archivo-wide), ui-sans-serif, sans-serif;
+  --font-display-expanded: var(--font-archivo-expanded), "Arial Black", ui-sans-serif, sans-serif;
 
   --animate-marquee: marquee 20s linear infinite;
   --animate-marquee-reverse: marquee-reverse 26s linear infinite;
@@ -34,6 +48,7 @@
   --animate-hero-header: hero-header 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   --animate-hero-underline: hero-underline 520ms cubic-bezier(0.22, 1, 0.36, 1) 300ms backwards;
   --animate-hero-burst: hero-burst 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-iridescent-drift: iridescent-drift 16s ease-in-out infinite alternate;
 
   @keyframes marquee {
     from {
@@ -228,6 +243,15 @@
     }
   }
 
+  @keyframes iridescent-drift {
+    from {
+      transform: translate3d(-2%, -1%, 0) scale(1);
+    }
+    to {
+      transform: translate3d(2%, 1.5%, 0) scale(1.04);
+    }
+  }
+
   @keyframes scroll-reveal-up {
     from {
       opacity: 0.2;
@@ -284,6 +308,50 @@
   font-weight: 800;
   line-height: 0.95;
   letter-spacing: -0.01em;
+}
+
+/* Archivo expanded (wdth 125, 800): Wrapped 2026 tarzı geniş, kalın başlık. */
+@utility headline-x {
+  font-family: var(--font-display-expanded);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+}
+
+/*
+ * Wrapped baskı grenini taklit eden ince gürültü katmanı. Tek küçük SVG
+ * karosu tekrarlanır; animasyon yoktur, GPU maliyeti tek seferlik rasterdır.
+ */
+@utility grain {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: var(--grain-opacity, 0.16);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.4 -.62'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+    background-size: 160px 160px;
+  }
+}
+
+/* Koleksiyon kartlarındaki holografik dikey şerit ve parıltı tozu. */
+@utility holo-strip {
+  background-image: linear-gradient(
+    180deg,
+    var(--holo-a, #f6d76a) 0%,
+    var(--holo-b, #a9d4f5) 42%,
+    var(--holo-c, #b2aef7) 64%,
+    var(--holo-d, #a3dc74) 100%
+  );
+}
+
+@utility sparkle-dust {
+  background-image:
+    radial-gradient(circle at 18% 32%, rgb(255 255 255 / 55%) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 72% 64%, rgb(255 255 255 / 40%) 0 0.5px, transparent 1px),
+    radial-gradient(circle at 44% 84%, rgb(255 255 255 / 30%) 0 0.7px, transparent 1.3px);
+  background-size: 23px 19px, 31px 27px, 17px 29px;
 }
 
 @utility stage {
