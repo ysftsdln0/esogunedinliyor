@@ -184,9 +184,9 @@ export function OcrStep({
           Wrapped’ın
         </h1>
         <p className={ui.lead}>
-          Spotify Wrapped ekran görüntülerini seç (1–{MAX_IMAGES} görsel) —
-          tarayıcında otomatik okunup bir sonraki adıma doldurulur. İstersen
-          görsel seçmeden doğrudan elle de girebilirsin.
+          Wrapped’ının özet kartının ekran görüntüsünü seç; tarayıcında okunup
+          bir sonraki adıma doldurulur. İstersen görsel seçmeden elle de
+          girebilirsin.
         </p>
       </div>
 

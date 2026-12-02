@@ -200,6 +200,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       "Adım 2 / 3: Wrapped’ın",
     );
     await expect(page.getByText(/Ekran görüntülerin cihazından çıkmaz/)).toBeVisible();
+    // Yönerge: önerilen yol tek özet kartı, nasıl çekileceği numaralı adımlarla.
+    const guide = page.getByTestId("wrapped-card-guide");
+    await expect(guide.getByRole("heading", { name: "Sadece özet kartını eklemen yeterli" })).toBeVisible();
+    await expect(
+      guide.getByRole("list", { name: "Özet kartının ekran görüntüsü nasıl alınır" }).getByRole("listitem"),
+    ).toHaveCount(4);
+    await expect(guide.getByText("iPhone: yan tuş + sesi aç. Android: güç + sesi kıs.")).toBeVisible();
+    await expect(guide.getByText("Özet kartı yok mu? Ayrı kartlar da olur")).toBeVisible();
     await page.getByRole("button", { name: "Elle gireceğim" }).click();
 
     const step3Heading = page.getByRole("heading", { name: "Kontrol et" });
