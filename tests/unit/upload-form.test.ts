@@ -600,6 +600,24 @@ describe("validateUploadForm — parity with server submitSchema", () => {
     if (other.ok) expect(other.payload.departmentId).toBe("muhendislik-mimarlik-diger");
   });
 
+  it("checks department membership only when the faculty is valid, like the server", () => {
+    // Sunucu fakülte bulunamayınca yalnızca fakülte hatası döner; bölüm denetimine geçmez.
+    const unknownFaculty = validateUploadForm(baseForm({ facultyId: "unknown" }), VALID_FACULTIES);
+    expect(unknownFaculty.ok).toBe(false);
+    if (!unknownFaculty.ok) expect(unknownFaculty.error.fieldErrors).toEqual({ facultyId: "Geçerli bir fakülte seç." });
+
+    const emptyFaculty = validateUploadForm(baseForm({ facultyId: "" }), VALID_FACULTIES);
+    expect(emptyFaculty.ok).toBe(false);
+    if (!emptyFaculty.ok) expect(emptyFaculty.error.fieldErrors).toEqual({ facultyId: "Fakülte seç." });
+
+    // Boş bölüm şema hatasıdır; sunucu da fakülteden bağımsız olarak iki alanı birlikte bildirir.
+    const bothEmpty = validateUploadForm(baseForm({ facultyId: "", departmentId: "" }), VALID_FACULTIES);
+    expect(bothEmpty.ok).toBe(false);
+    if (!bothEmpty.ok) expect(bothEmpty.error.fieldErrors).toEqual({ facultyId: "Fakülte seç.", departmentId: "Bölüm seç." });
+    expect(submitSchema.safeParse({ ...validPayload(), facultyId: "", departmentId: "" }).error?.issues.map(({ path }) => path))
+      .toEqual([["facultyId"], ["departmentId"]]);
+  });
+
   it("rejects empty artists and non-integer or negative minutes", () => {
     const emptyArtists = validateUploadForm(
       baseForm({ artists: manualArtists(["", "   "]), minutesInput: "12.5" }),
