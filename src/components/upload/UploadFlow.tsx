@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,7 @@ import {
   type OcrStepError,
   type SelectedImageItem,
 } from "@/components/upload/OcrStep";
+import { SubmitSuccessHeader } from "@/components/upload/SubmitSuccessHeader";
 import {
   ReviewStep,
   type EditableArtist,
@@ -71,6 +73,14 @@ const STEP_ANNOUNCEMENTS: Record<Step, string> = {
   3: "Adım 3 / 3: Kontrol et",
   4: "Tamamlandı: Wrapped’ın eklendi",
 };
+
+/** Gönderim sonrası kutlama süresi; kart ardından görünür (atlanabilir). */
+const CELEBRATION_MS = 1300;
+
+/** Yeni ekran sayfanın en üstünden başlar (boyamadan önce, kaydırma animasyonu olmadan). */
+function scrollPageToTop() {
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+}
 
 const HEIC_ONLY_ERROR =
   "HEIC/HEIF biçimi tarayıcıda okunamıyor. Ekran görüntüsünü JPEG, PNG veya WebP olarak kaydet ya da bilgileri elle gir.";
@@ -166,6 +176,7 @@ export function UploadFlow({
     personal: PersonalStats;
   } | null>(null);
   const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
+  const [celebrating, setCelebrating] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replaceOnPickRef = useRef(false);
@@ -195,11 +206,24 @@ export function UploadFlow({
     imagesRef.current = images;
   }, [images]);
 
-  useEffect(() => {
+  // Adım değişince sayfa başa döner: uzun formun altındaki düğmeye basan öğrenci
+  // yeni adımı (ve başarı ekranını) ortasından değil başlığından görür.
+  useLayoutEffect(() => {
     if (prevStepRef.current === step) return;
     prevStepRef.current = step;
+    scrollPageToTop();
     stepHeadingRef.current?.focus({ preventScroll: true });
   }, [step]);
+
+  useLayoutEffect(() => {
+    if (redirectingTo) scrollPageToTop();
+  }, [redirectingTo]);
+
+  useEffect(() => {
+    if (!celebrating) return;
+    const timer = window.setTimeout(() => setCelebrating(false), CELEBRATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [celebrating]);
 
   useEffect(
     () => () => {
@@ -681,6 +705,7 @@ export function UploadFlow({
         return;
       }
       setSubmitted({ cardPath, personal });
+      setCelebrating(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       goToStep(4);
     } catch {
       setSubmitError({
@@ -714,30 +739,22 @@ export function UploadFlow({
     </div>
   ) : step === 4 && submitted ? (
     <div className="space-y-6">
-      <div className={ui.panel}>
-        <div>
-        <p className={ui.eyebrow}>
-          Tamamlandı
-        </p>
-        <h1
-          ref={stepHeadingRef}
-          tabIndex={-1}
-          className={ui.stepHeading}
-        >
-          Wrapped’ın eklendi
-        </h1>
-        <p className={ui.lead}>
-          Yalnızca onayladığın özet veriler kaydedildi. Kişisel kartın hazır.
-        </p>
-        </div>
-      </div>
-
-      <PersonalCardView
-        personal={submitted.personal}
-        campus={buildMinimalCampus(faculties)}
-        cardPath={submitted.cardPath}
-        showOpenCardPageLink
+      <SubmitSuccessHeader
+        headingRef={stepHeadingRef}
+        celebrating={celebrating}
+        onSkip={() => setCelebrating(false)}
       />
+
+      {!celebrating && (
+        <div data-testid="submitted-card" className="animate-hero-rise">
+          <PersonalCardView
+            personal={submitted.personal}
+            campus={buildMinimalCampus(faculties)}
+            cardPath={submitted.cardPath}
+            showOpenCardPageLink
+          />
+        </div>
+      )}
     </div>
   ) : (
     <div className="space-y-6">

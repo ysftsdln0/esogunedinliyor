@@ -85,6 +85,15 @@ async function expectFieldValue(field: Locator, value: string) {
   }
 }
 
+/** Başarı geçişi: sayfa en üstte, kısa kutlama, ardından kişisel kart. */
+async function expectSuccessFromTop(page: Page) {
+  await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByTestId("submitted-card")).toBeVisible();
+  await expect(page.getByTestId("submit-success")).not.toHaveAttribute("data-celebrating", "true");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+}
+
 /** ALTCHA kutusu kendi sunucumuzdan meydan okumayı alıp tarayıcıda çözene kadar bekler. */
 async function expectBotCheckVerified(page: Page) {
   await expect(page.getByTestId("bot-check")).toHaveAttribute("data-state", "verified", { timeout: 15_000 });
@@ -278,10 +287,13 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await fillWrapped(page);
 
     await expectBotCheckVerified(page);
-    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+    const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
+    await submitButton.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await submitButton.click();
 
-    // Başarı ekranı
-    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    // Başarı ekranı: kaydırılmış formdan sonra sayfa en üstten başlar, kart kutlamadan sonra gelir.
+    await expectSuccessFromTop(page);
     await expect(
       page.getByRole("status").getByText("Kampüs hikâyesi 12 Aralık 20:00'de açılıyor"),
     ).toBeVisible();
@@ -355,7 +367,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await freshContext.close();
   });
 
-  test("/yukle tarayıcıda OCR yolu: sentetik fixture okuma, kilitli alanlar, ocrCorrections ve ağ gizliliği", async ({
+  test("/yukle tarayıcıda OCR yolu: sentetik fixture okuma, kilitli alanlar, başarı geçişi, ocrCorrections ve ağ gizliliği", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.71");
@@ -427,7 +439,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expectBotCheckVerified(page);
     await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
-    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    await expectSuccessFromTop(page);
     const cardPath = await page.getByLabel("Kişisel kart bağlantısı").inputValue();
     expect(cardPath).toMatch(/^\/sen\/[A-Za-z0-9_-]{32,}$/);
 
@@ -528,10 +540,11 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByText("Bu alan boş olamaz.").first()).toBeVisible();
     expect(submitActionCalls).toBe(0);
 
-    // Yanlış okuma için yol: görselleri değiştirmek üzere 2. adıma dönülür.
+    // Yanlış okuma için yol: görselleri değiştirmek üzere 2. adıma dönülür, sayfa başa kayar.
     await page.getByRole("button", { name: "Görselleri değiştir" }).click();
     const step2Heading = page.getByRole("heading", { name: "Wrapped’ın" });
     await expect(step2Heading).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expect(page.getByTestId("ocr-thumb-0")).toBeVisible();
 
     await context.close();
@@ -623,7 +636,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expectFieldValue(page.getByLabel("2. şarkı adı"), "Yağmur Şarkısı");
     await submitButton.click();
 
-    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    await expectSuccessFromTop(page);
     expect(submitBodies).toHaveLength(1);
     const submitBody = submitBodies[0];
     // Sıralar korunur: doldurulan 2. sıra yerinde, 3. ve 4. sıra kaymadı.
