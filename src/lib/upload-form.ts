@@ -18,15 +18,28 @@ import {
 
 const CLASS_YEAR_SET: ReadonlySet<string> = new Set(CLASS_YEARS.map((item) => item.value));
 
+/**
+ * Satırın OCR taslağındaki özgün yuvası (`OcrDraft.topArtists`/`topTracks` indeksi).
+ * Elle eklenen satırlarda `null`. Satır silinse veya taşınsa da değişmez; düzeltme
+ * sayısı bu kimlik üzerinden hesaplanır.
+ */
+export type OcrSlot = number | null;
+
+export interface UploadFormArtistValue {
+  value: string;
+  ocrSlot: OcrSlot;
+}
+
 export interface UploadFormTrackValue {
   title: string;
   artist: string;
+  ocrSlot: OcrSlot;
 }
 
 export interface UploadFormValues {
   facultyId: string;
   classYear: ClassYear | "";
-  artists: string[];
+  artists: UploadFormArtistValue[];
   tracks: UploadFormTrackValue[];
   minutesInput: string;
   topGenre: string;
@@ -35,6 +48,31 @@ export interface UploadFormValues {
   botCheckPayload: string;
   entryMethod: EntryMethod;
   ocrDraft: OcrDraft | null;
+}
+
+/** OCR'nin okuyamadığı sıra için bıraktığı boş yuvada kalan satırın hata metni. */
+export const UNREAD_SLOT_ERROR = "Bu sıra okunamadı. Doldur ya da satırı sil.";
+/** Elle eklenip boş bırakılan satırın hata metni (sıralar sessizce kaymasın). */
+export const EMPTY_ROW_ERROR = "Bu satır boş. Doldur ya da satırı sil.";
+
+/**
+ * OCR'nin sıra konumunu korumak için bıraktığı boş yuva mı? (`wrapped-parser`
+ * okunamayan sırayı `{ value: "" }` / `{ title: "", artist: null }` olarak yazar.)
+ */
+export function isUnreadArtistSlot(draft: OcrDraft | null, slot: OcrSlot): boolean {
+  if (draft === null || slot === null) return false;
+  const item = draft.topArtists[slot];
+  return item !== undefined && collapseSpaces(item.value).length === 0;
+}
+
+export function isUnreadTrackSlot(draft: OcrDraft | null, slot: OcrSlot): boolean {
+  if (draft === null || slot === null) return false;
+  const item = draft.topTracks[slot];
+  return (
+    item !== undefined &&
+    collapseSpaces(item.title).length === 0 &&
+    collapseSpaces(item.artist ?? "").length === 0
+  );
 }
 
 export type ClientValidationResult =
@@ -57,19 +95,58 @@ export function collapseSpaces(value: string): string {
 }
 
 /**
+ * Gönderilen satırlardan OCR yuvalarının sırası korunmuş mu? Yalnızca OCR'den gelen
+ * satırlar arasındaki göreli sıraya bakılır: silinen ya da elle eklenen satırların
+ * kaydırdığı satırlar "taşındı" sayılmaz. Taşınan her yuva kümeye eklenir.
+ */
+function movedOcrSlots(rows: readonly { ocrSlot: OcrSlot }[]): Set<number> {
+  const order = rows
+    .map((row) => row.ocrSlot)
+    .filter((slot): slot is number => slot !== null);
+  const sorted = [...order].sort((a, b) => a - b);
+  const moved = new Set<number>();
+  order.forEach((slot, index) => {
+    if (sorted[index] !== slot) moved.add(slot);
+  });
+  return moved;
+}
+
+export interface CorrectionArtistRow {
+  value: string;
+  ocrSlot: OcrSlot;
+}
+
+export interface CorrectionTrackRow {
+  title: string;
+  artist: string;
+  ocrSlot: OcrSlot;
+}
+
+/**
  * OCR taslağı ile kullanıcının onayladığı değerler arasındaki düzeltme sayısını
  * hesaplar (`0..MAX_OCR_CORRECTIONS`).
  *
  * Kural (plan Görev C):
  * - Elle girişte (`entryMethod === "manual"` veya `draft === null`) her zaman `0`.
- * - OCR girişinde 17 düzenlenebilir alan üzerinden (en fazla 5 sanatçı, en fazla
- *   5×2 şarkı adı/sanatçısı, 1 dakika, 1 tür) her bir yuva için:
- *   OCR'nin doldurduğu değer değiştirildiyse veya silindiyse, ya da OCR boş
- *   bırakıp kullanıcı doldurduysa `+1` sayılır. İkisi de boşsa `0` sayılır.
+ * - Sayım birimi düzenlenebilir alandır: sanatçı yuvası 1 alan, şarkı yuvası
+ *   2 alan (ad + sanatçı), ayrıca 1 dakika ve 1 tür.
+ * - Satırlar dizi konumuyla değil, OCR'deki özgün yuvalarıyla (`ocrSlot`) eşlenir.
+ *   Bir yuvanın her alanı için `+1` sayılır, eğer:
+ *   - değer değiştirildiyse ya da OCR'nin boş bıraktığı alan doldurulduysa,
+ *   - yuva (satır) silindiyse,
+ *   - yuva diğer OCR yuvalarına göre başka bir sıraya taşındıysa.
+ *   Silinen ya da eklenen bir satır yüzünden aşağıdakilerin kayması taşıma sayılmaz.
+ * - Elle eklenen (`ocrSlot === null`) her dolu alan `+1` sayılır.
+ * - Hiç dokunulmamış taslak `0` verir.
  */
 export function computeOcrCorrections(
   draft: OcrDraft | null,
-  submitted: Pick<SubmitInput, "topArtists" | "topTracks" | "minutes" | "topGenre">,
+  submitted: {
+    topArtists: readonly CorrectionArtistRow[];
+    topTracks: readonly CorrectionTrackRow[];
+    minutes: number;
+    topGenre: string | null;
+  },
   entryMethod: EntryMethod,
 ): number {
   if (entryMethod === "manual" || draft === null) {
@@ -90,36 +167,46 @@ export function computeOcrCorrections(
     corrections += 1;
   }
 
-  // 3. Top sanatçılar (en fazla 5 sıra)
-  const artistSlots = Math.min(
-    MAX_LIST_ITEMS,
-    Math.max(draft.topArtists.length, submitted.topArtists.length),
-  );
-  for (let i = 0; i < artistSlots; i += 1) {
-    const initialArtist = collapseSpaces(draft.topArtists[i]?.value ?? "");
-    const finalArtist = collapseSpaces(submitted.topArtists[i] ?? "");
-    if (initialArtist !== finalArtist) {
+  // 3. Top sanatçılar: her OCR yuvası 1 alan
+  const movedArtists = movedOcrSlots(submitted.topArtists);
+  const artistSlotCount = Math.min(MAX_LIST_ITEMS, draft.topArtists.length);
+  for (let slot = 0; slot < artistSlotCount; slot += 1) {
+    const row = submitted.topArtists.find((item) => item.ocrSlot === slot);
+    if (
+      row === undefined ||
+      movedArtists.has(slot) ||
+      collapseSpaces(row.value) !== collapseSpaces(draft.topArtists[slot].value)
+    ) {
+      corrections += 1;
+    }
+  }
+  for (const row of submitted.topArtists) {
+    if (row.ocrSlot === null && collapseSpaces(row.value).length > 0) {
       corrections += 1;
     }
   }
 
-  // 4. Top şarkılar (en fazla 5×2 = 10 alan: şarkı adı + sanatçı)
-  const trackSlots = Math.min(
-    MAX_LIST_ITEMS,
-    Math.max(draft.topTracks.length, submitted.topTracks.length),
-  );
-  for (let i = 0; i < trackSlots; i += 1) {
-    const initialTitle = collapseSpaces(draft.topTracks[i]?.title ?? "");
-    const finalTitle = collapseSpaces(submitted.topTracks[i]?.title ?? "");
-    if (initialTitle !== finalTitle) {
+  // 4. Top şarkılar: her OCR yuvası 2 alan (şarkı adı + sanatçı)
+  const movedTracks = movedOcrSlots(submitted.topTracks);
+  const trackSlotCount = Math.min(MAX_LIST_ITEMS, draft.topTracks.length);
+  for (let slot = 0; slot < trackSlotCount; slot += 1) {
+    const initial = draft.topTracks[slot];
+    const row = submitted.topTracks.find((item) => item.ocrSlot === slot);
+    if (row === undefined || movedTracks.has(slot)) {
+      corrections += 2;
+      continue;
+    }
+    if (collapseSpaces(row.title) !== collapseSpaces(initial.title)) {
       corrections += 1;
     }
-
-    const initialTrackArtist = collapseSpaces(draft.topTracks[i]?.artist ?? "");
-    const finalTrackArtist = collapseSpaces(submitted.topTracks[i]?.artist ?? "");
-    if (initialTrackArtist !== finalTrackArtist) {
+    if (collapseSpaces(row.artist) !== collapseSpaces(initial.artist ?? "")) {
       corrections += 1;
     }
+  }
+  for (const row of submitted.topTracks) {
+    if (row.ocrSlot !== null) continue;
+    if (collapseSpaces(row.title).length > 0) corrections += 1;
+    if (collapseSpaces(row.artist).length > 0) corrections += 1;
   }
 
   return Math.min(MAX_OCR_CORRECTIONS, Math.max(0, corrections));
@@ -196,17 +283,28 @@ export function validateUploadForm(
   }
   const finalTopGenre = normalizedGenre || null;
 
-  // Top sanatçılar (1–5, tekrar yok)
+  // Top sanatçılar (1–5, tekrar yok). Boş satır atlanmaz: atlansaydı sonraki
+  // sıralar sessizce bir üste kayardı. Kullanıcı ya doldurur ya da satırı siler.
   const topArtists: string[] = [];
   const artistIndexMap: number[] = [];
+  const artistRows: CorrectionArtistRow[] = [];
   const seenArtists = new Set<string>();
+  const hasAnyArtist = values.artists.some((row) => collapseSpaces(row.value).length > 0);
 
-  values.artists.forEach((raw, uiIndex) => {
-    const cleaned = collapseSpaces(raw);
-    if (cleaned.length === 0) return;
+  values.artists.forEach((row, uiIndex) => {
+    const cleaned = collapseSpaces(row.value);
+    if (cleaned.length === 0) {
+      fieldErrors[`topArtists.${uiIndex}`] ??= isUnreadArtistSlot(values.ocrDraft, row.ocrSlot)
+        ? UNREAD_SLOT_ERROR
+        : !hasAnyArtist && uiIndex === 0
+          ? "Bu alan boş olamaz."
+          : EMPTY_ROW_ERROR;
+      return;
+    }
 
     topArtists.push(cleaned);
     artistIndexMap.push(uiIndex);
+    artistRows.push({ value: cleaned, ocrSlot: row.ocrSlot });
 
     const nameErr = validateNameValue(cleaned);
     if (nameErr) {
@@ -221,25 +319,33 @@ export function validateUploadForm(
     seenArtists.add(norm);
   });
 
-  if (topArtists.length === 0) {
+  if (!hasAnyArtist) {
     fieldErrors.topArtists = "En az bir sanatçı gir.";
     fieldErrors["topArtists.0"] ??= "Bu alan boş olamaz.";
-  } else if (topArtists.length > MAX_LIST_ITEMS) {
+  } else if (values.artists.length > MAX_LIST_ITEMS) {
     fieldErrors.topArtists = `En fazla ${MAX_LIST_ITEMS} sanatçı girebilirsin.`;
   }
 
-  // Top şarkılar (0–5, her şarkının hem adı hem sanatçısı zorunlu, tekrar yok)
+  // Top şarkılar (0–5, her şarkının hem adı hem sanatçısı zorunlu, tekrar yok).
+  // Tamamen boş satır da hata: hata şarkı adı alanında gösterilir.
   const topTracks: { title: string; artist: string }[] = [];
   const trackIndexMap: number[] = [];
+  const trackRows: CorrectionTrackRow[] = [];
   const seenTracks = new Set<string>();
 
   values.tracks.forEach((track, uiIndex) => {
     const title = collapseSpaces(track.title);
     const artist = collapseSpaces(track.artist);
-    if (title.length === 0 && artist.length === 0) return;
+    if (title.length === 0 && artist.length === 0) {
+      fieldErrors[`topTracks.${uiIndex}.title`] ??= isUnreadTrackSlot(values.ocrDraft, track.ocrSlot)
+        ? UNREAD_SLOT_ERROR
+        : EMPTY_ROW_ERROR;
+      return;
+    }
 
     topTracks.push({ title, artist });
     trackIndexMap.push(uiIndex);
+    trackRows.push({ title, artist, ocrSlot: track.ocrSlot });
 
     const titleErr = validateNameValue(title);
     if (titleErr) {
@@ -260,7 +366,7 @@ export function validateUploadForm(
     }
   });
 
-  if (topTracks.length > MAX_LIST_ITEMS) {
+  if (values.tracks.length > MAX_LIST_ITEMS) {
     fieldErrors.topTracks = `En fazla ${MAX_LIST_ITEMS} şarkı girebilirsin.`;
   }
 
@@ -271,8 +377,8 @@ export function validateUploadForm(
   const ocrCorrections = computeOcrCorrections(
     values.ocrDraft,
     {
-      topArtists,
-      topTracks,
+      topArtists: artistRows,
+      topTracks: trackRows,
       minutes: parsedMinutes,
       topGenre: finalTopGenre,
     },
@@ -299,8 +405,9 @@ export function validateUploadForm(
 }
 
 /**
- * Sunucudan dönen `fieldErrors` indekslerini (boş satırlar elenmiş dizi)
- * arayüzdeki satır indekslerine geri eşler.
+ * Sunucudan dönen `fieldErrors` indekslerini (gönderilen dizi) arayüzdeki satır
+ * indekslerine geri eşler. Boş satır gönderimi engellendiği için eşleme bugün
+ * birebirdir; yine de dizi ile arayüz arasındaki tek sözleşme olarak tutulur.
  */
 export function remapServerFieldErrors(
   serverErrors: Record<string, string> | undefined,

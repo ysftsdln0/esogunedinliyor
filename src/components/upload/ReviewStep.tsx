@@ -23,6 +23,10 @@ export interface EditableArtist {
   id: string;
   value: string;
   confidence: FieldConfidence | null;
+  /** OCR taslağındaki özgün yuva; elle eklenen satırda `null`. */
+  ocrSlot: number | null;
+  /** Satır, OCR'nin okuyamadığı bir sıranın boş yuvasından oluştu. */
+  unread: boolean;
 }
 
 export interface EditableTrack {
@@ -31,6 +35,10 @@ export interface EditableTrack {
   artist: string;
   confidence: FieldConfidence | null;
   missingArtist: boolean;
+  /** OCR taslağındaki özgün yuva; elle eklenen satırda `null`. */
+  ocrSlot: number | null;
+  /** Satır, OCR'nin okuyamadığı bir sıranın boş yuvasından oluştu. */
+  unread: boolean;
 }
 
 interface ReviewStepProps {

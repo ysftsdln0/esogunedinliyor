@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { OcrDraft } from "@/lib/ocr/types";
 import {
+  EMPTY_ROW_ERROR,
+  UNREAD_SLOT_ERROR,
   computeOcrCorrections,
   moveItem,
   remapServerFieldErrors,
   validateUploadForm,
+  type OcrSlot,
+  type UploadFormArtistValue,
+  type UploadFormTrackValue,
   type UploadFormValues,
 } from "@/lib/upload-form";
 import { MAX_GENRE_LENGTH, MAX_MINUTES, MAX_NAME_LENGTH } from "@/lib/upload-contract";
@@ -12,12 +17,42 @@ import { submitSchema } from "@/server/upload";
 
 const VALID_FACULTIES = new Set(["muhendislik-mimarlik", "fen", "tip"]);
 
+/** Elle eklenmiş satırlar (OCR yuvası yok). */
+function manualArtists(names: readonly string[]): UploadFormArtistValue[] {
+  return names.map((value) => ({ value, ocrSlot: null }));
+}
+
+function manualTracks(rows: readonly { title: string; artist: string }[]): UploadFormTrackValue[] {
+  return rows.map((row) => ({ ...row, ocrSlot: null }));
+}
+
+/** `[ocrSlot, value]` çiftlerinden sanatçı satırları. */
+function artistRows(rows: readonly [OcrSlot, string][]): UploadFormArtistValue[] {
+  return rows.map(([ocrSlot, value]) => ({ value, ocrSlot }));
+}
+
+function trackRows(rows: readonly [OcrSlot, string, string][]): UploadFormTrackValue[] {
+  return rows.map(([ocrSlot, title, artist]) => ({ title, artist, ocrSlot }));
+}
+
+/** Taslağı hiç dokunmadan forma döker (arayüzün OCR sonrası ilk hali). */
+function untouchedRows(draft: OcrDraft) {
+  return {
+    artists: draft.topArtists.map((item, slot) => ({ value: item.value, ocrSlot: slot })),
+    tracks: draft.topTracks.map((item, slot) => ({
+      title: item.title,
+      artist: item.artist ?? "",
+      ocrSlot: slot,
+    })),
+  };
+}
+
 function baseForm(overrides: Partial<UploadFormValues> = {}): UploadFormValues {
   return {
     facultyId: "muhendislik-mimarlik",
     classYear: "3",
-    artists: ["Kuzey Rüzgarı", "Mavi İstasyon"],
-    tracks: [{ title: "Gece Feneri", artist: "Kuzey Rüzgarı" }],
+    artists: manualArtists(["Kuzey Rüzgarı", "Mavi İstasyon"]),
+    tracks: manualTracks([{ title: "Gece Feneri", artist: "Kuzey Rüzgarı" }]),
     minutesInput: "48275",
     topGenre: "Anadolu Rock",
     kvkkConsent: true,
@@ -54,7 +89,7 @@ describe("computeOcrCorrections", () => {
       computeOcrCorrections(
         sampleDraft(),
         {
-          topArtists: ["Başka Sanatçı"],
+          topArtists: [{ value: "Başka Sanatçı", ocrSlot: null }],
           topTracks: [],
           minutes: 1000,
           topGenre: null,
@@ -72,8 +107,12 @@ describe("computeOcrCorrections", () => {
       computeOcrCorrections(
         draft,
         {
-          topArtists: ["Kuzey Rüzgarı", "Mavi İstasyon", "Gölge Atölyesi"],
-          topTracks: [{ title: "Gece Feneri", artist: "Kuzey Rüzgarı" }],
+          topArtists: artistRows([
+            [0, "Kuzey Rüzgarı"],
+            [1, "Mavi İstasyon"],
+            [2, "Gölge Atölyesi"],
+          ]),
+          topTracks: trackRows([[0, "Gece Feneri", "Kuzey Rüzgarı"]]),
           minutes: 48275,
           topGenre: "Anadolu Rock",
         },
@@ -89,11 +128,15 @@ describe("computeOcrCorrections", () => {
       computeOcrCorrections(
         draft,
         {
-          topArtists: ["Kuzey Rüzgarı", "Mavi İstasyon (Düzeltildi)", "Gölge Atölyesi"],
-          topTracks: [
-            { title: "Gece Feneri", artist: "Kuzey Rüzgarı" },
-            { title: "Yağmur Şarkısı", artist: "Mavi İstasyon" },
-          ],
+          topArtists: artistRows([
+            [0, "Kuzey Rüzgarı"],
+            [1, "Mavi İstasyon (Düzeltildi)"],
+            [2, "Gölge Atölyesi"],
+          ]),
+          topTracks: trackRows([
+            [0, "Gece Feneri", "Kuzey Rüzgarı"],
+            [1, "Yağmur Şarkısı", "Mavi İstasyon"],
+          ]),
           minutes: 48280,
           topGenre: "Anadolu Rock",
         },
@@ -114,13 +157,17 @@ describe("computeOcrCorrections", () => {
     });
     // minutes: null->12000 (+1)
     // topGenre: null->"Indie Pop" (+1)
-    // artists swapped + 1 added: slot0 (+1), slot1 (+1), slot2 (+1) = +3
+    // artists swapped (slot0 +1, slot1 +1) + 1 added (+1) = +3
     // track removed: slot0 title (+1), slot0 artist (+1) = +2
     expect(
       computeOcrCorrections(
         draft,
         {
-          topArtists: ["İki", "Bir", "Üç"],
+          topArtists: artistRows([
+            [1, "İki"],
+            [0, "Bir"],
+            [null, "Üç"],
+          ]),
           topTracks: [],
           minutes: 12000,
           topGenre: "Indie Pop",
@@ -128,6 +175,103 @@ describe("computeOcrCorrections", () => {
         "ocr",
       ),
     ).toBe(7);
+  });
+
+  it("matches rows by OCR slot: a removed row costs 1, the rows below it shifting up cost nothing", () => {
+    const draft = sampleDraft({
+      topArtists: ["A", "B", "C", "D", "E"].map((value) => ({ value, confidence: "high" as const })),
+      topTracks: [],
+    });
+    expect(
+      computeOcrCorrections(
+        draft,
+        {
+          topArtists: artistRows([
+            [0, "A"],
+            [2, "C"],
+            [3, "D"],
+            [4, "E"],
+          ]),
+          topTracks: [],
+          minutes: 48275,
+          topGenre: "Anadolu Rock",
+        },
+        "ocr",
+      ),
+    ).toBe(1);
+  });
+
+  it("does not count OCR rows as moved when a manual row is inserted between them", () => {
+    const draft = sampleDraft({
+      topArtists: ["A", "B"].map((value) => ({ value, confidence: "high" as const })),
+      topTracks: [],
+    });
+    expect(
+      computeOcrCorrections(
+        draft,
+        {
+          topArtists: artistRows([
+            [0, "A"],
+            [null, "Yeni"],
+            [1, "B"],
+          ]),
+          topTracks: [],
+          minutes: 48275,
+          topGenre: "Anadolu Rock",
+        },
+        "ocr",
+      ),
+    ).toBe(1);
+  });
+
+  it("counts every OCR slot whose relative order changed (last moved to first = 5)", () => {
+    const draft = sampleDraft({
+      topArtists: ["A", "B", "C", "D", "E"].map((value) => ({ value, confidence: "high" as const })),
+      topTracks: [],
+    });
+    expect(
+      computeOcrCorrections(
+        draft,
+        {
+          topArtists: artistRows([
+            [4, "E"],
+            [0, "A"],
+            [1, "B"],
+            [2, "C"],
+            [3, "D"],
+          ]),
+          topTracks: [],
+          minutes: 48275,
+          topGenre: "Anadolu Rock",
+        },
+        "ocr",
+      ),
+    ).toBe(5);
+  });
+
+  it("counts an edited and moved slot once per field, and a moved track slot as two fields", () => {
+    const draft = sampleDraft({
+      topArtists: [],
+      topTracks: [
+        { title: "T1", artist: "A1", confidence: "high" },
+        { title: "T2", artist: "A2", confidence: "high" },
+      ],
+    });
+    expect(
+      computeOcrCorrections(
+        draft,
+        {
+          topArtists: [{ value: "Yeni", ocrSlot: null }],
+          topTracks: trackRows([
+            [1, "T2 düzeltildi", "A2"],
+            [0, "T1", "A1"],
+          ]),
+          minutes: 48275,
+          topGenre: "Anadolu Rock",
+        },
+        "ocr",
+      ),
+    ).toBe(5);
   });
 
   it("never exceeds MAX_OCR_CORRECTIONS (17 max editable slots <= 20)", () => {
@@ -140,20 +284,172 @@ describe("computeOcrCorrections", () => {
     const corrections = computeOcrCorrections(
       draft,
       {
-        topArtists: ["A1", "A2", "A3", "A4", "A5"],
-        topTracks: [
+        topArtists: manualArtists(["A1", "A2", "A3", "A4", "A5"]),
+        topTracks: manualTracks([
           { title: "T1", artist: "A1" },
           { title: "T2", artist: "A2" },
           { title: "T3", artist: "A3" },
           { title: "T4", artist: "A4" },
           { title: "T5", artist: "A5" },
-        ],
+        ]),
         minutes: 50000,
         topGenre: "Rock",
       },
       "ocr",
     );
     expect(corrections).toBe(17);
+  });
+
+  it("clamps to MAX_OCR_CORRECTIONS when every OCR row is replaced by a manual one", () => {
+    const names = ["A1", "A2", "A3", "A4", "A5"];
+    const draft = sampleDraft({
+      topArtists: names.map((value) => ({ value, confidence: "high" as const })),
+      topTracks: names.map((name) => ({ title: `T ${name}`, artist: name, confidence: "high" as const })),
+      minutes: null,
+      topGenre: null,
+    });
+    const corrections = computeOcrCorrections(
+      draft,
+      {
+        topArtists: manualArtists(names.map((name) => `Yeni ${name}`)),
+        topTracks: manualTracks(names.map((name) => ({ title: `Yeni T ${name}`, artist: `Yeni ${name}` }))),
+        minutes: 50000,
+        topGenre: "Rock",
+      },
+      "ocr",
+    );
+    expect(corrections).toBe(20);
+  });
+});
+
+describe("validateUploadForm — OCR empty (unread) rank slots", () => {
+  // Parser okunamayan sırayı boş, düşük güvenli yuvayla bırakır: dizi indeksi = sıra.
+  const draft = sampleDraft({
+    recognizedCards: ["top_artists", "top_tracks"],
+    minutes: { value: 100, confidence: "high" },
+    topGenre: null,
+    topArtists: [
+      { value: "Kanye West", confidence: "high" },
+      { value: "", confidence: "low" },
+      { value: "Yung Ouzo", confidence: "high" },
+      { value: "Drake", confidence: "high" },
+      { value: "Motive", confidence: "high" },
+    ],
+    topTracks: [
+      { title: "A", artist: "X", confidence: "high" },
+      { title: "", artist: null, confidence: "low" },
+      { title: "C", artist: "Z", confidence: "high" },
+    ],
+  });
+
+  function ocrForm(rows: Pick<UploadFormValues, "artists" | "tracks">): UploadFormValues {
+    return baseForm({
+      entryMethod: "ocr",
+      ocrDraft: draft,
+      minutesInput: "100",
+      topGenre: "",
+      ...rows,
+    });
+  }
+
+  it("blocks an untouched draft with a field error on each unread row (no silent rank shift)", () => {
+    const res = validateUploadForm(ocrForm(untouchedRows(draft)), VALID_FACULTIES);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.code).toBe("invalid_input");
+    expect(res.error.fieldErrors).toEqual({
+      "topArtists.1": UNREAD_SLOT_ERROR,
+      "topTracks.1.title": UNREAD_SLOT_ERROR,
+    });
+  });
+
+  it("keeps ranks intact when unread rows are filled and counts each filled field once", () => {
+    const res = validateUploadForm(
+      ocrForm({
+        artists: artistRows([
+          [0, "Kanye West"],
+          [1, "Jefe"],
+          [2, "Yung Ouzo"],
+          [3, "Drake"],
+          [4, "Motive"],
+        ]),
+        tracks: trackRows([
+          [0, "A", "X"],
+          [1, "B", "Y"],
+          [2, "C", "Z"],
+        ]),
+      }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.payload.topArtists).toEqual(["Kanye West", "Jefe", "Yung Ouzo", "Drake", "Motive"]);
+    expect(res.payload.topTracks.map((track) => track.title)).toEqual(["A", "B", "C"]);
+    // 1 sanatçı alanı + 1 şarkının adı ve sanatçısı (2 alan).
+    expect(res.payload.ocrCorrections).toBe(3);
+    expect(submitSchema.safeParse(res.payload).success).toBe(true);
+  });
+
+  it("lets the user remove unread rows (later ranks move up) and counts only the removed slots", () => {
+    const res = validateUploadForm(
+      ocrForm({
+        artists: artistRows([
+          [0, "Kanye West"],
+          [2, "Yung Ouzo"],
+          [3, "Drake"],
+          [4, "Motive"],
+        ]),
+        tracks: trackRows([
+          [0, "A", "X"],
+          [2, "C", "Z"],
+        ]),
+      }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.payload.topArtists).toEqual(["Kanye West", "Yung Ouzo", "Drake", "Motive"]);
+    expect(res.payload.topTracks.map((track) => track.title)).toEqual(["A", "C"]);
+    // Silinen sanatçı yuvası (1 alan) + silinen şarkı yuvası (2 alan); kayan satırlar sayılmaz.
+    expect(res.payload.ocrCorrections).toBe(3);
+    expect(submitSchema.safeParse(res.payload).success).toBe(true);
+  });
+
+  it("asks for the artist when only the title of an unread track row is filled", () => {
+    const rows = untouchedRows(draft);
+    const res = validateUploadForm(
+      ocrForm({
+        artists: rows.artists.map((row) => (row.ocrSlot === 1 ? { ...row, value: "Jefe" } : row)),
+        tracks: rows.tracks.map((row) => (row.ocrSlot === 1 ? { ...row, title: "B" } : row)),
+      }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.fieldErrors).toEqual({ "topTracks.1.artist": "Bu alan boş olamaz." });
+  });
+
+  it("reports the unread error at the row's current index after it was moved", () => {
+    const res = validateUploadForm(
+      ocrForm({
+        artists: artistRows([
+          [0, "Kanye West"],
+          [2, "Yung Ouzo"],
+          [1, ""],
+          [3, "Drake"],
+          [4, "Motive"],
+        ]),
+        tracks: trackRows([
+          [0, "A", "X"],
+          [1, "B", "Y"],
+          [2, "C", "Z"],
+        ]),
+      }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.fieldErrors).toEqual({ "topArtists.2": UNREAD_SLOT_ERROR });
   });
 });
 
@@ -175,7 +471,12 @@ describe("validateUploadForm — parity with server submitSchema", () => {
       baseForm({
         entryMethod: "ocr",
         ocrDraft: draft,
-        artists: ["Kuzey Rüzgarı", "Mavi İstasyon", "Yeni Sanatçı"],
+        artists: artistRows([
+          [0, "Kuzey Rüzgarı"],
+          [1, "Mavi İstasyon"],
+          [2, "Yeni Sanatçı"],
+        ]),
+        tracks: trackRows([[0, "Gece Feneri", "Kuzey Rüzgarı"]]),
       }),
       VALID_FACULTIES,
     );
@@ -200,19 +501,19 @@ describe("validateUploadForm — parity with server submitSchema", () => {
     expect(res.error.code).toBe("bot_check_failed");
   });
 
-  it("rejects invalid faculty, minutes bounds, duplicate artists/tracks, missing track artist, punctuation-only names, and overlong strings", () => {
+  it("rejects invalid faculty, minutes bounds, blank rows, duplicate artists/tracks, missing track artist, punctuation-only names, and overlong strings", () => {
     const res = validateUploadForm(
       baseForm({
         facultyId: "unknown",
         minutesInput: String(MAX_MINUTES + 1),
         topGenre: "a".repeat(MAX_GENRE_LENGTH + 1),
-        artists: ["Tarkan", "  ", "TARKAN", "!!!"],
-        tracks: [
+        artists: manualArtists(["Tarkan", "  ", "TARKAN", "!!!"]),
+        tracks: manualTracks([
           { title: "Şarkı 1", artist: "" },
           { title: "Şarkı 2", artist: "Sanatçı 2" },
           { title: "şarkı 2", artist: "sanatçı 2" },
           { title: "x".repeat(MAX_NAME_LENGTH + 1), artist: "Sanatçı 4" },
-        ],
+        ]),
       }),
       VALID_FACULTIES,
     );
@@ -223,6 +524,7 @@ describe("validateUploadForm — parity with server submitSchema", () => {
       facultyId: "Geçerli bir fakülte seç.",
       minutes: `Dakika en fazla ${MAX_MINUTES.toLocaleString("tr-TR")} olabilir.`,
       topGenre: `En fazla ${MAX_GENRE_LENGTH} karakter olabilir.`,
+      "topArtists.1": EMPTY_ROW_ERROR,
       "topArtists.2": "Bu sanatçı listede zaten var.",
       "topArtists.3": "Geçerli bir ad gir.",
       "topTracks.0.artist": "Bu alan boş olamaz.",
@@ -233,13 +535,14 @@ describe("validateUploadForm — parity with server submitSchema", () => {
 
   it("rejects empty artists and non-integer or negative minutes", () => {
     const emptyArtists = validateUploadForm(
-      baseForm({ artists: ["", "   "], minutesInput: "12.5" }),
+      baseForm({ artists: manualArtists(["", "   "]), minutesInput: "12.5" }),
       VALID_FACULTIES,
     );
     expect(emptyArtists.ok).toBe(false);
     if (!emptyArtists.ok) {
       expect(emptyArtists.error.fieldErrors?.topArtists).toBe("En az bir sanatçı gir.");
       expect(emptyArtists.error.fieldErrors?.["topArtists.0"]).toBe("Bu alan boş olamaz.");
+      expect(emptyArtists.error.fieldErrors?.["topArtists.1"]).toBe(EMPTY_ROW_ERROR);
       expect(emptyArtists.error.fieldErrors?.minutes).toBe("Dakika tam sayı olmalı.");
     }
 
@@ -250,30 +553,46 @@ describe("validateUploadForm — parity with server submitSchema", () => {
     }
   });
 
-  it("ignores completely blank track rows and remaps server indices accurately", () => {
+  it("rejects manually added blank rows instead of silently dropping them", () => {
     const res = validateUploadForm(
       baseForm({
-        artists: ["", "Sanatçı 1"],
-        tracks: [
+        artists: manualArtists(["", "Sanatçı 1"]),
+        tracks: manualTracks([
           { title: "", artist: "" },
           { title: "Şarkı 1", artist: "Sanatçı 1" },
-        ],
+        ]),
+      }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.fieldErrors).toEqual({
+      "topArtists.0": EMPTY_ROW_ERROR,
+      "topTracks.0.title": EMPTY_ROW_ERROR,
+    });
+  });
+
+  it("maps submitted indices 1:1 to UI rows and remaps server field errors", () => {
+    const res = validateUploadForm(
+      baseForm({
+        artists: manualArtists(["Sanatçı 1", "Sanatçı 2"]),
+        tracks: manualTracks([{ title: "Şarkı 1", artist: "Sanatçı 1" }]),
       }),
       VALID_FACULTIES,
     );
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.artistIndexMap).toEqual([1]);
-    expect(res.trackIndexMap).toEqual([1]);
+    expect(res.artistIndexMap).toEqual([0, 1]);
+    expect(res.trackIndexMap).toEqual([0]);
     expect(
       remapServerFieldErrors(
         { "topArtists.0": "Hata A", "topTracks.0.artist": "Hata T", minutes: "Hata M" },
-        res.artistIndexMap,
-        res.trackIndexMap,
+        [1],
+        [2],
       ),
     ).toEqual({
       "topArtists.1": "Hata A",
-      "topTracks.1.artist": "Hata T",
+      "topTracks.2.artist": "Hata T",
       minutes: "Hata M",
     });
   });

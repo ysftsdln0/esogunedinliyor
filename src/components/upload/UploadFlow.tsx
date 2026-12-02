@@ -38,6 +38,8 @@ import {
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
+  isUnreadArtistSlot,
+  isUnreadTrackSlot,
   moveItem,
   remapServerFieldErrors,
   validateUploadForm,
@@ -129,7 +131,7 @@ export function UploadFlow({
   const [unreadableNotices, setUnreadableNotices] = useState<string[]>([]);
   const [kvkkConsent, setKvkkConsent] = useState(false);
   const [artists, setArtists] = useState<EditableArtist[]>([
-    { id: "artist-init", value: "", confidence: null },
+    { id: "artist-init", value: "", confidence: null, ocrSlot: null, unread: false },
   ]);
   const [missingArtistsFromOcr, setMissingArtistsFromOcr] = useState(false);
   const [tracks, setTracks] = useState<EditableTrack[]>([]);
@@ -394,22 +396,38 @@ export function UploadFlow({
       setUnreadableNotices(unreadableList);
       setArtists(
         draft.topArtists.length > 0
-          ? draft.topArtists.map((artist) => ({
+          ? draft.topArtists.map((artist, slot) => ({
               id: nextId("artist"),
               value: artist.value,
               confidence: artist.confidence,
+              ocrSlot: slot,
+              unread: isUnreadArtistSlot(draft, slot),
             }))
-          : [{ id: nextId("artist"), value: "", confidence: null }],
+          : [
+              {
+                id: nextId("artist"),
+                value: "",
+                confidence: null,
+                ocrSlot: null,
+                unread: false,
+              },
+            ],
       );
       setMissingArtistsFromOcr(draft.topArtists.length === 0);
       setTracks(
-        draft.topTracks.map((track) => ({
-          id: nextId("track"),
-          title: track.title,
-          artist: track.artist ?? "",
-          confidence: track.confidence,
-          missingArtist: track.artist === null,
-        })),
+        draft.topTracks.map((track, slot) => {
+          const unread = isUnreadTrackSlot(draft, slot);
+          return {
+            id: nextId("track"),
+            title: track.title,
+            artist: track.artist ?? "",
+            confidence: track.confidence,
+            // Okunamayan sıranın boş yuvası kendi rozetini taşır; "Sanatçı eksik" ayrıca gösterilmez.
+            missingArtist: track.artist === null && !unread,
+            ocrSlot: slot,
+            unread,
+          };
+        }),
       );
       setMinutesInput(
         draft.minutes !== null ? String(draft.minutes.value) : "",
@@ -561,7 +579,9 @@ export function UploadFlow({
     setEntryMethod("manual");
     setOcrDraft(null);
     setUnreadableNotices([]);
-    setArtists([{ id: nextId("artist"), value: "", confidence: null }]);
+    setArtists([
+      { id: nextId("artist"), value: "", confidence: null, ocrSlot: null, unread: false },
+    ]);
     setMissingArtistsFromOcr(false);
     setTracks([]);
     setMinutesInput("");
@@ -583,8 +603,12 @@ export function UploadFlow({
       {
         facultyId,
         classYear,
-        artists: artists.map((a) => a.value),
-        tracks: tracks.map((t) => ({ title: t.title, artist: t.artist })),
+        artists: artists.map((a) => ({ value: a.value, ocrSlot: a.ocrSlot })),
+        tracks: tracks.map((t) => ({
+          title: t.title,
+          artist: t.artist,
+          ocrSlot: t.ocrSlot,
+        })),
         minutesInput,
         topGenre,
         kvkkConsent,
@@ -958,7 +982,13 @@ export function UploadFlow({
             if (artists.length >= MAX_LIST_ITEMS) return;
             setArtists((prev) => [
               ...prev,
-              { id: nextId("artist"), value: "", confidence: null },
+              {
+                id: nextId("artist"),
+                value: "",
+                confidence: null,
+                ocrSlot: null,
+                unread: false,
+              },
             ]);
           }}
           onArtistRemove={(id) => {
@@ -1016,6 +1046,8 @@ export function UploadFlow({
                 artist: "",
                 confidence: null,
                 missingArtist: false,
+                ocrSlot: null,
+                unread: false,
               },
             ]);
           }}
