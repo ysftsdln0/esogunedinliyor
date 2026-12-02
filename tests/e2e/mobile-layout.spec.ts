@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { PERSONAL_CARD_PATH } from "./reveal-fixture";
+
+const WIDTHS = [320, 360, 375, 390, 414, 768, 1024] as const;
 
 type ShiftWindow = Window & { __layoutShifts?: { value: number; hadRecentInput: boolean }[] };
 
@@ -23,6 +26,14 @@ async function unexpectedShift(page: Page): Promise<number> {
       .filter((shift) => !shift.hadRecentInput)
       .reduce((sum, shift) => sum + shift.value, 0),
   );
+}
+
+async function expectNoHorizontalOverflow(page: Page, label: string) {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(metrics.scrollWidth, `${label}: yatay taşma`).toBeLessThanOrEqual(metrics.innerWidth);
 }
 
 test.describe("mobil düzen ve hareket", () => {
@@ -89,3 +100,39 @@ test.describe("mobil düzen ve hareket", () => {
   });
 });
 
+test.describe("yatay taşma yok", () => {
+  for (const width of WIDTHS) {
+    test(`${width}px: ana sayfa, yükleme adımları, kart, hikâye ve KVKK`, async ({ browser }) => {
+      const context = await browser.newContext({
+        viewport: { width, height: 800 },
+        isMobile: width < 768,
+        hasTouch: width < 768,
+      });
+      const page = await context.newPage();
+
+      for (const path of ["/", "/kvkk", "/hikaye", PERSONAL_CARD_PATH]) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        await expectNoHorizontalOverflow(page, path);
+      }
+
+      await page.goto("/yukle");
+      await page.getByRole("button", { name: "Devam et" }).click();
+      await expect(page.getByText("Devam etmek için fakülteni seç.")).toBeVisible();
+      await expectNoHorizontalOverflow(page, "/yukle adım 1 (hata)");
+
+      await page.locator("#faculty-select").selectOption("tip");
+      await page.getByRole("button", { name: "Devam et" }).click();
+      await expect(page.getByTestId("wrapped-card-guide")).toBeVisible();
+      await expectNoHorizontalOverflow(page, "/yukle adım 2");
+
+      await page.getByRole("button", { name: "Elle gireceğim" }).click();
+      await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
+      await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
+      await page.getByRole("button", { name: "+ Şarkı ekle" }).click();
+      await expectNoHorizontalOverflow(page, "/yukle adım 3");
+
+      await context.close();
+    });
+  }
+});

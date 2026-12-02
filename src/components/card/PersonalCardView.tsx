@@ -129,7 +129,7 @@ export function PersonalCardView({
             aria-label="Kişisel kart bağlantısı"
             value={cardPath}
             onFocus={(event) => event.currentTarget.select()}
-            className="min-w-0 flex-1 rounded-xl border border-cream/20 bg-night-deep px-3.5 py-2.5 font-mono text-xs text-cream sm:text-sm"
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-cream/20 bg-night-deep px-3.5 py-2.5 font-mono text-xs text-cream sm:text-sm"
           />
           <button
             type="button"

@@ -167,7 +167,7 @@ export default function Home() {
           ESOGÜ öğrencileri için gönüllü bir proje
         </span>
         <div className="flex flex-wrap items-center gap-4">
-          <Link href="/kvkk" className="underline underline-offset-4 hover:text-cream">
+          <Link href="/kvkk" className="touch-target relative underline underline-offset-4 hover:text-cream">
             KVKK
           </Link>
           <span>{SITE.disclaimer}</span>

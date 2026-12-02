@@ -368,6 +368,22 @@
   background-size: 23px 19px, 31px 27px, 17px 29px;
 }
 
+/*
+ * Görünümü değiştirmeden dokunma alanını en az 44×44 px yapar. Öğe zaten
+ * konumlanmış (relative/absolute) olmalı; görünmez ::after onu ortalayarak büyütür.
+ */
+@utility touch-target {
+  &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    translate: -50% -50%;
+  }
+}
+
 @utility stage {
   container-type: size;
 }
@@ -386,6 +402,9 @@ html {
 body {
   font-family: var(--font-sans);
   font-feature-settings: "ss01";
+  /* `viewport-fit=cover`: yatay tutuşta içerik çentik ve yuvarlak köşelerin altına girmesin. */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 ::selection {

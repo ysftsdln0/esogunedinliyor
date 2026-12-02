@@ -124,7 +124,7 @@ export default function UploadPage() {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 rounded-full bg-night/70 px-3.5 py-1.5 text-cream ring-1 ring-cream/15 backdrop-blur-sm transition-colors hover:bg-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-night/70 px-3.5 py-1.5 text-cream ring-1 ring-cream/15 backdrop-blur-sm transition-colors hover:bg-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
           >
             <EqualizerBars
               count={4}
@@ -140,7 +140,7 @@ export default function UploadPage() {
 
           <Link
             href="/kvkk"
-            className="rounded-full bg-night/70 px-3.5 py-1.5 text-xs font-semibold text-cream ring-1 ring-cream/25 backdrop-blur-sm transition-colors hover:bg-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
+            className="inline-flex min-h-11 items-center rounded-full bg-night/70 px-3.5 py-1.5 text-xs font-semibold text-cream ring-1 ring-cream/25 backdrop-blur-sm transition-colors hover:bg-night focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
           >
             KVKK
           </Link>
@@ -154,7 +154,7 @@ export default function UploadPage() {
 
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-cream/12 pt-5 text-xs font-medium text-cream/75">
           <span>{SITE.disclaimer}</span>
-          <Link href="/" className={ui.textLink}>
+          <Link href="/" className={`${ui.textLink} touch-target relative`}>
             Ana sayfa
           </Link>
         </footer>

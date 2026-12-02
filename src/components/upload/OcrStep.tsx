@@ -316,7 +316,7 @@ export function OcrStep({
                       type="button"
                       aria-label={`${index + 1}. görseli kaldır`}
                       onClick={() => onRemoveImage(item.id)}
-                      className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-full bg-night/90 text-xs font-bold text-cream transition-colors hover:bg-danger hover:text-night focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-salmon"
+                      className="touch-target absolute right-1.5 top-1.5 grid size-8 place-items-center rounded-full bg-night/90 text-xs font-bold text-cream transition-colors hover:bg-danger hover:text-night focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-salmon"
                     >
                       ✕
                     </button>
