@@ -179,4 +179,20 @@ describe("preprocess helpers", () => {
     expect(unmasked.data[centre]).toBeLessThan(50);
   });
 
+  it("measures very large graphic components without spreading them into Math.max", () => {
+    // 540×12000 görselin sağ %45'i tek yoğun bileşen (~200 bin hücre): yayma çağrısı yığını taşırırdı
+    const width = 540;
+    const height = 12_000;
+    const rgba = makeSolidRgba(width, height, 30, 30, 30);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 300; x < width; x += 1) {
+        const o = (y * width + x) * 4;
+        rgba[o] = 230;
+        rgba[o + 1] = 230;
+        rgba[o + 2] = 230;
+      }
+    }
+    expect(suppressLargeGraphicRegions(rgba, width, height)).toBe(1);
+    expect(rgba[(6000 * width + 400) * 4]).toBe(30);
+  });
 });

@@ -301,10 +301,21 @@ export function suppressLargeGraphicRegions(
       }
     }
 
-    const xs = component.map((idx) => idx % grid.cols);
-    const ys = component.map((idx) => Math.floor(idx / grid.cols));
-    const boxW = Math.max(...xs) - Math.min(...xs) + 1;
-    const boxH = Math.max(...ys) - Math.min(...ys) + 1;
+    // Büyük bileşenlerde yayma (`Math.max(...xs)`) çağrı yığını sınırını aşabilir; düz döngü
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const idx of component) {
+      const cx = idx % grid.cols;
+      const cy = (idx - cx) / grid.cols;
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+    }
+    const boxW = maxX - minX + 1;
+    const boxH = maxY - minY + 1;
     if (boxW < minSideCells || boxH < minSideCells) continue;
     if (component.length / (boxW * boxH) < GRAPHIC_MIN_FILL_RATIO) continue;
 

@@ -46,13 +46,15 @@ function groupWordsByGap(words: readonly TesseractWordLike[]): TesseractWordLike
   const gapThreshold = Math.max(WIDE_GAP_MIN_PX, medianHeight * WIDE_GAP_HEIGHT_RATIO);
 
   const groups: TesseractWordLike[][] = [[words[0]]];
+  let prevRight = words[0].bbox.x1;
   for (let i = 1; i < words.length; i += 1) {
     const current = groups[groups.length - 1];
-    const prevRight = Math.max(...current.map((word) => word.bbox.x1));
     if (words[i].bbox.x0 - prevRight > gapThreshold) {
       groups.push([words[i]]);
+      prevRight = words[i].bbox.x1;
     } else {
       current.push(words[i]);
+      prevRight = Math.max(prevRight, words[i].bbox.x1);
     }
   }
   return groups;
