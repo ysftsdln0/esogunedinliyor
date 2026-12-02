@@ -380,7 +380,7 @@ export function ReviewStep({
           </div>
         )}
 
-      {/* Fakülte, bölüm & sınıf hızlı düzenleme */}
+      {/* Fakülte, bölüm & sınıf hızlı düzenleme: fakülte + bölüm yan yana, sınıf tam satır */}
       <div className={`${ui.subPanel} grid gap-4 sm:grid-cols-2`}>
         <div className="space-y-1.5">
           <label
@@ -455,7 +455,7 @@ export function ReviewStep({
           )}
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 sm:col-span-2">
           <label
             htmlFor="review-class-year"
             className={ui.label}
