@@ -253,7 +253,8 @@ export async function readCover(db: Pick<Db, "select">, id: string): Promise<Sto
   return row ?? null;
 }
 
-const COVER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Bizim ürettiğimiz kapak kimliği (`gen_random_uuid()`); başka biçim aranmaz. */
+export const COVER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Bir `id`'nin baytları hiç değişmez (satır yalnızca eklenir), bu yüzden bir yıl `immutable`. */
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
@@ -270,14 +271,20 @@ function emptyResponse(status: 404 | 503): Response {
 }
 
 /**
- * `/kapak/<id>` yanıtı. Yalnızca kendi kimliğimizle arar; biçimsiz veya bilinmeyen
- * kimlik 404, veritabanı hatası 503 (ayrıntısız) döner. ETag baytların SHA-256'sıdır.
+ * Saklı bir görselin yanıtı (`/kapak/<id>` ve `/kapak/onizleme/<id>`). Yalnızca kendi
+ * kimliğimizle arar; biçimsiz veya bilinmeyen kimlik 404, veritabanı hatası 503
+ * (ayrıntısız) döner. ETag baytların SHA-256'sıdır; `If-None-Match` eşleşirse 304.
  */
-export async function coverResponse(getDatabase: () => Pick<Db, "select">, id: string, ifNoneMatch: string | null): Promise<Response> {
+export async function storedImageResponse(
+  read: (id: string) => Promise<StoredCover | null>,
+  id: string,
+  ifNoneMatch: string | null,
+  cacheControl: string,
+): Promise<Response> {
   if (!COVER_ID.test(id)) return emptyResponse(404);
   let cover: StoredCover | null;
   try {
-    cover = await readCover(getDatabase(), id);
+    cover = await read(id);
   } catch (error) {
     logError("cover_read_failed", error);
     return emptyResponse(503);
@@ -285,12 +292,17 @@ export async function coverResponse(getDatabase: () => Pick<Db, "select">, id: s
   if (!cover) return emptyResponse(404);
 
   const etag = `"${cover.sha256.toString("base64url")}"`;
-  const headers = { "Cache-Control": IMMUTABLE, ETag: etag, "Cross-Origin-Resource-Policy": "same-origin" };
+  const headers = { "Cache-Control": cacheControl, ETag: etag, "Cross-Origin-Resource-Policy": "same-origin" };
   if (matchesEtag(ifNoneMatch, etag)) return new Response(null, { status: 304, headers });
   return new Response(new Uint8Array(cover.bytes), {
     status: 200,
     headers: { ...headers, "Content-Type": cover.contentType, "Content-Length": String(cover.bytes.length) },
   });
+}
+
+/** `/kapak/<id>` yanıtı (`cover_images`); bkz. `storedImageResponse`. */
+export async function coverResponse(getDatabase: () => Pick<Db, "select">, id: string, ifNoneMatch: string | null): Promise<Response> {
+  return storedImageResponse((coverId) => readCover(getDatabase(), coverId), id, ifNoneMatch, IMMUTABLE);
 }
 
 export interface CoverTarget {
@@ -397,7 +409,7 @@ async function hasStoredCover(db: Pick<Db, "select">, target: Pick<CoverTarget, 
 }
 
 /** Tek hedef: sırası gelince hâlâ eksikse indirir ve saklar. Asla fırlatmaz. */
-async function runCoverJob(db: CoverDb, fetcher: CoverFetcher, target: CoverTarget, now: Date): Promise<CoverJobOutcome> {
+export async function runCoverJob(db: CoverDb, fetcher: CoverFetcher, target: CoverTarget, now: Date): Promise<CoverJobOutcome> {
   try {
     // Sırada beklerken başka bir iş (veya backfill) saklamış olabilir.
     if (await hasStoredCover(db, target)) return "skipped";

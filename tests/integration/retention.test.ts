@@ -14,7 +14,7 @@ const day = 86_400_000;
 const ago = (ms: number) => new Date(now.getTime() - ms);
 
 beforeEach(async () => {
-  await db.execute(sql`truncate rate_limits, events, bot_check_replays,
+  await db.execute(sql`truncate rate_limits, events, bot_check_replays, cover_previews,
     submission_artists, submission_tracks, submissions, tracks, artists`);
 });
 afterAll(close);

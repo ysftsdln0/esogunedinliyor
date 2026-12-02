@@ -32,7 +32,7 @@ export function stubUploadEnv() {
 
 export async function resetUploadTables(db: Db) {
   await db.execute(sql`truncate submissions, submission_artists, submission_tracks,
-    artists, tracks, events, rate_limits, cover_images, bot_check_replays`);
+    artists, tracks, events, rate_limits, cover_images, cover_previews, bot_check_replays`);
 }
 
 export function submitContext(db: Db, overrides: Partial<SubmitContext> = {}): SubmitContext {
