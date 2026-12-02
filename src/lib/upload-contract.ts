@@ -210,10 +210,12 @@ export interface CoverPreviewInput {
 }
 
 /**
- * Girdiyle aynı sırada kapak yolları: `/kapak/<id>` veya `null` (bulunamadı,
- * Spotify'a ulaşılamadı, süre doldu ya da hız sınırı). Spotify kaynak adresi
- * hiçbir zaman dönmez. Hata durumunda da `null`'lar döner; dizi girdiden kısa
- * olabilir (geçersiz girdi), eksik öğe `null` sayılır.
+ * Girdiyle aynı sırada kapak yolları: yerel katalogdaki kayıt için kalıcı
+ * `/kapak/<id>`, yalnızca Spotify'da bulunan kayıt için 24 saatlik önizleme kapağı
+ * `/kapak/onizleme/<id>`, ya da `null` (bulunamadı, Spotify'a ulaşılamadı, süre
+ * doldu, hız sınırı veya sunucu meşgul). Spotify kaynak adresi veya kimliği hiçbir
+ * zaman dönmez. Hata durumunda da `null`'lar döner; dizi girdiden kısa olabilir
+ * (geçersiz girdi), eksik öğe `null` sayılır.
  */
 export interface CoverPreviewResult {
   artists: (string | null)[];

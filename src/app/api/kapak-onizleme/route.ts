@@ -24,10 +24,12 @@ const NO_COVERS: CoverPreviewResult = { artists: [], tracks: [] };
  *
  * Kimlik doğrulama yok (yükleme formu herkese açık); bunun yerine Server Action'larla
  * aynı Origin ve IP kontrolü (`guardRequest`), JSON zorunluluğu (çapraz siteden
- * basit form gönderimi olamaz), gövde sınırı ve IP başına hız sınırı
- * (`cover_preview`). İstemciden adres alınmaz; sunucu yalnızca Spotify araması ve
- * izin listesindeki `i.scdn.co` adreslerine bağlanır. Yanıt yalnızca aynı origin
- * `/kapak/<id>` yolları veya `null` içerir.
+ * basit form gönderimi olamaz), gövde sınırı, IP (IPv6'da /64) başına dakikalık ani
+ * yük sınırı ve saatlik ad bütçesi (`cover_preview`), süreç başına eşzamanlılık
+ * sınırı. Önizleme katalog satırı yaratmaz (bkz. `previewCoversCore`). İstemciden
+ * adres alınmaz; sunucu yalnızca Spotify araması ve izin listesindeki `i.scdn.co`
+ * adreslerine bağlanır. Yanıt yalnızca aynı origin `/kapak/<id>` veya
+ * `/kapak/onizleme/<id>` yolları ya da `null` içerir.
  */
 export async function POST(request: NextRequest): Promise<Response> {
   const guard = await guardRequest(request.headers);
