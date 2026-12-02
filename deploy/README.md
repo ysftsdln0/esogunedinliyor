@@ -32,7 +32,7 @@ openssl rand -hex 32
 | `APP_ORIGIN` | `https://<alan-adı>` biçiminde kamusal origin. URL yolu ve sorgu ekleme. |
 | `TRUST_PROXY` | `1`. Nginx, uygulamanın okuduğu `X-Real-IP` başlığını TCP bağlantısının adresinden yazar. |
 | `KVKK_CONTROLLER_NAME`, `KVKK_CONTACT` | Aydınlatma metnindeki veri sorumlusu adı ve iletişim bilgisi. Her ikisi de dolduğunda yükleme açılabilir. |
-| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify uygulamasının Client Credentials bilgileri. Yalnızca sunucu kullanır. Bunlar boşsa katalog eşleştirmesi ve kapak görselleri atlanır. |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify uygulamasının Client Credentials bilgileri. Yalnızca sunucu kullanır. Bunlar boşsa katalog eşleştirmesi ve kapak görselleri atlanır; sonradan eklenirse eski satırlar için `covers-backfill` aracını çalıştır (bkz. “Eski satırların kapakları”). |
 | `ADMIN_PASSWORD_HASH` | Aşağıdaki komutun ürettiği scrypt özeti. Boşsa panel girişi kapalıdır. |
 | `MOCK_EXTERNAL`, `NOW_OVERRIDE` | Üretimde satırları kaldır veya boş bırak. Sahte dış servisler, kolay ALTCHA zorluğu ve sabit saat geliştirme ve E2E içindir. |
 
@@ -43,10 +43,21 @@ Eski kurulumdan geliyorsan `.env` içindeki `TURNSTILE_SITE_KEY` ve `TURNSTILE_S
 Ziyaretçinin tarayıcısı hiçbir üçüncü tarafa istek göndermez. CSP bunu zorlar: `img-src 'self' data: blob:`, `connect-src 'self'`, `frame-src 'none'`; hiçbir direktifte dış host yoktur.
 
 - **Kapaklar.** Spotify araması sunucudan yapılır ve yalnızca sanatçı/şarkı adı taşır. Bulunan kapak adresi yalnızca `https://i.scdn.co/image/<hex>` biçimindeyse sunucu onu gönderim kaydedildikten sonra indirir: yönlendirme izlenmez, 4 sn zaman aşımı, en fazla 1 MiB, `Content-Type` ve magic byte JPEG/PNG/WebP olmalı. Baytlar `cover_images` tablosunda saklanır ve `/kapak/<id>` yolundan bir yıl `immutable` önbellek ve `ETag` ile sunulur. Yanıt indirmeyi en fazla 1,5 sn bekler, kalan indirmeler yanıttan sonra biter. İndirme başarısızsa kart kapaksız (duotone) görünür ve panelde `cover_fetch_fail` olayı oluşur. Hiçbir gönderimin başvurmadığı kapaklar saatlik temizlikte silinir.
-- **Eski satırların kapakları.** Bu sürüme geçince bir kez çalıştır (tekrar çalıştırmak güvenlidir, yalnızca eksikler indirilir). `database` ağı internal olduğu için bu araç servisi `default` ağına da bağlanır:
+- **Eski satırların kapakları.** Bu sürüme geçince ve Spotify anahtarlarını sonradan eklediğinde bir kez çalıştır. Anahtarlar boşken gelen gönderimlerin sanatçı/şarkı satırları Spotify ile eşleşmez (`spotify_id` ve kapak kaynağı boş kalır); anahtarları eklemek bu satırları kendiliğinden düzeltmez. Komut iki adımı sırayla yapar:
+
+  1. *Spotify yeniden eşleştirmesi.* En az bir gönderimin başvurduğu ve `spotify_id`'si boş sanatçı/şarkılar gönderim akışının aynı arama ve kabul kurallarıyla yeniden aranır. Spotify'a yalnızca sanatçı ve şarkı adı gider. Eşleşen satıra `spotify_id`, Spotify'daki ad ve kapak kaynağı yazılır. Bulunan `spotify_id` başka bir satırda zaten varsa (aynı sanatçı iki farklı yazımla) satırlar birleştirilmez, istatistik değişmez: o satıra `spotify_id` yazılmaz, yalnızca kapak kaynağı yazılır ve `çakışma` olarak sayılır. Bulunan, bulunamayan ve çakışan satırlar `spotify_checked_at` ile işaretlenir ve sonraki çalıştırmalarda bir daha aranmaz. Spotify'a ulaşılamayan satırlar işaretlenmez, bir sonraki çalıştırmada yeniden denenir. Aramalar sırayla yapılır; `429` yanıtında `Retry-After` kadar (en fazla 30 sn), ağ ve `5xx` hatalarında artan aralıklarla beklenip 4 kez daha denenir. Spotify art arda 5 satırda yanıt vermezse (yanlış anahtar, kesinti) eşleştirme durur.
+  2. *Kapak indirme.* Kaynak adresi olup kapağı saklı olmayan her satırın kapağı indirilir (yalnızca eksikler).
+
+  Tekrar çalıştırmak güvenlidir. `database` ağı internal olduğu için bu araç servisi `default` ağına da bağlanır:
 
   ```sh
   docker compose --profile tools run --rm --build covers-backfill
+  ```
+
+  Çıktı iki özet satırıdır, ör. `Spotify eşleştirme: 120 aday, 104 eşleşti, 12 bulunamadı, 3 çakışma, 1 hata.` ve `Kapak doldurma: 107 eksik, 107 indirildi, 0 başarısız.` Çıkış kodu `0` başarı, `2` eşleştirme hatası veya başarısız indirme (komutu sonra yeniden çalıştır), `3` Spotify anahtarları `.env` içinde tanımlı değil. Kodu `3` olduğunda eşleştirme yapılmaz, yalnızca kaynak adresi bilinen kapaklar indirilir. Daha önce bulunamayan satırları yeniden aratmak için (ör. sanatçı Spotify'a sonradan eklendiyse):
+
+  ```sh
+  docker compose --profile tools run --rm --build covers-backfill npm run covers:backfill -- --retry-not-found
   ```
 
 - **Bot doğrulaması.** Cloudflare Turnstile yerine kendi sunucumuzda çalışan ALTCHA (proof-of-work) kullanılır. Widget betiği uygulama paketiyle aynı origin’den gelir, meydan okuma bir Server Action ile alınır (ayrı API yolu yok), çözüm tarayıcıda Web Worker’larda hesaplanır. Meydan okuma 10 dakika geçerlidir ve bir kez kullanılabilir (kullanılan imzaların özeti `bot_check_replays` tablosunda süre dolana kadar tutulur, temizlik siler). Başarısız doğrulamalar IP başına saatte 10 ile sınırlıdır.
