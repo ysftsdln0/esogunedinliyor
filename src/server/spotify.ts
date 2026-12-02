@@ -72,26 +72,80 @@ function quoted(value: string): string {
 }
 
 /**
+ * Geçici hatalarda (429, 5xx, ağ/zaman aşımı) yeniden deneme. Gönderim akışı
+ * kullanmaz (kullanıcı beklemez, hata `unavailable` olur); yalnızca arka plandaki
+ * yeniden eşleştirme (`covers:backfill`) kullanır.
+ */
+export interface CatalogRetryOptions {
+  /** İlk denemeden sonra en fazla kaç kez daha denenir. */
+  retries: number;
+  /** `Retry-After` yoksa ilk bekleme; her denemede ikiye katlanır. */
+  baseDelayMs: number;
+  /** Tek beklemenin üst sınırı (`Retry-After` dahil). */
+  maxDelayMs: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+
+/** `Retry-After` saniye veya HTTP tarihi olabilir; okunamazsa `null`. */
+export function retryAfterMs(header: string | null, nowMs: number): number | null {
+  if (!header) return null;
+  const value = header.trim();
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? null : Math.max(0, date - nowMs);
+}
+
+function isTransientStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+/**
  * Client credentials akışı: token bellekte önbelleğe alınır, süresi dolmadan
  * yenilenir. Kullanıcı verisine erişilmez; yalnızca katalog araması yapılır.
  */
 export function createSpotifyCatalog(
   credentials: { clientId: string; clientSecret: string },
-  options: { fetchImpl?: typeof fetch; now?: () => number } = {},
+  options: { fetchImpl?: typeof fetch; now?: () => number; retry?: CatalogRetryOptions } = {},
 ): MusicCatalog {
-  const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
+  const retry = options.retry ?? null;
+  const sleep = retry?.sleep ?? defaultSleep;
+  const baseFetch = options.fetchImpl ?? fetch;
+
+  /**
+   * `retry` verildiyse geçici hatalarda bekleyip yeniden dener; son yanıtı (veya
+   * son ağ hatasını) olduğu gibi döndürür. `retry` yoksa tek istek.
+   */
+  async function fetchImpl(input: Parameters<typeof fetch>[0], init: () => RequestInit): Promise<Response> {
+    const attempts = 1 + (retry?.retries ?? 0);
+    for (let attempt = 1; ; attempt += 1) {
+      let response: Response;
+      try {
+        response = await baseFetch(input, init());
+      } catch (error) {
+        if (!retry || attempt >= attempts) throw error;
+        await sleep(Math.min(retry.baseDelayMs * 2 ** (attempt - 1), retry.maxDelayMs));
+        continue;
+      }
+      if (!retry || attempt >= attempts || !isTransientStatus(response.status)) return response;
+      const hinted = retryAfterMs(response.headers.get("retry-after"), now());
+      await response.body?.cancel().catch(() => {});
+      await sleep(Math.min(hinted ?? retry.baseDelayMs * 2 ** (attempt - 1), retry.maxDelayMs));
+    }
+  }
   let cached: { token: string; expiresAt: number } | null = null;
   let pending: Promise<string | null> | null = null;
 
   async function requestToken(): Promise<string | null> {
     const basic = Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString("base64");
-    const response = await fetchImpl(TOKEN_URL, {
+    const response = await fetchImpl(TOKEN_URL, () => ({
       method: "POST",
       headers: { Authorization: `Basic ${basic}`, "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "client_credentials" }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    }));
     if (!response.ok) return null;
     const parsed = tokenResponse.safeParse(await response.json());
     if (!parsed.success) return null;
@@ -111,10 +165,10 @@ export function createSpotifyCatalog(
       if (!accessToken) return null;
       const url = new URL(SEARCH_URL);
       url.search = new URLSearchParams({ q: query, type, limit: "1", market: "TR" }).toString();
-      const response = await fetchImpl(url, {
+      const response = await fetchImpl(url, () => ({
         headers: { Authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      }));
       if (response.status === 401 && attempt === 0) {
         cached = null;
         continue;
@@ -196,6 +250,20 @@ export const mockCatalog: MusicCatalog = {
 };
 
 const globalCatalog = globalThis as typeof globalThis & { wrappedSpotifyCatalog?: MusicCatalog };
+
+/** Yeniden eşleştirmenin geçici hata politikası: 4 ek deneme, en fazla 30 sn bekleme. */
+export const REMATCH_RETRY: Omit<CatalogRetryOptions, "sleep"> = { retries: 4, baseDelayMs: 1_000, maxDelayMs: 30_000 };
+
+/**
+ * Yeniden eşleştirme (`covers:backfill`) için katalog. Gönderim akışından farklı
+ * olarak 429/5xx/ağ hatalarında `Retry-After`'a uyarak bekleyip yeniden dener.
+ * Spotify anahtarı yoksa (ve sahte mod kapalıysa) `null`: eşleştirme yapılamaz.
+ */
+export function getRematchCatalog(): MusicCatalog | null {
+  if (isMockExternalEnabled()) return mockCatalog;
+  const credentials = getSpotifyCredentials();
+  return credentials ? createSpotifyCatalog(credentials, { retry: REMATCH_RETRY }) : null;
+}
 
 export function getMusicCatalog(): MusicCatalog {
   if (isMockExternalEnabled()) return mockCatalog;
