@@ -17,6 +17,11 @@
  * - `listSubmissions(input)`      → `ListSubmissionsResult` (`src/server/actions/admin.ts`)
  * - `deleteSubmission(input)`     → `DeleteSubmissionResult` (`src/server/actions/admin.ts`)
  *
+ * Route Handler'lar:
+ * - `POST /api/kapak-onizleme` (`COVER_PREVIEW_PATH`) → `CoverPreviewResult`
+ *   (`src/app/api/kapak-onizleme/route.ts`). Server Action değildir: Next action'ları
+ *   istemcide sırayla gönderir; düzenleme sırasındaki önizlemeler gönderimi bekletmesin.
+ *
  * Sunucu bileşenlerinden çağrılan (action olmayan) fonksiyonlar:
  * - `getUploadStatus()`, `getCardByToken(token)`, `getOwnCardPath()`,
  *   `getViewerPersonalStats()`                              (`src/server/card.ts`)
@@ -186,6 +191,34 @@ export interface SubmitSuccess {
 }
 
 export type SubmitResult = ActionResult<SubmitSuccess, SubmitErrorCode>;
+
+// ---------------------------------------------------------------------------
+// Kapak önizlemesi (kontrol ekranı)
+// ---------------------------------------------------------------------------
+
+/** Kontrol ekranındaki kapak önizlemesinin aynı origin yolu. */
+export const COVER_PREVIEW_PATH = "/api/kapak-onizleme";
+
+/**
+ * Yalnızca adlar gider; adres (URL) hiçbir zaman istemciden alınmaz. Sınırlar
+ * gönderimle aynıdır: en fazla `MAX_LIST_ITEMS` sanatçı ve şarkı, her ad
+ * `MAX_NAME_LENGTH` karakter. Boş ad gönderilmez.
+ */
+export interface CoverPreviewInput {
+  artists: string[];
+  tracks: { title: string; artist: string }[];
+}
+
+/**
+ * Girdiyle aynı sırada kapak yolları: `/kapak/<id>` veya `null` (bulunamadı,
+ * Spotify'a ulaşılamadı, süre doldu ya da hız sınırı). Spotify kaynak adresi
+ * hiçbir zaman dönmez. Hata durumunda da `null`'lar döner; dizi girdiden kısa
+ * olabilir (geçersiz girdi), eksik öğe `null` sayılır.
+ */
+export interface CoverPreviewResult {
+  artists: (string | null)[];
+  tracks: (string | null)[];
+}
 
 // ---------------------------------------------------------------------------
 // requestBotChallenge

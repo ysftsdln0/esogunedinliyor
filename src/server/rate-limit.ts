@@ -19,12 +19,18 @@ const HOUR = 60 * MINUTE;
  *   ile biten denemeler (60/saat). Betikli denemeleri durdurur; başarı kotasına dokunmaz.
  * - `bot_check`: başarısız ALTCHA bot doğrulamaları (10/saat).
  * - `login`: panel girişi (5/15 dk).
+ * - `cover_preview`: kontrol ekranındaki kapak önizlemesi (600/saat). Her istek
+ *   bir hak düşer; arayüz yalnızca henüz sorulmamış adları, düzenleme durunca
+ *   (debounce) sorar, bu yüzden bir öğrenci tipik olarak 5–20 istek yapar.
+ *   Sınır, paylaşılan IP'de bile Spotify aramasını ve kapak indirmesini sınırlar;
+ *   dolunca önizleme kapaksız (desenli) kalır, gönderim etkilenmez.
  */
 export const RATE_LIMITS = {
   submit: { limit: 1000, windowMs: 24 * HOUR },
   rejected: { limit: 60, windowMs: HOUR },
   bot_check: { limit: 10, windowMs: HOUR },
   login: { limit: 5, windowMs: 15 * MINUTE },
+  cover_preview: { limit: 600, windowMs: HOUR },
 } as const;
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS;

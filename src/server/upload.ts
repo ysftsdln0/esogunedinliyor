@@ -39,7 +39,8 @@ export function cardPathFor(token: string): string {
 // Doğrulama
 // ---------------------------------------------------------------------------
 
-const name = z.string()
+/** Sanatçı/şarkı adı alanı; kapak önizlemesi (`cover-preview.ts`) de aynı kuralı kullanır. */
+export const nameSchema = z.string()
   .transform((value) => value.replace(/\s+/g, " ").trim())
   .pipe(z.string()
     .min(1, "Bu alan boş olamaz.")
@@ -65,10 +66,10 @@ export const submitSchema = z.object({
     .min(1, "Bölüm seç.")
     .max(MAX_DEPARTMENT_ID_LENGTH, "Geçerli bir bölüm seç."),
   classYear: z.enum(classYearValues, { error: "Geçerli bir sınıf seç." }).nullable(),
-  topArtists: z.array(name)
+  topArtists: z.array(nameSchema)
     .min(1, "En az bir sanatçı gir.")
     .max(MAX_LIST_ITEMS, `En fazla ${MAX_LIST_ITEMS} sanatçı girebilirsin.`),
-  topTracks: z.array(z.object({ title: name, artist: name }))
+  topTracks: z.array(z.object({ title: nameSchema, artist: nameSchema }))
     .max(MAX_LIST_ITEMS, `En fazla ${MAX_LIST_ITEMS} şarkı girebilirsin.`),
   minutes: z.number({ error: "Dakikayı sayı olarak gir." })
     .int("Dakika tam sayı olmalı.")
@@ -209,7 +210,7 @@ export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null }
 export const COVER_WAIT_BUDGET_MS = 1_500;
 
 /** `work` bitene veya `budgetMs` dolana kadar bekler; `work`'ü iptal etmez. */
-async function waitAtMost(work: Promise<unknown>, budgetMs: number): Promise<void> {
+export async function waitAtMost(work: Promise<unknown>, budgetMs: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     work,
