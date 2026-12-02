@@ -327,14 +327,14 @@ export function ShareButton({
 
   const buttonSize =
     size === "default"
-      ? "min-h-12 gap-2 rounded-xl border-2 border-ink px-5 py-2 text-center text-sm leading-tight font-semibold shadow-[4px_4px_0_#0b0b0b] hover:-translate-y-0.5 hover:shadow-[5px_5px_0_#3d2bff]"
-      : `gap-[2cqw] rounded-[2.6cqw] px-[4.5cqw] py-[3.4cqw] text-center leading-tight font-medium ${
+      ? "min-h-12 gap-2 rounded-full px-6 py-2 text-center text-sm leading-tight font-semibold"
+      : `gap-[2cqw] rounded-full px-[4.5cqw] py-[3.4cqw] text-center leading-tight font-semibold ${
           status.kind === "error" ? "text-[3.3cqw]" : "text-[4.2cqw]"
         }`;
   const helperClass =
     size === "default"
-      ? "mt-1.5 w-0 min-w-full text-xs font-medium leading-snug text-ink/80"
-      : "mt-[1.4cqw] w-0 min-w-full text-[2.8cqw] font-medium leading-tight text-ink/80";
+      ? "mt-1.5 w-0 min-w-full text-xs font-medium leading-snug text-cream/80"
+      : "mt-[1.4cqw] w-0 min-w-full text-[2.8cqw] font-medium leading-tight text-cream/80";
   const spinnerSize =
     size === "default"
       ? "size-4 shrink-0 border-2"
@@ -342,8 +342,8 @@ export function ShareButton({
   const iconSize = size === "default" ? "size-4 shrink-0" : "size-[4.2cqw] shrink-0";
   const toneClass =
     status.kind === "error"
-      ? "bg-ink text-paper hover:bg-ink/90"
-      : "bg-ink text-lime hover:bg-ink/90";
+      ? "bg-cream text-night hover:bg-cream/90"
+      : "bg-salmon text-night hover:bg-salmon/90";
 
   return (
     <div className={`inline-flex flex-col ${className}`}>
@@ -356,7 +356,7 @@ export function ShareButton({
         aria-describedby={helperText ? helperId : undefined}
         onClick={handleClick}
         aria-busy={status.kind === "working"}
-        className={`relative inline-flex w-full items-center justify-center transition-[background-color,transform,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.98] ${toneClass} ${buttonSize}`}
+        className={`relative inline-flex w-full items-center justify-center transition-[background-color,transform,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98] ${toneClass} ${buttonSize}`}
       >
         {status.kind === "working" && (
           <span className={`animate-spin rounded-full border-current border-t-transparent ${spinnerSize}`} />
