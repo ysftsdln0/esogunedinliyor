@@ -22,7 +22,7 @@ const CLASS_YEAR_SET: ReadonlySet<string> = new Set(CLASS_YEARS.map((item) => it
 
 /**
  * Satırın OCR taslağındaki özgün yuvası (`OcrDraft.topArtists`/`topTracks` indeksi).
- * Elle eklenen satırlarda `null`. Satır silinse veya taşınsa da değişmez; düzeltme
+ * Elle eklenen satırlarda `null`. Satır silinse de değişmez; düzeltme
  * sayısı bu kimlik üzerinden hesaplanır.
  */
 export type OcrSlot = number | null;
@@ -77,6 +77,90 @@ export function isUnreadTrackSlot(draft: OcrDraft | null, slot: OcrSlot): boolea
     collapseSpaces(item.title).length === 0 &&
     collapseSpaces(item.artist ?? "").length === 0
   );
+}
+
+/**
+ * OCR'nin güvenle okuduğu alanlar kilitlidir: kontrol ekranında düzenlenemez,
+ * silinemez ve gönderim yükünde taslaktaki değerle yazılır. Yalnızca okunamayan
+ * (boş) ve düşük güvenli alanlar öğrencinin düzeltmesine açıktır.
+ */
+export function lockedArtistValue(draft: OcrDraft | null, slot: OcrSlot): string | null {
+  if (draft === null || slot === null) return null;
+  const item = draft.topArtists[slot];
+  if (item === undefined || item.confidence !== "high") return null;
+  const value = collapseSpaces(item.value);
+  return value.length > 0 ? value : null;
+}
+
+export interface TrackFieldLocks {
+  /** Kilitli şarkı adı; düzenlenebilirse `null`. */
+  title: string | null;
+  /** Kilitli şarkı sanatçısı; düzenlenebilirse `null`. */
+  artist: string | null;
+}
+
+export function lockedTrackFields(draft: OcrDraft | null, slot: OcrSlot): TrackFieldLocks {
+  if (draft === null || slot === null) return { title: null, artist: null };
+  const item = draft.topTracks[slot];
+  if (item === undefined || item.confidence !== "high") return { title: null, artist: null };
+  const title = collapseSpaces(item.title);
+  const artist = collapseSpaces(item.artist ?? "");
+  return {
+    title: title.length > 0 ? title : null,
+    artist: artist.length > 0 ? artist : null,
+  };
+}
+
+/** Kilitli dakika değeri (taslakta yüksek güvenle okunduysa), aksi hâlde `null`. */
+export function lockedMinutesValue(draft: OcrDraft | null): number | null {
+  return draft?.minutes?.confidence === "high" ? draft.minutes.value : null;
+}
+
+/** Kilitli top tür (taslakta yüksek güvenle okunduysa), aksi hâlde `null`. */
+export function lockedGenreValue(draft: OcrDraft | null): string | null {
+  if (draft?.topGenre?.confidence !== "high") return null;
+  const value = collapseSpaces(draft.topGenre.value);
+  return value.length > 0 ? value : null;
+}
+
+/**
+ * OCR girişinde listeye satır eklenebilir mi? Yalnızca o listenin hiçbir satırı
+ * görselden gelmiyorsa (OCR listeyi hiç okuyamadıysa); elle girişte her zaman.
+ */
+export function canAddListRows(
+  entryMethod: EntryMethod,
+  rows: readonly { ocrSlot: OcrSlot }[],
+): boolean {
+  return entryMethod === "manual" || rows.every((row) => row.ocrSlot === null);
+}
+
+/**
+ * Gönderimden önce kilitli alanları taslaktaki değere sabitler. Arayüz bu alanları
+ * zaten düzenletmez; bu adım gönderim yükünün aynı kurala uymasını garanti eder.
+ * Elle girişte (ya da taslak yoksa) değerler olduğu gibi döner.
+ */
+export function applyOcrLocks(values: UploadFormValues): UploadFormValues {
+  const draft = values.ocrDraft;
+  if (values.entryMethod !== "ocr" || draft === null) return values;
+  const minutes = lockedMinutesValue(draft);
+  const genre = lockedGenreValue(draft);
+  return {
+    ...values,
+    artists: values.artists.map((row) => {
+      const locked = lockedArtistValue(draft, row.ocrSlot);
+      return locked === null ? row : { ...row, value: locked };
+    }),
+    tracks: values.tracks.map((row) => {
+      const locks = lockedTrackFields(draft, row.ocrSlot);
+      return {
+        ...row,
+        title: locks.title ?? row.title,
+        artist: locks.artist ?? row.artist,
+      };
+    }),
+    minutesInput: minutes === null ? values.minutesInput : String(minutes),
+    topGenre: genre ?? values.topGenre,
+  };
 }
 
 export type ClientValidationResult =
@@ -230,9 +314,10 @@ function validateNameValue(value: string): string | null {
  * `faculties`, sayfanın DB'den okuduğu fakülte + bölüm listesidir.
  */
 export function validateUploadForm(
-  values: UploadFormValues,
+  input: UploadFormValues,
   faculties: readonly Pick<FacultyOption, "id" | "departments">[],
 ): ClientValidationResult {
+  const values = applyOcrLocks(input);
   if (!values.kvkkConsent) {
     return actionError("consent_required");
   }
@@ -456,21 +541,4 @@ export function remapServerFieldErrors(
     mapped[key] = message;
   }
   return mapped;
-}
-
-/** Liste öğesini `fromIndex` konumundan `toIndex` konumuna taşır (immutably). */
-export function moveItem<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
-  if (
-    fromIndex === toIndex ||
-    fromIndex < 0 ||
-    toIndex < 0 ||
-    fromIndex >= items.length ||
-    toIndex >= items.length
-  ) {
-    return [...items];
-  }
-  const next = [...items];
-  const [moved] = next.splice(fromIndex, 1);
-  next.splice(toIndex, 0, moved);
-  return next;
 }

@@ -3,8 +3,13 @@ import type { OcrDraft } from "@/lib/ocr/types";
 import {
   EMPTY_ROW_ERROR,
   UNREAD_SLOT_ERROR,
+  applyOcrLocks,
+  canAddListRows,
   computeOcrCorrections,
-  moveItem,
+  lockedArtistValue,
+  lockedGenreValue,
+  lockedMinutesValue,
+  lockedTrackFields,
   remapServerFieldErrors,
   validateUploadForm,
   type OcrSlot,
@@ -513,10 +518,11 @@ describe("validateUploadForm — parity with server submitSchema", () => {
       baseForm({
         entryMethod: "ocr",
         ocrDraft: draft,
+        // Yalnız düşük güvenli 1. yuva düzenlenebilir; o düzeltme sayılır.
         artists: artistRows([
           [0, "Kuzey Rüzgarı"],
-          [1, "Mavi İstasyon"],
-          [2, "Yeni Sanatçı"],
+          [1, "Mavi Durak"],
+          [2, "Gölge Atölyesi"],
         ]),
         tracks: trackRows([[0, "Gece Feneri", "Kuzey Rüzgarı"]]),
       }),
@@ -683,12 +689,91 @@ describe("validateUploadForm — parity with server submitSchema", () => {
   });
 });
 
-describe("moveItem", () => {
-  it("moves items without mutating the source array", () => {
-    const src = ["a", "b", "c"];
-    expect(moveItem(src, 2, 0)).toEqual(["c", "a", "b"]);
-    expect(moveItem(src, 0, 1)).toEqual(["b", "a", "c"]);
-    expect(moveItem(src, 0, -1)).toEqual(["a", "b", "c"]);
-    expect(src).toEqual(["a", "b", "c"]);
+describe("OCR field locks", () => {
+  const draft = sampleDraft({
+    topArtists: [
+      { value: "Kuzey  Rüzgarı", confidence: "high" },
+      { value: "Mavi İstasyon", confidence: "low" },
+      { value: "", confidence: "low" },
+    ],
+    topTracks: [
+      { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+      { title: "Yağmur Şarkısı", artist: null, confidence: "high" },
+      { title: "Sis", artist: "Gölge", confidence: "low" },
+      { title: "", artist: null, confidence: "low" },
+    ],
+    minutes: { value: 48275, confidence: "high" },
+    topGenre: { value: "Anadolu Rock", confidence: "low" },
+  });
+
+  it("locks only confidently read, non-empty fields", () => {
+    expect(lockedArtistValue(draft, 0)).toBe("Kuzey Rüzgarı");
+    expect(lockedArtistValue(draft, 1)).toBeNull(); // düşük güven
+    expect(lockedArtistValue(draft, 2)).toBeNull(); // okunamadı
+    expect(lockedArtistValue(draft, null)).toBeNull(); // elle eklenen satır
+    expect(lockedArtistValue(null, 0)).toBeNull(); // elle giriş
+
+    expect(lockedTrackFields(draft, 0)).toEqual({ title: "Gece Feneri", artist: "Kuzey Rüzgarı" });
+    // Ad net okundu, sanatçı okunamadı: yalnız sanatçı düzenlenebilir.
+    expect(lockedTrackFields(draft, 1)).toEqual({ title: "Yağmur Şarkısı", artist: null });
+    expect(lockedTrackFields(draft, 2)).toEqual({ title: null, artist: null });
+    expect(lockedTrackFields(draft, 3)).toEqual({ title: null, artist: null });
+
+    expect(lockedMinutesValue(draft)).toBe(48275);
+    expect(lockedMinutesValue({ ...draft, minutes: { value: 1, confidence: "low" } })).toBeNull();
+    expect(lockedMinutesValue({ ...draft, minutes: null })).toBeNull();
+    expect(lockedGenreValue(draft)).toBeNull();
+    expect(lockedGenreValue({ ...draft, topGenre: { value: "Rock", confidence: "high" } })).toBe("Rock");
+  });
+
+  it("allows adding rows only in manual entry or when OCR read none of that list", () => {
+    expect(canAddListRows("manual", [{ ocrSlot: 0 }])).toBe(true);
+    expect(canAddListRows("ocr", [{ ocrSlot: 0 }, { ocrSlot: null }])).toBe(false);
+    expect(canAddListRows("ocr", [{ ocrSlot: null }])).toBe(true);
+    expect(canAddListRows("ocr", [])).toBe(true);
+  });
+
+  it("pins locked fields to the draft in the submitted payload, keeping editable fields", () => {
+    const values = baseForm({
+      entryMethod: "ocr",
+      ocrDraft: draft,
+      artists: artistRows([
+        [0, "Değiştirilmiş"],
+        [1, "Mavi Durak"],
+        [2, "Jefe"],
+      ]),
+      tracks: trackRows([
+        [0, "Başka", "Başkası"],
+        [1, "Başka Ad", "Mavi İstasyon"],
+        [2, "Sis Düzeltildi", "Gölge"],
+        [3, "Dördüncü", "Kuzey Rüzgarı"],
+      ]),
+      minutesInput: "1",
+      topGenre: "Pop",
+    });
+
+    const locked = applyOcrLocks(values);
+    expect(locked.artists.map((row) => row.value)).toEqual(["Kuzey Rüzgarı", "Mavi Durak", "Jefe"]);
+    expect(locked.tracks.map((row) => [row.title, row.artist])).toEqual([
+      ["Gece Feneri", "Kuzey Rüzgarı"],
+      ["Yağmur Şarkısı", "Mavi İstasyon"],
+      ["Sis Düzeltildi", "Gölge"],
+      ["Dördüncü", "Kuzey Rüzgarı"],
+    ]);
+    expect(locked.minutesInput).toBe("48275");
+    expect(locked.topGenre).toBe("Pop");
+
+    const res = validateUploadForm(values, VALID_FACULTIES);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.payload.topArtists).toEqual(["Kuzey Rüzgarı", "Mavi Durak", "Jefe"]);
+    expect(res.payload.topTracks[0]).toEqual({ title: "Gece Feneri", artist: "Kuzey Rüzgarı" });
+    expect(res.payload.minutes).toBe(48275);
+    expect(submitSchema.safeParse(res.payload).success).toBe(true);
+  });
+
+  it("leaves manual entries untouched", () => {
+    const values = baseForm({ entryMethod: "manual", ocrDraft: null });
+    expect(applyOcrLocks(values)).toBe(values);
   });
 });

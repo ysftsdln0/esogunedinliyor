@@ -40,9 +40,13 @@ import {
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
+  canAddListRows,
   isUnreadArtistSlot,
   isUnreadTrackSlot,
-  moveItem,
+  lockedArtistValue,
+  lockedGenreValue,
+  lockedMinutesValue,
+  lockedTrackFields,
   remapServerFieldErrors,
   validateUploadForm,
 } from "@/lib/upload-form";
@@ -171,6 +175,9 @@ export function UploadFlow({
   const imagesRef = useRef<SelectedImageItem[]>([]);
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrRunIdRef = useRef(0);
+
+  // OCR girişinde güvenle okunan alanlar kilitli; aşağıdaki işleyiciler onları değiştirmez.
+  const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
 
   const departmentOptions = useMemo(
     () => faculties.find((f) => f.id === facultyId)?.departments ?? [],
@@ -1009,6 +1016,7 @@ export function UploadFlow({
           headingRef={stepHeadingRef}
           faculties={faculties}
           entryMethod={entryMethod}
+          ocrDraft={ocrDraft}
           ocrYear={ocrDraft?.year ?? null}
           unreadableNotices={unreadableNotices}
           facultyId={facultyId}
@@ -1041,17 +1049,20 @@ export function UploadFlow({
             clearFieldError(["classYear"]);
           }}
           onMinutesChange={(value) => {
+            if (lockedMinutesValue(lockDraft) !== null) return;
             setMinutesInput(value);
             setMinutesConfidence("high");
             clearFieldError(["minutes"]);
           }}
           onTopGenreChange={(value) => {
+            if (lockedGenreValue(lockDraft) !== null) return;
             setTopGenre(value);
             setTopGenreConfidence("high");
             clearFieldError(["topGenre"]);
           }}
           onArtistChange={(id, value) => {
             const idx = artists.findIndex((item) => item.id === id);
+            if (idx < 0 || lockedArtistValue(lockDraft, artists[idx].ocrSlot) !== null) return;
             setArtists((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1062,7 +1073,7 @@ export function UploadFlow({
             clearFieldError(["topArtists", ...(idx >= 0 ? [`topArtists.${idx}`] : [])]);
           }}
           onArtistAdd={() => {
-            if (artists.length >= MAX_LIST_ITEMS) return;
+            if (artists.length >= MAX_LIST_ITEMS || !canAddListRows(entryMethod, artists)) return;
             setArtists((prev) => [
               ...prev,
               {
@@ -1075,19 +1086,16 @@ export function UploadFlow({
             ]);
           }}
           onArtistRemove={(id) => {
+            const row = artists.find((item) => item.id === id);
+            if (!row || lockedArtistValue(lockDraft, row.ocrSlot) !== null) return;
             setArtists((prev) => prev.filter((item) => item.id !== id));
-            setSubmitError((prev) =>
-              prev?.code === "invalid_input" ? null : prev,
-            );
-          }}
-          onArtistMove={(fromIndex, toIndex) => {
-            setArtists((prev) => moveItem(prev, fromIndex, toIndex));
             setSubmitError((prev) =>
               prev?.code === "invalid_input" ? null : prev,
             );
           }}
           onTrackTitleChange={(id, value) => {
             const idx = tracks.findIndex((item) => item.id === id);
+            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot).title !== null) return;
             setTracks((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1102,6 +1110,7 @@ export function UploadFlow({
           }}
           onTrackArtistChange={(id, value) => {
             const idx = tracks.findIndex((item) => item.id === id);
+            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot).artist !== null) return;
             setTracks((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1120,7 +1129,7 @@ export function UploadFlow({
             ]);
           }}
           onTrackAdd={() => {
-            if (tracks.length >= MAX_LIST_ITEMS) return;
+            if (tracks.length >= MAX_LIST_ITEMS || !canAddListRows(entryMethod, tracks)) return;
             setTracks((prev) => [
               ...prev,
               {
@@ -1135,13 +1144,11 @@ export function UploadFlow({
             ]);
           }}
           onTrackRemove={(id) => {
+            const row = tracks.find((item) => item.id === id);
+            if (!row) return;
+            const locks = lockedTrackFields(lockDraft, row.ocrSlot);
+            if (locks.title !== null && locks.artist !== null) return;
             setTracks((prev) => prev.filter((item) => item.id !== id));
-            setSubmitError((prev) =>
-              prev?.code === "invalid_input" ? null : prev,
-            );
-          }}
-          onTrackMove={(fromIndex, toIndex) => {
-            setTracks((prev) => moveItem(prev, fromIndex, toIndex));
             setSubmitError((prev) =>
               prev?.code === "invalid_input" ? null : prev,
             );
