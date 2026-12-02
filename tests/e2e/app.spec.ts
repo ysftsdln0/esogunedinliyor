@@ -1,8 +1,22 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, test, webkit, type Browser, type Page, type Request } from "@playwright/test";
+import {
+  devices,
+  expect,
+  test,
+  webkit,
+  type Browser,
+  type Page,
+  type Request,
+} from "@playwright/test";
 import { PERSONAL_CARD_PATH } from "./reveal-fixture";
-import { expectShareProducesPng } from "./share-helpers";
+import {
+  expectRecordedShareValid,
+  expectShareProducesPng,
+  getRecordedShareCalls,
+  installMobileShareStub,
+  setMobileShareStubMode,
+} from "./share-helpers";
 
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "e2e-admin-pass-2026";
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -628,6 +642,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       name: "Görsel hazırlanamadı. Tekrar dene.",
     });
     await expect(retryButton).toBeVisible();
+    await expect(page.getByText("Görsel hazırlama zaman aşımına uğradı.")).toBeVisible();
 
     releaseBlocked();
     await page.unroute("**/_next/static/media/*.woff2");
@@ -661,6 +676,134 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       await context.close();
     } finally {
       await browser.close();
+    }
+  });
+
+  test("mobil dokunmatik paylaşım ön-render sonrası tek dokunuşta aktif kullanıcı aktivasyonuyla paylaşır, iptal ve NotAllowedError durumlarını yönetir", async ({
+    browser,
+  }) => {
+    const iphone = devices["iPhone 13"];
+    const context = await browser.newContext({
+      viewport: iphone.viewport,
+      userAgent: iphone.userAgent,
+      deviceScaleFactor: iphone.deviceScaleFactor,
+      isMobile: iphone.isMobile,
+      hasTouch: iphone.hasTouch,
+    });
+    await installMobileShareStub(context);
+    const page = await context.newPage();
+
+    try {
+      await page.goto(PERSONAL_CARD_PATH);
+      const shareButton = page.getByRole("button", { name: "Story’de paylaş" });
+      await expect(shareButton).toBeVisible();
+      await expect(shareButton).toHaveAttribute("data-share-ready", "true", {
+        timeout: 20_000,
+      });
+
+      // İptal (AbortError) → sessizce bekleme durumuna döner
+      await setMobileShareStubMode(page, "abort-once");
+      await shareButton.tap();
+      await expect(page.getByRole("button", { name: "Story’de paylaş" })).toBeVisible();
+      await expect(page.locator("[data-share-helper]")).toHaveCount(0);
+      expect(await getRecordedShareCalls(page)).toHaveLength(0);
+
+      // Tek dokunuş → etkin kullanıcı aktivasyonuyla PNG paylaşılır
+      await shareButton.tap();
+      await expect(page.getByRole("button", { name: "Paylaşıldı" })).toBeVisible();
+      const firstCalls = await getRecordedShareCalls(page);
+      expect(firstCalls).toHaveLength(1);
+      expectRecordedShareValid(firstCalls[0]);
+
+      // NotAllowedError → açıklayıcı ikinci adım durumu açılır, sonraki dokunuşta paylaşır
+      await setMobileShareStubMode(page, "not-allowed-once");
+      await page.getByRole("button", { name: "Paylaşıldı" }).tap();
+      await expect(
+        page.getByRole("button", { name: "Görsel hazır — paylaş" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Paylaşım menüsünü açmak için bir kez daha dokun."),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Görsel hazır — paylaş" }).tap();
+      await expect(page.getByRole("button", { name: "Paylaşıldı" })).toBeVisible();
+      await expect(page.locator("[data-share-helper]")).toHaveCount(0);
+      const allCalls = await getRecordedShareCalls(page);
+      expect(allCalls).toHaveLength(2);
+      expectRecordedShareValid(allCalls[1]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("mobil dokunmatik paylaşımda ön-render bitmeden dokunulursa ilerleme ve açıklama metni gösterilir", async ({
+    browser,
+  }) => {
+    const iphone = devices["iPhone 13"];
+    const context = await browser.newContext({
+      viewport: iphone.viewport,
+      userAgent: iphone.userAgent,
+      deviceScaleFactor: iphone.deviceScaleFactor,
+      isMobile: iphone.isMobile,
+      hasTouch: iphone.hasTouch,
+    });
+    await installMobileShareStub(context);
+    const page = await context.newPage();
+
+    let releaseBlocked: () => void = () => {};
+    const blocked = new Promise<void>((resolveBlocked) => {
+      releaseBlocked = resolveBlocked;
+    });
+
+    await page.route("**/_next/static/media/*.woff2", async (route) => {
+      // Yalnızca html-to-image'in fetch() ile çektiği fontu beklet; sayfanın kendi CSS font yüklemesi geçsin.
+      if (route.request().resourceType() !== "fetch") {
+        await route.continue();
+        return;
+      }
+      await blocked;
+      await route.continue().catch(() => undefined);
+    });
+
+    try {
+      const fontFetchPromise = page.waitForRequest(
+        (request) =>
+          request.resourceType() === "fetch" &&
+          /\/_next\/static\/media\/.*\.woff2/.test(request.url()),
+      );
+      await page.goto(PERSONAL_CARD_PATH);
+      await fontFetchPromise;
+
+      const shareButton = page.getByRole("button", { name: "Story’de paylaş" });
+      await expect(shareButton).toBeVisible();
+      await expect(shareButton).not.toHaveAttribute("data-share-ready", "true");
+
+      await shareButton.tap();
+      await expect(page.getByRole("button", { name: "Hazırlanıyor" })).toHaveAttribute(
+        "aria-busy",
+        "true",
+      );
+
+      releaseBlocked();
+      await page.unroute("**/_next/static/media/*.woff2");
+
+      await expect(
+        page.getByRole("button", { name: "Görsel hazır — paylaş" }),
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        page.getByText("Paylaşım menüsünü açmak için bir kez daha dokun."),
+      ).toBeVisible();
+      expect(await getRecordedShareCalls(page)).toHaveLength(0);
+
+      await page.getByRole("button", { name: "Görsel hazır — paylaş" }).tap();
+      await expect(page.getByRole("button", { name: "Paylaşıldı" })).toBeVisible();
+      await expect(page.locator("[data-share-helper]")).toHaveCount(0);
+      const calls = await getRecordedShareCalls(page);
+      expect(calls).toHaveLength(1);
+      expectRecordedShareValid(calls[0]);
+    } finally {
+      releaseBlocked();
+      await context.close();
     }
   });
 });
