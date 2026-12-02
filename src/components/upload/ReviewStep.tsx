@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, type FormEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
 import * as ui from "@/components/upload/ui";
+import { useCoverPreview } from "@/components/upload/useCoverPreview";
 import type { FieldConfidence } from "@/lib/ocr/types";
 import {
   CLASS_YEARS,
@@ -189,6 +190,51 @@ function rowFrame({
   return "border border-cream/12 bg-night-deep/40";
 }
 
+/**
+ * Satır kapağı. Gerçek kapak (`/kapak/<id>`) önce arka planda yüklenir; yüklenene
+ * kadar ve yüklenemezse desenli kapak kalır, böylece görsel gelirken titreme veya
+ * boyut değişimi olmaz. Ad zaten yanındaki alanda yazılı olduğu için dekoratiftir.
+ */
+function ReviewCover({
+  name,
+  imageUrl,
+  kind,
+  className,
+}: {
+  name: string;
+  imageUrl: string | undefined;
+  kind: "artist" | "track";
+  className: string;
+}) {
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!imageUrl) return;
+    let cancelled = false;
+    const probe = new Image();
+    probe.onload = () => {
+      if (!cancelled) setLoadedUrl(imageUrl);
+    };
+    probe.src = imageUrl;
+    return () => {
+      cancelled = true;
+      probe.onload = null;
+    };
+  }, [imageUrl]);
+
+  const shown = imageUrl && loadedUrl === imageUrl ? imageUrl : undefined;
+  return (
+    <div
+      aria-hidden="true"
+      data-testid={`review-${kind}-cover`}
+      data-cover={shown ? "real" : "pattern"}
+      className="shrink-0"
+    >
+      <CoverArt name={name} imageUrl={shown} className={className} />
+    </div>
+  );
+}
+
 function formatRetryWait(seconds: number): string {
   if (seconds >= 120) {
     return `Yaklaşık ${Math.ceil(seconds / 60)} dakika sonra tekrar dene.`;
@@ -240,6 +286,8 @@ export function ReviewStep({
 }: ReviewStepProps) {
   const fieldErrors = submitError?.fieldErrors ?? {};
   const formRef = useRef<HTMLFormElement>(null);
+  const artistNames = artists.map((artist) => artist.value);
+  const { artistCover, trackCover } = useCoverPreview(artistNames, tracks);
   const departmentOptions =
     faculties.find((f) => f.id === facultyId)?.departments ?? [];
 
@@ -676,9 +724,11 @@ export function ReviewStep({
                     <span className="w-5 shrink-0 text-center text-sm font-semibold text-cream/80 tabular-nums">
                       {index + 1}
                     </span>
-                    <CoverArt
+                    <ReviewCover
+                      kind="artist"
                       name={artist.value || `Sanatçı ${index + 1}`}
-                      className="size-8 shrink-0 rounded-lg ring-1 ring-cream/20 sm:size-9"
+                      imageUrl={artistCover(artist.value)}
+                      className="size-10 rounded-lg ring-1 ring-cream/20 sm:size-12"
                     />
                     <input
                       type="text"
@@ -752,7 +802,7 @@ export function ReviewStep({
                 {isUnread ? (
                   <div
                     id={rowError ? errorId : hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-21"
                   >
                     <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
                     <span className={rowError ? "font-semibold text-danger" : undefined}>
@@ -763,7 +813,7 @@ export function ReviewStep({
                 ) : rowError ? (
                   <p
                     id={errorId}
-                    className={`${ui.errorText} pl-7 sm:pl-16`}
+                    className={`${ui.errorText} pl-7 sm:pl-21`}
                   >
                     <WarningTriangleIcon />
                     <span>{rowError}</span>
@@ -771,7 +821,7 @@ export function ReviewStep({
                 ) : isLow ? (
                   <div
                     id={hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-21"
                   >
                     <FieldBadge kind="low" label="Kontrol et" />
                     <span>Okuma kesin değil — görselle karşılaştır.</span>
@@ -779,7 +829,7 @@ export function ReviewStep({
                 ) : isRequiredBlank ? (
                   <div
                     id={hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-21"
                   >
                     <FieldBadge
                       kind="missing"
@@ -862,149 +912,159 @@ export function ReviewStep({
                     low: isLow,
                   })}`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-cream/80 tabular-nums">
-                        #{index + 1} şarkı
-                      </span>
-                      {isUnread && (
-                        <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
-                      )}
-                      {isLow && <FieldBadge kind="low" label="Kontrol et" />}
-                      {needsArtist && (
-                        <FieldBadge kind="missing" label="Sanatçı eksik" />
-                      )}
-                      {needsTitle && (
-                        <FieldBadge kind="missing" label="Şarkı adı eksik" />
-                      )}
-                    </div>
+                  <div className="flex gap-3">
+                    <ReviewCover
+                      kind="track"
+                      name={track.title || `Şarkı ${index + 1}`}
+                      imageUrl={trackCover(track.title, track.artist)}
+                      className="size-14 rounded-lg ring-1 ring-cream/20 sm:size-16"
+                    />
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-cream/80 tabular-nums">
+                            #{index + 1} şarkı
+                          </span>
+                          {isUnread && (
+                            <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
+                          )}
+                          {isLow && <FieldBadge kind="low" label="Kontrol et" />}
+                          {needsArtist && (
+                            <FieldBadge kind="missing" label="Sanatçı eksik" />
+                          )}
+                          {needsTitle && (
+                            <FieldBadge kind="missing" label="Şarkı adı eksik" />
+                          )}
+                        </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={index === 0 || submitting}
-                        aria-label={`${index + 1}. şarkıyı yukarı taşı`}
-                        onClick={() => onTrackMove(index, index - 1)}
-                        className={ui.iconButton}
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={index === tracks.length - 1 || submitting}
-                        aria-label={`${index + 1}. şarkıyı aşağı taşı`}
-                        onClick={() => onTrackMove(index, index + 1)}
-                        className={ui.iconButton}
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        aria-label={`${index + 1}. şarkıyı sil`}
-                        onClick={() => onTrackRemove(track.id)}
-                        className={ui.iconButton}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
+                        <div className="ml-auto flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={index === 0 || submitting}
+                            aria-label={`${index + 1}. şarkıyı yukarı taşı`}
+                            onClick={() => onTrackMove(index, index - 1)}
+                            className={ui.iconButton}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            disabled={index === tracks.length - 1 || submitting}
+                            aria-label={`${index + 1}. şarkıyı aşağı taşı`}
+                            onClick={() => onTrackMove(index, index + 1)}
+                            className={ui.iconButton}
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            aria-label={`${index + 1}. şarkıyı sil`}
+                            onClick={() => onTrackRemove(track.id)}
+                            className={ui.iconButton}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
 
-                  <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-                    <div>
-                      <input
-                        type="text"
-                        aria-label={`${index + 1}. şarkı adı`}
-                        maxLength={MAX_NAME_LENGTH}
-                        placeholder={
-                          isUnread ? "Sıra okunamadı — şarkı adını yaz" : "Şarkı adı"
-                        }
-                        value={track.title}
-                        data-confidence={isLow ? "low" : undefined}
-                        aria-required={isUnread || undefined}
-                        aria-invalid={Boolean(titleErr) || undefined}
-                        aria-describedby={
-                          titleErr
-                            ? titleErrorId
-                            : isLow || isUnread
-                              ? trackHintId
-                              : undefined
-                        }
-                        onChange={(event) =>
-                          onTrackTitleChange(track.id, event.target.value)
-                        }
-                        className={`${ui.field(
-                          titleErr || needsTitle
-                            ? "error"
-                            : isUnread
-                              ? "unread"
-                              : isLow
-                                ? "low"
-                                : "default",
-                          "h-10",
-                        )} px-3!`}
-                      />
-                      {titleErr && (
-                        <p
-                          id={titleErrorId}
-                          className={`${ui.errorText} mt-1`}
-                        >
-                          <WarningTriangleIcon />
-                          <span>{titleErr}</span>
-                        </p>
-                      )}
-                    </div>
+                      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                        <div>
+                          <input
+                            type="text"
+                            aria-label={`${index + 1}. şarkı adı`}
+                            maxLength={MAX_NAME_LENGTH}
+                            placeholder={
+                              isUnread ? "Sıra okunamadı — şarkı adını yaz" : "Şarkı adı"
+                            }
+                            value={track.title}
+                            data-confidence={isLow ? "low" : undefined}
+                            aria-required={isUnread || undefined}
+                            aria-invalid={Boolean(titleErr) || undefined}
+                            aria-describedby={
+                              titleErr
+                                ? titleErrorId
+                                : isLow || isUnread
+                                  ? trackHintId
+                                  : undefined
+                            }
+                            onChange={(event) =>
+                              onTrackTitleChange(track.id, event.target.value)
+                            }
+                            className={`${ui.field(
+                              titleErr || needsTitle
+                                ? "error"
+                                : isUnread
+                                  ? "unread"
+                                  : isLow
+                                    ? "low"
+                                    : "default",
+                              "h-10",
+                            )} px-3!`}
+                          />
+                          {titleErr && (
+                            <p
+                              id={titleErrorId}
+                              className={`${ui.errorText} mt-1`}
+                            >
+                              <WarningTriangleIcon />
+                              <span>{titleErr}</span>
+                            </p>
+                          )}
+                        </div>
 
-                    <div>
-                      <input
-                        type="text"
-                        aria-label={`${index + 1}. şarkının sanatçısı`}
-                        maxLength={MAX_NAME_LENGTH}
-                        placeholder={
-                          needsArtist
-                            ? "Sanatçı okunamadı — doldur"
-                            : "Sanatçı adı"
-                        }
-                        value={track.artist}
-                        data-confidence={isLow ? "low" : undefined}
-                        aria-invalid={Boolean(artistErr) || undefined}
-                        aria-describedby={
-                          artistErr
-                            ? artistErrorId
-                            : needsArtist || isUnread || isLow
-                              ? trackHintId
-                              : undefined
-                        }
-                        onChange={(event) =>
-                          onTrackArtistChange(track.id, event.target.value)
-                        }
-                        className={`${ui.field(
-                          artistErr || needsArtist
-                            ? "error"
-                            : isUnread
-                              ? "unread"
-                              : isLow
-                                ? "low"
-                                : "default",
-                          "h-10",
-                        )} px-3!`}
-                      />
-                      {artistErr && (
-                        <p
-                          id={artistErrorId}
-                          className={`${ui.errorText} mt-1`}
-                        >
-                          <WarningTriangleIcon />
-                          <span>{artistErr}</span>
-                        </p>
-                      )}
+                        <div>
+                          <input
+                            type="text"
+                            aria-label={`${index + 1}. şarkının sanatçısı`}
+                            maxLength={MAX_NAME_LENGTH}
+                            placeholder={
+                              needsArtist
+                                ? "Sanatçı okunamadı — doldur"
+                                : "Sanatçı adı"
+                            }
+                            value={track.artist}
+                            data-confidence={isLow ? "low" : undefined}
+                            aria-invalid={Boolean(artistErr) || undefined}
+                            aria-describedby={
+                              artistErr
+                                ? artistErrorId
+                                : needsArtist || isUnread || isLow
+                                  ? trackHintId
+                                  : undefined
+                            }
+                            onChange={(event) =>
+                              onTrackArtistChange(track.id, event.target.value)
+                            }
+                            className={`${ui.field(
+                              artistErr || needsArtist
+                                ? "error"
+                                : isUnread
+                                  ? "unread"
+                                  : isLow
+                                    ? "low"
+                                    : "default",
+                              "h-10",
+                            )} px-3!`}
+                          />
+                          {artistErr && (
+                            <p
+                              id={artistErrorId}
+                              className={`${ui.errorText} mt-1`}
+                            >
+                              <WarningTriangleIcon />
+                              <span>{artistErr}</span>
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
 
                   {(needsArtist || isUnread || isLow) && !artistErr && !titleErr && (
                     <p
                       id={trackHintId}
-                      className={ui.hint}
+                      className={`${ui.hint} sm:pl-19`}
                     >
                       {isUnread
                         ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz ya da satırı sil."
