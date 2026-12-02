@@ -54,5 +54,21 @@
   },
   "notWrapped": {
     "file": "not-wrapped.png"
+  },
+  "en2026TopSongs": {
+    "file": "en-2026-top-songs.png",
+    "topTracks": [
+      { "title": "TIDEWATER", "artist": "Velvet Quarry" },
+      { "title": "LANTERN SEASON", "artist": "Oren Sato" },
+      { "title": "Glass Orchard", "artist": "Juno Marsh, Kite Theory, 9 Lanterns" },
+      { "title": "emberline", "artist": "Lio Brand" },
+      { "title": "Halcyon", "artist": "Oren Sato" }
+    ]
+  },
+  "en2026TopArtists": {
+    "file": "en-2026-top-artists.png",
+    "topArtists": ["Marlow Finch", "Oren Sato", "Velvet Quarry", "Juno Marsh", "Teo Vale"],
+    "cardTopFanPercents": ["2%", "1%", "2%", "4%", "3%"],
+    "cardGlobalFanNumbers": ["4,815,162", "27,450", "193,377", "12,004,519", "768,231"]
   }
 }

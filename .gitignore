@@ -50,3 +50,6 @@ next-env.d.ts
 # generated OCR runtime assets (copied from node_modules by scripts/copy-ocr-assets.mjs)
 /public/ocr/worker.min.js
 /public/ocr/core/
+
+# real Spotify Wrapped screenshots for the local-only OCR test (never commit)
+/tests/fixtures/ocr/real-2026/local/

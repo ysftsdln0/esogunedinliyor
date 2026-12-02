@@ -244,6 +244,151 @@ function renderNotWrapped() {
   </body></html>`;
 }
 
+// Spotify Wrapped 2026 "My Top Songs" düzeni: solda ince sıra rakamı, değişen genişlikte kapaklar,
+// kapağa göre kayan (staggered) kalın başlık + altında ince sanatçı satırı, koyu zemin, pembe yazı.
+function render2026TopSongs() {
+  const covers = [
+    "linear-gradient(180deg, #7DB8F0 0%, #A7D3F5 45%, #3E7D3A 46%, #1F4D1E 100%)",
+    "radial-gradient(circle at 45% 40%, #1A1A1A 0 30%, #6B8E23 31% 100%)",
+    "#050505",
+    "#F4F4F4",
+    "repeating-linear-gradient(35deg, #C9B8D9 0 14px, #3A3346 14px 30px, #8E7FA3 30px 44px)",
+  ];
+  const widths = [246, 222, 198, 172, 148];
+  const rowHeights = [246, 222, 198, 172, 148];
+  const rows = EXPECTED.en2026TopSongs.topTracks
+    .map(
+      (track, idx) => `
+      <div class="row" style="height:${rowHeights[idx]}px">
+        <span class="rank">${idx + 1}</span>
+        <div class="cover" style="width:${widths[idx]}px;height:${rowHeights[idx]}px;background:${covers[idx]}"></div>
+        <div class="meta">
+          <div class="title">${escapeHtml(track.title)}</div>
+          <div class="artist">${escapeHtml(track.artist)}</div>
+        </div>
+      </div>`,
+    )
+    .join("\n");
+
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body {
+      background:
+        radial-gradient(ellipse 70% 22% at 30% 6%, rgba(80,200,255,0.95), transparent 70%),
+        radial-gradient(ellipse 60% 18% at 60% 10%, rgba(40,230,120,0.85), transparent 70%),
+        radial-gradient(ellipse 80% 30% at 20% 16%, rgba(230,90,90,0.55), transparent 75%),
+        #221F1F;
+      color: #F4A59A;
+      position: relative;
+    }
+    h1 { position: absolute; top: 386px; width: 100%; text-align: center; font-size: 50px; font-weight: 900; letter-spacing: -1px; }
+    .list { position: absolute; top: 506px; left: 0; right: 0; }
+    .row { position: relative; display: flex; align-items: center; }
+    .rank { position: absolute; left: 80px; font-size: 44px; font-weight: 300; }
+    .cover { position: absolute; left: 140px; top: 0; }
+    .meta { position: absolute; top: 50%; transform: translateY(-50%); }
+    .title { font-size: 38px; font-weight: 900; letter-spacing: 0.5px; }
+    .artist { font-size: 34px; font-weight: 400; margin-top: 4px; }
+    footer { position: absolute; bottom: 52px; right: 66px; font-size: 44px; font-weight: 700; }
+  </style></head>
+  <body>
+    <h1>My Top Songs</h1>
+    <div class="list">${rows}</div>
+    <footer>SPOTIFY.COM/WRAPPED</footer>
+    <script>
+      document.querySelectorAll(".row").forEach((row) => {
+        const cover = row.querySelector(".cover");
+        row.querySelector(".meta").style.left = (140 + cover.offsetWidth + 32) + "px";
+      });
+    </script>
+  </body></html>`;
+}
+
+// Spotify Wrapped 2026 "My Top Artists" düzeni: üstte eğik sanatçı kartları (dar yazı tipi ad,
+// TOP FAN %, GLOBAL FAN # büyük sayılar, dikey 2026WRAPPED şeridi), altta ortalı kayan sıralı liste.
+function render2026TopArtists() {
+  const data = EXPECTED.en2026TopArtists;
+  const cardPositions = [
+    { left: 150, top: 240, rotate: -4 },
+    { left: 550, top: 290, rotate: 3 },
+    { left: 80, top: 800, rotate: 2 },
+    { left: 400, top: 800, rotate: -2 },
+    { left: 690, top: 810, rotate: 4 },
+  ];
+  const ordinals = ["1ST", "2ND", "3RD", "4TH", "5TH"];
+  const cards = data.topArtists
+    .map((name, idx) => {
+      const pos = cardPositions[idx];
+      return `
+      <div class="card" style="left:${pos.left}px;top:${pos.top}px;transform:rotate(${pos.rotate}deg)">
+        <div class="photo"></div>
+        <div class="cname">${escapeHtml(name)}</div>
+        <div class="stats">
+          <div><div class="label">TOP FAN %</div><div class="big">${data.cardTopFanPercents[idx]}</div></div>
+          <div><div class="label">GLOBAL FAN #</div><div class="big">${data.cardGlobalFanNumbers[idx]}</div></div>
+        </div>
+        <div class="strip"><span>2026WRAPPED</span><small>${ordinals[idx]} TOP ARTIST</small></div>
+      </div>`;
+    })
+    .join("\n");
+  const offsets = [-40, 50, -20, 30, 10];
+  const list = data.topArtists
+    .map(
+      (name, idx) => `
+      <div class="lrow" style="transform:translateX(${offsets[idx]}px)">
+        <span class="lrank">${idx + 1}</span><span class="lname">${escapeHtml(name)}</span>
+      </div>`,
+    )
+    .join("\n");
+
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body {
+      background: radial-gradient(ellipse 90% 60% at 50% 100%, #4B3C9E, transparent 70%), #24203F;
+      color: #A99CFF;
+      position: relative;
+    }
+    h1 { position: absolute; top: 130px; width: 100%; text-align: center; font-size: 50px; font-weight: 900; letter-spacing: -1px; }
+    .card {
+      position: absolute; width: 360px; height: 470px; border-radius: 40px;
+      background: #0E0D12; color: #FFFFFF; overflow: hidden;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.6);
+    }
+    .photo {
+      position: absolute; left: 30px; top: 40px; width: 230px; height: 230px; border-radius: 50%;
+      background: repeating-radial-gradient(circle at 40% 35%, #DADADA 0 6px, #6B6B6B 6px 13px, #B8B8B8 13px 19px);
+      border: 6px solid #C8C8C8;
+    }
+    .cname {
+      position: absolute; left: 30px; top: 320px; font-family: "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+      font-stretch: condensed; font-size: 56px; font-weight: 700; letter-spacing: -2px;
+    }
+    .stats { position: absolute; left: 30px; top: 400px; display: flex; gap: 40px; border-top: 2px solid #FFFFFF; padding-top: 8px; width: 260px; }
+    .label { font-size: 11px; font-weight: 800; letter-spacing: 0.5px; }
+    .big { font-family: "Arial Narrow", Arial, sans-serif; font-stretch: condensed; font-size: 30px; font-weight: 700; }
+    .strip {
+      position: absolute; right: 14px; top: 20px; width: 64px; height: 430px; border-radius: 16px;
+      background: linear-gradient(180deg, #F2C14E, #8FB8F0 55%, #7FC24A);
+      color: #101010; writing-mode: vertical-rl; display: flex; align-items: center; justify-content: space-between; padding: 14px 0;
+    }
+    .strip span { font-size: 34px; font-weight: 900; font-style: italic; }
+    .strip small { font-size: 12px; font-weight: 600; letter-spacing: 1px; }
+    .list { position: absolute; top: 1320px; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 40px; }
+    .lrow { display: flex; align-items: center; gap: 46px; }
+    .lrank { font-size: 34px; font-weight: 400; }
+    .lname { font-size: 38px; font-weight: 900; letter-spacing: 0.5px; }
+    footer { position: absolute; bottom: 52px; right: 66px; font-size: 44px; font-weight: 700; }
+  </style></head>
+  <body>
+    <h1>My Top Artists</h1>
+    ${cards}
+    <div class="list">${list}</div>
+    <footer>SPOTIFY.COM/WRAPPED</footer>
+  </body></html>`;
+}
+
 const FIXTURES = [
   { file: EXPECTED.trTopArtists.file, html: renderTrTopArtists() },
   { file: EXPECTED.trTopSongs.file, html: renderTrTopSongs() },
@@ -251,13 +396,20 @@ const FIXTURES = [
   { file: EXPECTED.enSummary.file, html: renderEnSummary() },
   { file: EXPECTED.enColorfulMinutes.file, html: renderEnColorfulMinutes() },
   { file: EXPECTED.notWrapped.file, html: renderNotWrapped() },
+  { file: EXPECTED.en2026TopSongs.file, html: render2026TopSongs() },
+  { file: EXPECTED.en2026TopArtists.file, html: render2026TopArtists() },
 ];
+
+// İsteğe bağlı dosya adı argümanları yalnız o fikstürleri yeniden üretir:
+// node tests/fixtures/ocr/generate-fixtures.mjs en-2026-top-songs.png
+const ONLY = new Set(process.argv.slice(2));
 
 async function main() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     for (const fixture of FIXTURES) {
+      if (ONLY.size > 0 && !ONLY.has(fixture.file)) continue;
       await page.setContent(fixture.html, { waitUntil: "load" });
       const outPath = join(FIXTURE_DIR, fixture.file);
       await page.screenshot({ path: outPath, type: "png" });
