@@ -85,10 +85,18 @@ export function HeroStage({ demoBadge, uploadCta }: HeroStageProps) {
 
       <div
         style={{ animationDelay: "240ms" }}
-        className="mx-auto hidden w-full max-w-6xl animate-hero-rise pt-2 text-xs font-normal text-salmon/75 sm:flex sm:items-center sm:justify-between"
+        className="mx-auto hidden w-full max-w-6xl animate-hero-rise pt-2 text-xs font-normal text-salmon/75 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-4"
       >
         <span>Eskişehir Osmangazi Üniversitesi · {SITE.year}</span>
-        <span>{SITE.disclaimer}</span>
+        <a
+          href={SITE.creator.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="touch-target relative justify-self-center underline-offset-4 transition-colors hover:text-cream hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
+        >
+          Built by {SITE.creator.name}
+        </a>
+        <span className="justify-self-end">{SITE.disclaimer}</span>
       </div>
     </section>
   );

@@ -6,6 +6,10 @@ export const SITE = {
   description:
     "Eskişehir Osmangazi Üniversitesi’nin müzik yılı: kampüsün en çok dinlenen sanatçıları, şarkıları, türleri ve fakülte kapışması.",
   disclaimer: "Spotify ile bağlantılı değildir.",
+  creator: {
+    name: "Yusuf Efe Taşdelen",
+    url: "https://www.linkedin.com/in/yusuf-efe-tasdelen-725322225/",
+  },
 } as const;
 
 /** Kampüs hikâyesinin herkese açılacağı an (Europe/Istanbul). */

@@ -171,6 +171,14 @@ export default function Home() {
             KVKK
           </Link>
           <span>{SITE.disclaimer}</span>
+          <a
+            href={SITE.creator.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="touch-target relative underline underline-offset-4 hover:text-cream"
+          >
+            Built by {SITE.creator.name}
+          </a>
         </div>
       </footer>
     </main>
