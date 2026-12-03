@@ -5,9 +5,9 @@ import { z } from "zod";
 import { MAX_LIST_ITEMS, type CoverPreviewResult } from "../lib/upload-contract";
 import { TrySemaphore } from "./bounded";
 import {
-  acceptArtist, artistPartsNorm, findCatalogTrack, findLocalArtist, findLocalTrack, hasTrailingEllipsis,
+  acceptArtist, findCatalogTrack, findLocalArtist, findLocalTrack,
 } from "./canonical";
-import { cachedCatalog, getCatalogLookupCache, type CatalogLookupCache } from "./catalog-cache";
+import { cachedCatalog, catalogCacheText, getCatalogLookupCache, type CatalogLookupCache } from "./catalog-cache";
 import { getKvkkController } from "./config";
 import {
   coverPath, createCoverQueue, findMissingCovers, runCoverJob,
@@ -142,23 +142,30 @@ interface TrackRequest {
 }
 
 /**
- * Aynı satır sayılma anahtarı. Kabul (`acceptTrack`) ham metne de bağlıdır:
- * künyenin sanatçıları (ayraçlar) ve başlığın `...`/`…` ile kısaltılıp
- * kısaltılmadığı da anahtardadır; normalize ad aynı olsa bile bunlar farklı
- * satırlar ayrı değerlendirilir.
+ * Aynı sanatçı sayılma anahtarı: ortak Spotify önbelleğinin anahtarı
+ * (`catalogCacheText`). `normalizeName` aksanı attığından `Sam` ve `Şam` aynı
+ * norma düşer ama Spotify'da ayrı aranır; biri ötekinin kapağını almasın.
  */
-function trackKey(title: string, artist: string): string {
-  const parts = artistPartsNorm(artist).join("\u0001");
-  const ellipsis = hasTrailingEllipsis(title) ? "1" : "0";
-  return `${normalizeName(title)}\u0000${normalizeName(artist)}\u0000${parts}\u0000${ellipsis}`;
+function artistKey(name: string): string {
+  return catalogCacheText(name);
 }
 
-/** Farklı adlar (normalize); hız sınırında bunların sayısı düşer. */
+/**
+ * Aynı satır sayılma anahtarı: ham başlık ve sanatçı, ortak önbellekteki gibi
+ * yalnızca büyük/küçük harf ve boşluk farkı katlanarak (`catalogCacheText`).
+ * Kabul (`acceptTrack`) ham metne de bağlıdır (künyenin ayraçları, başlığın
+ * `...`/`…` ile kısaltılması); bunlar ve aksanlar anahtarda korunur.
+ */
+function trackKey(title: string, artist: string): string {
+  return `${catalogCacheText(title)}\u0000${catalogCacheText(artist)}`;
+}
+
+/** Farklı adlar (`artistKey`, `trackKey`); hız sınırında bunların sayısı düşer. */
 function distinctRequests(input: CoverPreviewInput) {
   const artists = new Map<string, ArtistRequest>();
   for (const name of input.artists) {
-    const norm = normalizeName(name);
-    if (!artists.has(norm)) artists.set(norm, { name, norm });
+    const key = artistKey(name);
+    if (!artists.has(key)) artists.set(key, { name, norm: normalizeName(name) });
   }
   const tracks = new Map<string, TrackRequest>();
   for (const { title, artist } of input.tracks) {
@@ -213,9 +220,9 @@ async function resolveCovers(
     return localArtists.get(norm) ?? null;
   };
   const artistSources = new Map<string, Source>();
-  for (const { norm } of requests.artists.values()) {
+  for (const [key, { norm }] of requests.artists) {
     const id = await localArtist(norm);
-    if (id) artistSources.set(norm, { type: "local", kind: "artist", refId: id });
+    if (id) artistSources.set(key, { type: "local", kind: "artist", refId: id });
   }
   const trackSources = new Map<string, Source>();
   for (const [key, track] of requests.tracks) {
@@ -229,10 +236,10 @@ async function resolveCovers(
   const timeout = new Promise<typeof TIMED_OUT>((resolve) => { timer = setTimeout(() => resolve(TIMED_OUT), remaining()); });
   try {
     await Promise.all([
-      ...[...requests.artists.values()].filter(({ norm }) => !artistSources.has(norm)).map(async ({ name, norm }) => {
+      ...[...requests.artists].filter(([key]) => !artistSources.has(key)).map(async ([key, { name, norm }]) => {
         const work = catalog.searchArtist(name).then((raw) => acceptArtist(norm, raw));
         const result = await Promise.race([work, timeout]);
-        artistSources.set(norm, result !== TIMED_OUT && result.status === "found" && result.item.imageUrl
+        artistSources.set(key, result !== TIMED_OUT && result.status === "found" && result.item.imageUrl
           ? { type: "preview", key: { kind: "artist", spotifyId: result.item.spotifyId }, sourceUrl: result.item.imageUrl }
           : null);
       }),
@@ -290,9 +297,9 @@ async function resolveCovers(
   }
 
   const result = new Map<string, string>();
-  for (const [norm, source] of artistSources) {
+  for (const [key, source] of artistSources) {
     const path = source ? paths.get(sourceKey(source)) : undefined;
-    if (path) result.set(`artist:${norm}`, path);
+    if (path) result.set(`artist:${key}`, path);
   }
   for (const [key, source] of trackSources) {
     const path = source ? paths.get(sourceKey(source)) : undefined;
@@ -331,7 +338,7 @@ export async function previewCoversCore(context: CoverPreviewContext, rawInput: 
       if (!limit.allowed) return empty;
       const paths = await resolveCovers(context, requests, deadline);
       return {
-        artists: input.artists.map((name) => paths.get(`artist:${normalizeName(name)}`) ?? null),
+        artists: input.artists.map((name) => paths.get(`artist:${artistKey(name)}`) ?? null),
         tracks: input.tracks.map(({ title, artist }) => (
           paths.get(`track:${trackKey(title, artist)}`) ?? null
         )),

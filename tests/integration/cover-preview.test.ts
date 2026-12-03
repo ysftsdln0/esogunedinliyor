@@ -257,6 +257,42 @@ describe("cover preview fallbacks", () => {
     expect(result.tracks).toEqual([null, expect.stringMatching(PREVIEW_PATH)]);
   });
 
+  it("searches names separately when they differ only in diacritics, like the shared cache", async () => {
+    const image = (hex: string) => `https://i.scdn.co/image/${hex.repeat(40 / hex.length)}`;
+    const catalog = spyCatalog({
+      async searchArtist(name) {
+        const id = name === "Şam" ? "sp-sam-tr" : "sp-sam";
+        return { status: "found", item: { spotifyId: id, name, imageUrl: image(name === "Şam" ? "a1" : "b2") } };
+      },
+      async searchTracks(search) {
+        const spotifyId = search.title === "Şam" ? "sp-track-tr" : "sp-track";
+        return {
+          status: "found",
+          item: [{
+            spotifyId, title: search.title, primaryArtist: "Grup", artists: ["Grup"],
+            imageUrl: image(search.title === "Şam" ? "c3" : "d4"),
+          }],
+        };
+      },
+    });
+    const result = await previewCoversCore(previewContext({ catalog }), {
+      artists: ["Sam", "Şam", "SAM"],
+      tracks: [{ title: "Sam", artist: "Grup" }, { title: "Şam", artist: "Grup" }],
+    });
+
+    expect(catalog.searchArtist.mock.calls.map(([name]) => name)).toEqual(["Sam", "Şam"]);
+    expect(catalog.searchTracks.mock.calls.map(([search]) => search.title)).toEqual(["Sam", "Şam"]);
+    expect(result.artists).toEqual([
+      expect.stringMatching(PREVIEW_PATH), expect.stringMatching(PREVIEW_PATH), expect.stringMatching(PREVIEW_PATH),
+    ]);
+    expect(result.artists[0]).not.toBe(result.artists[1]);
+    expect(result.artists[2]).toBe(result.artists[0]);
+    expect(result.tracks).toEqual([expect.stringMatching(PREVIEW_PATH), expect.stringMatching(PREVIEW_PATH)]);
+    expect(result.tracks[0]).not.toBe(result.tracks[1]);
+    // `Sam`, `Şam` ve iki şarkı: 4 farklı ad.
+    expect(await previewCount()).toBe(4);
+  });
+
   it("answers within the budget when Spotify hangs", async () => {
     const hanging: MusicCatalog = {
       blockedUntil: () => null,
