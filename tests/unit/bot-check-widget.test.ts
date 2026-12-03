@@ -77,6 +77,20 @@ const liveText = () => host.querySelector('[aria-live="polite"]')!.textContent;
 const button = (name: string) =>
   [...host.querySelectorAll("button")].find((item) => item.textContent === name) ?? null;
 
+/** İlk açılış geçici hatayla biter, öğrenci "Tekrar dene"ye basar; yeni istek bekler. */
+async function retryAfterFailure() {
+  const first = pendingChallenge();
+  await render();
+  await settle(() => first.reject(new TypeError("Failed to fetch")));
+  const retried = pendingChallenge();
+  const retry = button("Tekrar dene")!;
+  retry.focus();
+  await settle(() => retry.click());
+  // Düğme kalktı; odak boşta kalır.
+  expect(document.activeElement).toBe(document.body);
+  return retried;
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
@@ -242,5 +256,50 @@ describe("BotCheckWidget — slow load", () => {
     await advance(0);
     expect(box().dataset.state).toBe("error");
     expect(reloadNotice()?.textContent).toContain(BOT_CHECK_OUTDATED_MESSAGE);
+  });
+});
+
+describe("BotCheckWidget — focus after “Tekrar dene”", () => {
+  const stale = (request: ReturnType<typeof deferred>) => () => request.reject(unrecognized());
+  const plain = (request: ReturnType<typeof deferred>) => () => request.reject(new TypeError("Failed to fetch"));
+  const cases = [
+    ["reload", stale, STALE_DEPLOY_ACTION],
+    ["retry", plain, "Tekrar dene"],
+  ] as const;
+
+  it.each(cases)("moves idle focus to the new %s button", async (_label, fail, name) => {
+    const request = await retryAfterFailure();
+    await advance(20_000);
+    await settle(fail(request));
+    expect(button(name)).not.toBeNull();
+    expect(document.activeElement).toBe(button(name));
+  });
+
+  it.each(cases)("leaves focus in a field outside the box when the %s button arrives late", async (_label, fail, name) => {
+    const request = await retryAfterFailure();
+    field.focus();
+    await advance(20_000);
+    await settle(fail(request));
+    expect(button(name)).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("also moves focus that sits inside the box", async () => {
+    const request = await retryAfterFailure();
+    await advance(BOT_CHECK_SLOW_MS);
+    expect(button(STALE_DEPLOY_ACTION)).not.toBeNull();
+    // Sonuç gelirken kalkmayan bir öğe gerekir (yavaşlık notu sonuçla birlikte kalkar).
+    const inside = document.createElement("button");
+    box().append(inside);
+    inside.focus();
+    await settle(plain(request));
+    expect(document.activeElement).toBe(button("Tekrar dene"));
+  });
+
+  it("does not move focus when the first load fails without a retry", async () => {
+    const first = pendingChallenge();
+    await render();
+    await settle(() => first.reject(new TypeError("Failed to fetch")));
+    expect(document.activeElement).toBe(document.body);
   });
 });
