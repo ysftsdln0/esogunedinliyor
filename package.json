@@ -19,6 +19,7 @@
     "admin:hash": "tsx scripts/hash-admin-password.ts",
     "test:unit": "vitest run tests/unit",
     "ocr:record": "OCR_RECORD=1 vitest run tests/unit/ocr-real-acceptance.test.ts",
+    "test:ocr-metamorphic": "OCR_METAMORPHIC=1 vitest run tests/unit/ocr-real-metamorphic.test.ts",
     "test:int": "bash scripts/test-int.sh",
     "test:e2e": "bash scripts/test-e2e.sh",
     "test": "npm run test:unit && npm run test:int"
