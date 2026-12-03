@@ -5,6 +5,7 @@ import type { LineEvidence } from "@/lib/ocr/line-image";
 import type { RankDigitReading } from "@/lib/ocr/line-engines";
 import type { EngineReading, LineReading } from "@/lib/ocr/line-merge";
 import {
+  addsRankOrSymbolToken,
   boxKey,
   hasForeignEdgeToken,
   minutesValuesInText,
@@ -13,6 +14,7 @@ import {
   type LineReader,
 } from "@/lib/ocr/refine";
 import { checkTextSpan, extentToBox, probeBox } from "@/lib/ocr/span-check";
+import { hasInteriorRankToken } from "@/lib/ocr/card-rules";
 
 /** Alan kırpması okumasını taklit eden okuyucu: kutu anahtarına göre sabit okumalar */
 
@@ -87,6 +89,22 @@ function both(t: string | null, p: string | null, truth?: string): LineReading {
     tesseract: t === null ? null : engine(t, glyphs),
     paddle: p === null ? null : engine(p, glyphs),
     evidence,
+  };
+}
+
+/**
+ * Kırpma satırın başını (`seen`) kapsar; sağında yan sütunun parçası (`full`'un geri kalanı) yoklama
+ * bölgesinde görünür. Motorlar `seen` okur.
+ */
+function partialRight(full: string, seen: string): LineReading {
+  const { evidence, glyphs } = layout(full);
+  const own = glyphs.slice(0, [...seen.replace(/ /g, "")].length);
+  const x1 = own[own.length - 1].x1;
+  const inside = evidence.components.filter((c) => c.x1 <= x1 + 1);
+  return {
+    tesseract: engine(seen, own),
+    paddle: engine(seen, own),
+    evidence: { ...evidence, lineBox: { ...evidence.lineBox, x1 }, components: inside },
   };
 }
 
@@ -296,6 +314,61 @@ describe("refineParsedPage", () => {
     expect(other.topArtists[0]).toMatchObject({ value: "Genea", confidence: "low" });
   });
 
+  it("rejects a widened read that absorbs the neighbouring column's rank digit (even inside the text)", async () => {
+    const parsed = page({
+      cardKind: "summary",
+      topArtists: [{ value: "Yosun Ocak Band", confidence: "low", source: src(box(100), "none") }],
+    });
+    const narrow = partialRight("Yosun Ocak Band 3 Ef", "Yosun Ocak Band");
+    const span = checkTextSpan(narrow);
+    expect(span.complete).toBe(false);
+    const wideBox = extentToBox(box(100), narrow.evidence, span.extent);
+    expect(wideBox.x1).toBeGreaterThan(box(100).x1);
+    for (const wideText of ["Yosun Ocak Band 3 Ef", "Yosun Ocak Band 3Ef", "Yosun Ocak Band • Ef"]) {
+      const refined = await refineParsedPage(
+        parsed,
+        reader({ [boxKey(box(100))]: narrow, [boxKey(wideBox)]: both(wideText, wideText) }),
+      );
+      expect(refined.topArtists[0], wideText).toMatchObject({ value: "Yosun Ocak Band", confidence: "low" });
+    }
+    // Eklenen metin yalnız kelimeyse genişletilmiş okuma alınır
+    const word = await refineParsedPage(
+      parsed,
+      reader({ [boxKey(box(100))]: narrow, [boxKey(wideBox)]: both("Yosun Ocak Band Ef", "Yosun Ocak Band Ef") }),
+    );
+    expect(word.topArtists[0]).toMatchObject({ value: "Yosun Ocak Band Ef", confidence: "high" });
+  });
+
+  it("never gives HIGH to a value with a rank-like token between words, on the page or in the crop", async () => {
+    const merged = "Mavi Okyanus 2 GECE YARISI";
+    const fromPage = await refineParsedPage(
+      page({ cardKind: "summary", topArtists: [{ value: merged, confidence: "high", source: src(box(100), "none") }] }),
+      reader({ [boxKey(box(100))]: both(merged, merged) }),
+    );
+    expect(fromPage.topArtists[0]).toMatchObject({ value: merged, confidence: "low" });
+    // Sayfa değerinde ortada sıra belirteci var, kırpma okuması temiz: yine yüksek güven yok
+    const pageOnly = await refineParsedPage(
+      page({ cardKind: "summary", topArtists: [{ value: "Lale 2 Kuzey", confidence: "low", source: src(box(100), "none") }] }),
+      reader({ [boxKey(box(100))]: both("Lale Kuzey", "Lale Kuzey") }),
+    );
+    expect(pageOnly.topArtists[0].confidence).toBe("low");
+    // Sayfa değeri temiz, kırpma okuması ortada sıra biçimli belirteç gösteriyor
+    const cropOnly = await refineParsedPage(
+      page({
+        cardKind: "summary",
+        topArtists: [{ value: "Mavi Okyanus Ekibi", confidence: "high", source: src(box(100), "none") }],
+      }),
+      reader({ [boxKey(box(100))]: both("Mavi Okyanus 2 Ekibi", "Mavi Okyanus 2 Ekibi") }),
+    );
+    expect(cropOnly.topArtists[0].confidence).toBe("low");
+    // Kenardaki rakam bu kurala girmez
+    const edge = await refineParsedPage(
+      page({ topArtists: [{ value: "Kervan 5", confidence: "high", source: src(box(100), "none") }] }),
+      reader({ [boxKey(box(100))]: both("Kervan 5", "Kervan 5") }),
+    );
+    expect(edge.topArtists[0]).toMatchObject({ value: "Kervan 5", confidence: "high" });
+  });
+
   it("never gives HIGH when the crop has no ink context to prove the span complete", async () => {
     const reading = both("Kuzey Rüzgarı", "Kuzey Rüzgarı");
     const withoutContext: LineReading = { ...reading, evidence: { ...reading.evidence, context: undefined } };
@@ -366,6 +439,26 @@ describe("refine helpers", () => {
     expect(hasForeignEdgeToken("Yung Ouzo", "Yung Ouzo •")).toBe(true);
     expect(hasForeignEdgeToken("21 Savage", "21 Savage")).toBe(false);
     expect(hasForeignEdgeToken("No.1", "No.1")).toBe(false);
+  });
+
+  it("addsRankOrSymbolToken flags a digit, rank-like token or lone symbol the widened read added anywhere", () => {
+    expect(addsRankOrSymbolToken("Yosun Ocak Band", "Yosun Ocak Band 3 Ef")).toBe(true);
+    expect(addsRankOrSymbolToken("Ocak Band", "Yosun 3 Ocak Band")).toBe(true);
+    expect(addsRankOrSymbolToken("Yosun Ocak", "Yosun Ocak 3Ef")).toBe(true);
+    expect(addsRankOrSymbolToken("Yosun Ocak", "Yosun Ocak •")).toBe(true);
+    expect(addsRankOrSymbolToken("Genea", "Nu Genea")).toBe(false);
+    // Dar okumada zaten olan belirteç eklenmiş sayılmaz
+    expect(addsRankOrSymbolToken("Kervan 5", "Lale Kervan 5")).toBe(false);
+  });
+
+  it("hasInteriorRankToken finds a lone 1–5 between words only", () => {
+    expect(hasInteriorRankToken("Mavi Okyanus 2 GECE YARISI")).toBe(true);
+    expect(hasInteriorRankToken("Lale 3. Kuzey")).toBe(true);
+    expect(hasInteriorRankToken("Lale #4 Kuzey")).toBe(true);
+    expect(hasInteriorRankToken("Kervan 5")).toBe(false);
+    expect(hasInteriorRankToken("2 Kervan")).toBe(false);
+    expect(hasInteriorRankToken("Lale 21 Kuzey")).toBe(false);
+    expect(hasInteriorRankToken("Lale 7 Kuzey")).toBe(false);
   });
 
   it("minutesValuesInText reads grouped numbers and skips noisy digits", () => {

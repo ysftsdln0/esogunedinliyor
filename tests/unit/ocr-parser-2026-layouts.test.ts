@@ -87,6 +87,26 @@ describe("2026 card layouts", () => {
     expect(page.topGenre?.source?.bounds).toEqual({ left: 474, right: null });
   });
 
+  it("never HIGH for a row merged across both columns ('2 Mavi Okyanus 2 Gece Yarısı')", () => {
+    // Sütun başlıkları tek satırda birleşmiş (sayfa geçişinin okuduğu gibi, ikinci başlığın başı bozuk);
+    // 2. satır iki sütunu tek satır olarak okunmuş
+    const page = parseWrappedPage({
+      ...PAGE,
+      lines: [
+        line("En Çok Dinlenen Sanatçıl&tn Çok Dinlenen Şarkılar", 968, { x0: 82, x1: 760, height: 30 }),
+        line("1 Lale Kuzey", 1036, { x0: 82, x1: 344 }),
+        line("2 Mavi Okyanus 2 Gece Yarısı", 1070, { x0: 82, x1: 734 }),
+        line("3 Sarp Tepe", 1104, { x0: 82, x1: 327 }),
+        line("4 Duru", 1138, { x0: 82, x1: 223 }),
+        line("5 Kervan", 1172, { x0: 82, x1: 266 }),
+      ],
+    });
+    const merged = page.topArtists.find((item) => item.value.includes("Okyanus"));
+    expect(merged).toBeDefined();
+    expect(merged?.confidence).toBe("low");
+    expect(page.topArtists.find((item) => item.value === "Sarp Tepe")?.confidence).toBe("high");
+  });
+
   it("never takes overlay chrome or the neighbour card's edge as a value", () => {
     const page = parseWrappedPage(inAppSummary());
     const values = [

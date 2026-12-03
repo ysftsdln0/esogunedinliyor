@@ -1,3 +1,4 @@
+import { hasInteriorRankToken } from "./card-rules";
 import { isRankDigitConfirmed, type RankDigitReading } from "./line-engines";
 import type { HorizontalBounds } from "./line-image";
 import { mergeLineReadings, type LineReading, type MergedLine } from "./line-merge";
@@ -93,6 +94,26 @@ export function hasForeignEdgeToken(pageValue: string, cropValue: string): boole
   return isForeign(tokens[0]) || isForeign(tokens[tokens.length - 1]);
 }
 
+/**
+ * Genişletilmiş okumanın dar okumaya EKLEDİĞİ belirteçlerde (konumu ne olursa olsun) salt rakam,
+ * sıra biçimli belirteç ("3", "3.", "#3", "3Ef") ya da tek başına simge var mı? Genişletme yan sütunun
+ * sıra rakamını ya da bir rozeti yutmuş olabilir; sözcük içindeki rakam kenarda olmadığından
+ * `hasForeignEdgeToken` bunu görmez.
+ */
+export function addsRankOrSymbolToken(narrow: string, wide: string): boolean {
+  const remaining = narrow.trim().split(/\s+/u).filter((token) => token.length > 0);
+  for (const token of wide.trim().split(/\s+/u)) {
+    if (token.length === 0) continue;
+    const at = remaining.indexOf(token);
+    if (at >= 0) {
+      remaining.splice(at, 1);
+      continue;
+    }
+    if (/^[\p{N}\p{P}\p{S}]+$/u.test(token) || /^#?[1-5][.)]?\p{Lu}/u.test(token)) return true;
+  }
+  return false;
+}
+
 interface RefinedText {
   value: string;
   confidence: FieldConfidence;
@@ -167,17 +188,24 @@ async function refineText(
   if (pageValue.length === 0) return { value: merged.text, confidence: "low" };
   if (!sameEntity(pageValue, merged.text)) return { value: pageValue, confidence: "low" };
   if (hasForeignEdgeToken(pageValue, merged.text)) return { value: pageValue, confidence: "low" };
+  // Değerin içinde yan sütunun sıra rakamı (birleşmiş satır): sayfa ya da kırpma değerinde olsun,
+  // yüksek güven yok
+  if (hasInteriorRankToken(pageValue) || hasInteriorRankToken(merged.text)) {
+    return { value: merged.text, confidence: "low" };
+  }
 
   let final = first;
   if (!first.span.complete) {
     // Kırpmanın yanında açıklanmayan mürekkep (sayfa geçişinin düşürdüğü kelime olabilir): tam
-    // açıklık yeniden okuması dar okumayı içermeli ve kenarında yabancı belirteç olmamalı
+    // açıklık yeniden okuması dar okumayı içermeli; eklediği metinde rakam, sıra biçimli belirteç ya
+    // da tek simge (yan sütun, rozet) ve içinde sıra biçimli belirteç olmamalı
     const wide = await completeSpan(first, source.bounds, reader);
     if (
       wide === null ||
       wide.merged.confidence !== "high" ||
       !compact(wide.merged.text).includes(compact(merged.text)) ||
-      hasForeignEdgeToken(merged.text, wide.merged.text)
+      addsRankOrSymbolToken(merged.text, wide.merged.text) ||
+      hasInteriorRankToken(wide.merged.text)
     ) {
       return { value: merged.text, confidence: "low" };
     }

@@ -141,9 +141,28 @@ function longestSingleCharRun(text: string): number {
   return best;
 }
 
+/** Sıra rakamı biçimli belirteç: tek başına 1–5, isteğe bağlı "#" öneki ve "." / ")" soneki */
+const RANK_LIKE_TOKEN = /^#?[1-5][.)]?$/u;
+
+/**
+ * Değerin İÇİNDE, iki kelimenin arasında tek başına duran sıra biçimli belirteç ("… Orange 2 Gece …")
+ * iki sütunlu kartta yan sütunun satırıyla birleşmiş bir satırın izidir. Değer yeniden yazılmaz;
+ * yalnız yüksek güven verilmez. Kenardaki rakam ("Maroon 5") bu kurala girmez.
+ */
+export function hasInteriorRankToken(text: string): boolean {
+  const parts = tokens(text.trim());
+  for (let i = 1; i < parts.length - 1; i += 1) {
+    if (!RANK_LIKE_TOKEN.test(parts[i])) continue;
+    const before = parts.slice(0, i).some((token) => /\p{L}/u.test(token));
+    const after = parts.slice(i + 1).some((token) => /\p{L}/u.test(token));
+    if (before && after) return true;
+  }
+  return false;
+}
+
 /**
  * Ad/başlık: çoğunlukla tek harfli belirteç ya da noktalamadan oluşan dizge, bilinen arayüz
- * dizgesi reddedilir.
+ * dizgesi reddedilir. İçinde sıra biçimli belirteç olan değer (birleşmiş satır) düşük güvenlidir.
  */
 export function namePlausibility(text: string, folded: string): PlausibilityVerdict {
   const trimmed = text.trim();
@@ -155,6 +174,7 @@ export function namePlausibility(text: string, folded: string): PlausibilityVerd
   if (parts.length >= 2 && single * 2 > parts.length) return "reject";
   const alnum = (trimmed.match(/[\p{L}\p{N}]/gu) ?? []).length;
   if (alnum * 2 < [...trimmed.replace(/\s+/gu, "")].length) return "reject";
+  if (hasInteriorRankToken(trimmed)) return "low";
   return "ok";
 }
 
