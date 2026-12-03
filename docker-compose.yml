@@ -3,6 +3,10 @@ services:
     build:
       context: .
       target: runtime
+      args:
+        # Yalnızca derleme aşamasına gider; çalışan sunucu anahtarı derleme çıktısından okur.
+        # Boşsa Next her derlemede yeni anahtar üretir (deploy/README.md).
+        NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
