@@ -1309,6 +1309,59 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle bot doğrulaması odağı yalnız \"Tekrar dene\"nin sonucunda taşır, sonraki yenilemede taşımaz", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.88");
+    const page = await context.newPage();
+    // Meydan okuma action'ı (gövdesi boş argüman listesi) sırayla: geçici hata, gerçek yanıt, eski sekme.
+    let mode: "fail" | "pass" | "stale" = "fail";
+    await page.route("**/yukle", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.headers()["next-action"] || request.postData() !== "[]" || mode === "pass") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill(
+        mode === "fail"
+          ? { status: 500, headers: { "content-type": "text/plain" }, body: "geçici hata" }
+          : { status: 409, headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" }, body: "Server Action unavailable." },
+      );
+    });
+
+    await goToPartialListRead(page, "fen", "kimya", { topArtists: ["Kuzey Rüzgarı"] });
+    const botCheck = page.getByTestId("bot-check");
+    const retry = botCheck.getByRole("button", { name: "Tekrar dene" });
+    await expect(retry).toBeVisible();
+
+    // "Tekrar dene" başarılı: tek kullanımlık odak isteği bu sonuçla biter.
+    mode = "pass";
+    await retry.click();
+    await expectBotCheckVerified(page);
+
+    // Öğrenci yazarken süre dolar ve yenileme eski sekmeye düşer: odak alanda kalır.
+    mode = "stale";
+    const name = page.getByRole("textbox", { name: "Adın", exact: true });
+    await name.fill("Deniz");
+    await expect(name).toBeFocused();
+    await botCheck.locator("altcha-widget").evaluate((widget) => {
+      widget.dispatchEvent(new CustomEvent("statechange", { detail: { state: "expired" } }));
+    });
+    await expect(botCheck.getByTestId("stale-deploy-notice")).toBeVisible();
+    await expect(name).toBeFocused();
+
+    // "Tekrar dene"nin kendisi eski sekmeye düşerse odak yenileme düğmesine gider.
+    await page.reload();
+    mode = "fail";
+    await goToPartialListRead(page, "fen", "kimya", { topArtists: ["Kuzey Rüzgarı"] });
+    await expect(retry).toBeVisible();
+    mode = "stale";
+    await retry.click();
+    await expect(botCheck.getByRole("button", { name: "Sayfayı yenile" })).toBeFocused();
+
+    await context.close();
+  });
+
   test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
     browser,
   }) => {

@@ -64,6 +64,10 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   /** Yeniden deneme yerine yenileme gerekiyor (site güncellendi ya da modül yüklenemedi). */
   const [reloadReason, setReloadReason] = useState<ReloadReason | null>(null);
   const reloadButtonRef = useRef<HTMLButtonElement>(null);
+  /** "Tekrar dene"ye basıldı, sonucu henüz gelmedi; ilk sonuçta temizlenir (tek kullanımlık). */
+  const retryRequestedRef = useRef(false);
+  /** "Tekrar dene" yenileme uyarısıyla sonuçlanınca artar; odak uyarının düğmesine gider. */
+  const [reloadFocusKey, setReloadFocusKey] = useState(0);
 
   useEffect(() => {
     onPayloadRef.current = onPayload;
@@ -119,13 +123,19 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       // `allSettled`: eski sekmede parça önce reddedilse de tanınmayan action bilgisi kaybolmaz.
       void Promise.allSettled([loadAltcha(), requestBotChallenge()]).then(([moduleLoad, challenge]) => {
         if (cancelled || runRef.current !== run) return;
+        const retried = retryRequestedRef.current;
+        retryRequestedRef.current = false;
         const outcome = settleBotCheckStart(moduleLoad, challenge);
         if (outcome.kind === "ready") {
           mountWidget(outcome.challenge, run, start);
           return;
         }
-        if (outcome.kind === "error") setErrorText(outcome.message);
-        else setReloadReason(outcome.kind);
+        if (outcome.kind === "error") {
+          setErrorText(outcome.message);
+        } else {
+          setReloadReason(outcome.kind);
+          if (retried) setReloadFocusKey((key) => key + 1);
+        }
         setState("error");
       });
     };
@@ -137,12 +147,12 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
     };
   }, [resetKey, retryKey, mountWidget]);
 
-  // "Tekrar dene"ye basıldıktan sonra yenileme uyarısı çıktıysa odak onun düğmesine gider
-  // (ilk açılışta odak adım başlığında kalır).
-  const showReload = state === "error" && reloadReason !== null;
+  // Yalnız "Tekrar dene"nin hemen ardından çıkan yenileme uyarısı odağı alır. İlk açılışta
+  // odak adım başlığında, sonraki süre dolumu yenilemesinde öğrencinin yazdığı alanda kalır.
   useEffect(() => {
-    if (showReload && retryKey > 0) reloadButtonRef.current?.focus();
-  }, [showReload, retryKey]);
+    if (reloadFocusKey > 0) reloadButtonRef.current?.focus();
+  }, [reloadFocusKey]);
+  const showReload = state === "error" && reloadReason !== null;
 
   // Yenileme uyarısı kendi `role="alert"` kutusunda okunur; burada ikinci kez okunmaz.
   const liveText = state !== "error" ? STATE_TEXT[state] : reloadReason !== null ? "" : (errorText ?? STATE_TEXT.error);
@@ -171,7 +181,10 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
           <span>{errorText ?? "Doğrulama yüklenemedi. Bağlantını kontrol edip tekrar dene."}</span>
           <button
             type="button"
-            onClick={() => setRetryKey((key) => key + 1)}
+            onClick={() => {
+              retryRequestedRef.current = true;
+              setRetryKey((key) => key + 1);
+            }}
             className="rounded-full border border-cream/45 px-3 py-1 font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
           >
             Tekrar dene
