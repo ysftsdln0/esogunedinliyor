@@ -81,7 +81,7 @@ export E2E_BASE_URL E2E_ADMIN_PASSWORD
 
 # Faz 1: Açılış öncesi (2026-12-05)
 start_server "2026-12-05T12:00:00+03:00"
-./node_modules/.bin/playwright test tests/e2e/app.spec.ts tests/e2e/reveal-privacy.spec.ts tests/e2e/first-party-network.spec.ts tests/e2e/mobile-layout.spec.ts tests/e2e/optional-name.spec.ts
+./node_modules/.bin/playwright test tests/e2e/app.spec.ts tests/e2e/reveal-privacy.spec.ts tests/e2e/first-party-network.spec.ts tests/e2e/mobile-layout.spec.ts tests/e2e/optional-name.spec.ts tests/e2e/intro.spec.ts
 
 # Faz 2: Açılış sonrası (2026-12-13)
 start_server "2026-12-13T12:00:00+03:00"
