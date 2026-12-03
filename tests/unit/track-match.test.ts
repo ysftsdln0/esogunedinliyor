@@ -80,12 +80,20 @@ describe("acceptTrack", () => {
       expect(accepts("Şarkı", "Artist", track("Şarkı (Yavaşlatılmış)", ["Artist"]))).toBe(false);
       // `normalizeName` `(feat. …)` sonrasını atar; sürüm sözcüğü yine de görülür.
       expect(accepts("Fam", "Motive", track("Fam (feat. UZI) - Remix", ["Motive", "UZI"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song feat. X Remix", ["Artist", "X"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song ft. X (Sped Up)", ["Artist", "X"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song (SpedUp)", ["Artist"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song - Remixed", ["Artist"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song (Speedup Version)", ["Artist"]))).toBe(false);
     });
 
     it("accepts a variant the user typed, including a synonym", () => {
       expect(accepts("Fam - Remix", "Motive", track("Fam - Remix", ["Motive"]))).toBe(true);
       expect(accepts("Song (Slowed)", "Artist", track("Song - Slowed", ["Artist"]))).toBe(true);
       expect(accepts("Antidepresan (Speed Up)", "Mabel Matiz", track("Antidepresan - Sped Up", ["Mabel Matiz"]))).toBe(true);
+      expect(accepts("Song (Remix)", "Artist", track("Song - Remixed", ["Artist"]))).toBe(true);
+      expect(accepts("Song (Sped Up)", "Artist", track("Song (SpedUp)", ["Artist"]))).toBe(true);
+      expect(accepts("Song feat. X Remix", "Artist", track("Song feat. X Remix", ["Artist", "X"]))).toBe(true);
     });
 
     it("keeps live, acoustic, remastered and other dash suffixes", () => {
@@ -98,6 +106,27 @@ describe("acceptTrack", () => {
     it("matches keywords as whole words only", () => {
       expect(accepts("Remixtape", "Artist", track("Remixtape", ["Artist"]))).toBe(true);
       expect(accepts("Karaokeci", "Artist", track("Karaokeci - Live", ["Artist"]))).toBe(true);
+    });
+  });
+
+  describe("number tokens", () => {
+    it("rejects titles that differ only in their numbers", () => {
+      expect(accepts("Yalnızlık 1", "Artist", track("Yalnızlık 2", ["Artist"]))).toBe(false);
+      expect(accepts("Yalnızlık", "Artist", track("Yalnızlık 2", ["Artist"]))).toBe(false);
+      expect(accepts("Yalnızlık 2", "Artist", track("Yalnızlık", ["Artist"]))).toBe(false);
+      expect(accepts("Yalnızlık 1", "Artist", track("Yalnızlık 2 - Live", ["Artist"]))).toBe(false);
+      expect(accepts("Yalnızlık1", "Artist", track("Yalnızlık 2", ["Artist"]))).toBe(false);
+      expect(accepts("Uzun Şarkı 1...", "Artist", track("Uzun Şarkı 12", ["Artist"]))).toBe(false);
+    });
+
+    it("accepts the same numbers, spaced or not, and numbers only in a stripped suffix", () => {
+      expect(accepts("Yalnızlık 2", "Artist", track("Yalnızlık 2", ["Artist"]))).toBe(true);
+      expect(accepts("Yalnızlık2", "Artist", track("Yalnızlık 2", ["Artist"]))).toBe(true);
+      expect(accepts("Yalnizlik 2", "Artist", track("Yalnızlık 2 - Live", ["Artist"]))).toBe(true);
+      expect(accepts("Song", "Artist", track("Song - Remastered 2011", ["Artist"]))).toBe(true);
+      expect(accepts("Uzun Şarkı 1...", "Artist", track("Uzun Şarkı 1 Devam", ["Artist"]))).toBe(true);
+      // Sözcüğe gömülü rakam sayı belirteci değildir (üretim satırı `SIKINTILI1ŞEY`).
+      expect(accepts("SIKINTILIŞEY", "Şam", track("SIKINTILI1ŞEY", ["Şam"]))).toBe(true);
     });
   });
 
