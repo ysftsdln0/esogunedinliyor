@@ -1547,6 +1547,36 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page).toHaveURL(/\/panel\/giris$/);
   });
 
+  test("/panel/giris eski sekmede her giriş denemesinden sonra odak yenileme düğmesine gider", async ({ page }) => {
+    await page.goto("/panel/giris");
+    let staleLogins = 0;
+    await page.route("**/panel/giris", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.headers()["next-action"]) {
+        await route.fallback();
+        return;
+      }
+      staleLogins += 1;
+      // Yanıt gecikir: bekleyen durum (devre dışı düğme) ekrana yazılır ve odak düşer.
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 300));
+      await route.fulfill({
+        status: 409,
+        headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" },
+        body: "Server Action unavailable.",
+      });
+    });
+
+    const reload = page.getByTestId("stale-deploy-notice").getByRole("button", { name: "Sayfayı yenile" });
+    const submit = page.getByRole("button", { name: "Giriş yap" });
+    for (const attempt of [1, 2, 3]) {
+      await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+      await submit.click();
+      await expect.poll(() => staleLogins).toBe(attempt);
+      await expect(submit).toBeEnabled();
+      await expect(reload).toBeFocused();
+    }
+  });
+
   test("/panel eski sekmede işaretleme yapılırsa tek yenileme uyarısı görünür kalır ve odağı alır", async ({
     page,
   }) => {

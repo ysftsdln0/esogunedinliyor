@@ -19,10 +19,12 @@ export function AdminLoginForm() {
   );
   const staleButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Başarısız giriş eski sekmeyi gösterince odak "Sayfayı yenile"ye taşınır.
+  // Başarısız giriş eski sekmeyi gösterince odak "Sayfayı yenile"ye taşınır. `pending`
+  // bağımlılığı: yeniden "Giriş yap"ta durum aynı kalır (`"stale_deploy"`), ama devre dışı
+  // kalan düğme odağı düşürmüştür; her sonuçta yeniden taşınır.
   useEffect(() => {
-    if (state === "stale_deploy") staleButtonRef.current?.focus();
-  }, [state]);
+    if (!pending && state === "stale_deploy") staleButtonRef.current?.focus();
+  }, [state, pending]);
 
   return (
     <form
