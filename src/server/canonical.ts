@@ -164,9 +164,55 @@ function ellipsisPrefixMatches(rawTitle: string, spotifyTitleNorm: string): bool
 }
 
 /**
+ * Kabul edilen adayın sırası; küçük olan daha iyi. Önce başlık, sonra sanatçı
+ * karşılaştırılır, eşitlikte Spotify'ın sırası korunur.
+ *
+ * `titleTier` (u = kullanıcının normalize başlığı, karşılaştırmalar boşluksuz):
+ * - 0: Spotify adının tamamı (normalize) u ile aynı;
+ * - 1: Spotify adının çekirdeği (`baseTrackTitle`) u ile aynı;
+ * - 2: tamamı u'ya yakın (`close` ≥ eşik);
+ * - 3: çekirdeği u'ya yakın;
+ * - 4: yalnızca kısaltma (`...`/`…`) önek kuralı tutuyor.
+ *
+ * `artistTier`:
+ * - 0: kullanıcı tarafındaki bir sanatçı Spotify'ın birincil sanatçısına veya
+ *   künye satırının tamamına yakın;
+ * - 1: yalnızca künyedeki birincil olmayan bir sanatçıya yakın.
+ */
+export interface TrackMatchRank {
+  titleTier: 0 | 1 | 2 | 3 | 4;
+  artistTier: 0 | 1;
+}
+
+const withoutSpaces = (value: string) => value.replaceAll(" ", "");
+
+function titleTier(query: TrackQuery, title: string): TrackMatchRank["titleTier"] | null {
+  const user = query.titleNorm;
+  const full = normalizeName(title);
+  const core = normalizeName(baseTrackTitle(title));
+  if (withoutSpaces(user) === withoutSpaces(full)) return 0;
+  if (withoutSpaces(user) === withoutSpaces(core)) return 1;
+  if (similar(user, full)) return 2;
+  if (similar(user, core)) return 3;
+  if (ellipsisPrefixMatches(query.title, full)) return 4;
+  return null;
+}
+
+function artistTier(query: TrackQuery, primaryArtist: string, credited: readonly string[]): TrackMatchRank["artistTier"] | null {
+  const userArtists = [...new Set([normalizeName(query.artist), ...artistPartsNorm(query.artist)])]
+    .filter((name) => name !== "");
+  const matchesAny = (names: string[]) => names.filter((name) => name !== "")
+    .some((spotify) => userArtists.some((user) => similar(user, spotify)));
+  if (matchesAny([normalizeName(primaryArtist), normalizeName(credited.join(", "))])) return 0;
+  if (matchesAny(credited.map(normalizeName))) return 1;
+  return null;
+}
+
+/**
  * Şarkı adı ve Spotify'daki sanatçılar, kullanıcının girdiğiyle yeterince
- * yakın değilse aday (spotify_id, kapak) kullanılmaz. Her karşılaştırma boşluğa
- * duyarsızdır (`close`).
+ * yakın değilse aday (spotify_id, kapak) kullanılmaz (`null`); kabul edilirse
+ * adaylar arasında seçim için sırası (`TrackMatchRank`) döner. Her karşılaştırma
+ * boşluğa duyarsızdır (`close`).
  *
  * Başlık: Spotify adının tamamı veya çekirdeği (`baseTrackTitle`) yakın olmalı.
  * Kullanıcının başlığı `...`/`…` ile bitiyorsa ayrıca: işaretsiz hâli (normalize,
@@ -178,21 +224,38 @@ function ellipsisPrefixMatches(rawTitle: string, spotifyTitleNorm: string): bool
  * sanatçı) yakın olmalı. Birincil olmayan, künyede adı geçen sanatçı da kabul
  * edilir: kullanıcılar gerçek verilerde yalnızca ikinci sanatçıyı yazabiliyor.
  */
-export function acceptTrack(query: TrackQuery, item: CatalogTrack): boolean {
+export function trackMatchRank(query: TrackQuery, item: CatalogTrack): TrackMatchRank | null {
   const { title, primaryArtist, artists: credited } = item;
-  if (primaryArtist === null || credited.length === 0) return false;
+  if (primaryArtist === null || credited.length === 0) return null;
 
-  const spotifyTitle = normalizeName(title);
-  const titleMatches = similar(query.titleNorm, spotifyTitle)
-    || similar(query.titleNorm, normalizeName(baseTrackTitle(title)))
-    || ellipsisPrefixMatches(query.title, spotifyTitle);
-  if (!titleMatches) return false;
+  const titleRank = titleTier(query, title);
+  if (titleRank === null) return null;
+  const artistRank = artistTier(query, primaryArtist, credited);
+  if (artistRank === null) return null;
+  return { titleTier: titleRank, artistTier: artistRank };
+}
 
-  const userArtists = [...new Set([normalizeName(query.artist), ...artistPartsNorm(query.artist)])]
-    .filter((name) => name !== "");
-  const spotifyArtists = [normalizeName(credited.join(", ")), ...credited.map(normalizeName)]
-    .filter((name) => name !== "");
-  return userArtists.some((user) => spotifyArtists.some((spotify) => similar(user, spotify)));
+/** Aday kabul ediliyor mu (`trackMatchRank` bir sıra veriyor mu). */
+export function acceptTrack(query: TrackQuery, item: CatalogTrack): boolean {
+  return trackMatchRank(query, item) !== null;
+}
+
+/** `a` adayı `b`'den önce mi gelir: önce başlık, sonra sanatçı sırası. */
+function ranksBefore(a: TrackMatchRank, b: TrackMatchRank): boolean {
+  return a.titleTier !== b.titleTier ? a.titleTier < b.titleTier : a.artistTier < b.artistTier;
+}
+
+/**
+ * Tek arama sonucundaki kabul edilen adaylardan en iyi sıralısı; eşitlikte
+ * Spotify'ın önce döndürdüğü. Kabul edilen yoksa `null`.
+ */
+function bestCatalogTrack(query: TrackQuery, items: readonly CatalogTrack[]): CatalogTrack | null {
+  let best: { item: CatalogTrack; rank: TrackMatchRank } | null = null;
+  for (const item of items) {
+    const rank = trackMatchRank(query, item);
+    if (rank !== null && (best === null || ranksBefore(rank, best.rank))) best = { item, rank };
+  }
+  return best?.item ?? null;
 }
 
 /** Tek Spotify şarkı araması; önizleme önbellekli, diğerleri doğrudan katalog kullanır. */
@@ -207,10 +270,11 @@ export interface TrackMatch {
 /**
  * Gönderim, yeniden eşleştirme ve önizlemenin ortak Spotify şarkı araması:
  * 1) alan süzgeçli arama; `unavailable` ise geri dönülür (yedeğe geçilmez);
- * 2) adaylardan `acceptTrack`'in kabul ettiği ilki bulunur;
+ * 2) kabul edilen adaylardan en iyi sıralısı seçilir (`bestCatalogTrack`); sıralama
+ *    yalnızca seçer, aday elemez;
  * 3) yoksa serbest metin araması (`<ad> <sanatçı>`); `unavailable` ise geri
  *    dönülür, böylece yeniden eşleştirme satırı işaretlemez, önizleme önbelleğe almaz;
- * 4) kabul edilen ilk aday, yoksa `not_found`.
+ * 4) yedek listede de en iyi sıralı aday, yoksa `not_found`.
  * Başlığın sonundaki `...`/`…` iki aramada da atılır.
  */
 export async function findCatalogTrack(search: TrackSearcher, query: TrackQuery): Promise<TrackMatch> {
@@ -220,7 +284,7 @@ export async function findCatalogTrack(search: TrackSearcher, query: TrackQuery)
     const result = await search({ kind, title, artist: query.artist });
     if (result.status === "unavailable") return { lookup: result, rejected };
     if (result.status === "not_found") continue;
-    const accepted = result.item.find((item) => acceptTrack(query, item));
+    const accepted = bestCatalogTrack(query, result.item);
     if (accepted) return { lookup: { status: "found", item: accepted }, rejected: false };
     rejected = true;
   }

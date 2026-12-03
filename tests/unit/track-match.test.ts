@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   acceptTrack, artistPartsNorm, baseTrackTitle, findCatalogTrack, hasTrailingEllipsis, stripTrailingEllipsis,
-  type TrackSearcher,
+  trackMatchRank, type TrackSearcher,
 } from "../../src/server/canonical";
 import { normalizeName } from "../../src/server/normalize";
 import {
@@ -147,11 +147,77 @@ describe("findCatalogTrack", () => {
     expect(search).toHaveBeenCalledTimes(2);
   });
 
-  it("returns the first accepted candidate without a text search", async () => {
-    const other = track("muamma", ["Lil Zey"], "sp-other");
-    const search = fake(found(wrong, track("Kuzu Kuzu", ["Lil Zey"]), right, other), unavailable);
-    expect(await findCatalogTrack(search, muamma)).toEqual({ lookup: { status: "found", item: right }, rejected: false });
+  it("picks the best ranked accepted candidate, not the first, without a text search", async () => {
+    const exact = track("muamma", ["Lil Zey"], "sp-exact");
+    const search = fake(found(wrong, track("Kuzu Kuzu", ["Lil Zey"]), right, exact), unavailable);
+    expect(await findCatalogTrack(search, muamma)).toEqual({ lookup: { status: "found", item: exact }, rejected: false });
     expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Spotify's order between equally ranked candidates", async () => {
+    const first = track("muamma", ["Lil Zey"], "sp-first");
+    const second = track("muamma", ["Lil Zey"], "sp-second");
+    expect((await findCatalogTrack(fake(found(first, second), unavailable), muamma)).lookup)
+      .toEqual({ status: "found", item: first });
+  });
+
+  /** Kullanıcı girdisi, Spotify'ın sırasıyla adaylar ve seçilmesi gereken adayın kimliği. */
+  const reviewerCases: [title: string, artist: string, candidates: CatalogTrack[], expected: string][] = [
+    ["Fam", "Motive", [track("Fam - Remix", ["Motive"], "remix"), track("Fam", ["Motive"], "fam")], "fam"],
+    ["Antidepresan", "Mabel Matiz", [
+      track("Antidepresan - Speed Up", ["Mabel Matiz"], "speed"), track("Antidepresan", ["Mabel Matiz"], "antidepresan"),
+    ], "antidepresan"],
+    ["Yalnız...", "Sezen Aksu", [
+      track("Yalnızlık Senfonisi", ["Sezen Aksu"], "senfoni"), track("Yalnız", ["Sezen Aksu"], "yalniz"),
+    ], "yalniz"],
+    ["Intro", "Ceza", [track("Intro", ["Sagopa Kajmer", "Ceza"], "featured"), track("Intro", ["Ceza"], "ceza")], "ceza"],
+  ];
+
+  it.each(reviewerCases)("picks the right candidate for %s / %s", async (title, artist, candidates, expected) => {
+    const { lookup } = await findCatalogTrack(fake(found(...candidates), unavailable), query(title, artist));
+    expect(lookup.status === "found" ? lookup.item.spotifyId : lookup.status).toBe(expected);
+  });
+
+  it("ranks title tiers: exact full, exact core, close full, close core, ellipsis prefix", async () => {
+    const shortened = query("Rodman Dennis...", "Motive");
+    const byTier = [
+      track("Rodman Dennis", ["Motive"], "tier0"),
+      track("Rodman Dennis - 2023 Version", ["Motive"], "tier1"),
+      track("Rodman Denis", ["Motive"], "tier2"),
+      track("Rodman Denis - Live Version", ["Motive"], "tier3"),
+      track("Rodman Dennis Kurtuluş Yolu Remastered", ["Motive"], "tier4"),
+    ];
+    expect(byTier.map((item) => trackMatchRank(shortened, item)?.titleTier)).toEqual([0, 1, 2, 3, 4]);
+    // Kötüden iyiye sıralı listede en iyisi seçilir; en iyisi çıkarıldıkça bir sonraki kademe kazanır.
+    for (let best = 0; best < byTier.length; best += 1) {
+      const candidates = byTier.slice(best).reverse();
+      const { lookup } = await findCatalogTrack(fake(found(...candidates), unavailable), shortened);
+      expect(lookup).toEqual({ status: "found", item: byTier[best] });
+    }
+  });
+
+  it("ranks the title before the artist: an exact title with a featured artist beats a primary-artist live version", async () => {
+    const live = track("Intro - Live", ["Ceza"], "live");
+    const featured = track("Intro", ["Sagopa Kajmer", "Ceza"], "featured");
+    const intro = query("Intro", "Ceza");
+    expect(trackMatchRank(intro, live)).toEqual({ titleTier: 1, artistTier: 0 });
+    expect(trackMatchRank(intro, featured)).toEqual({ titleTier: 0, artistTier: 1 });
+    expect((await findCatalogTrack(fake(found(live, featured), unavailable), intro)).lookup)
+      .toEqual({ status: "found", item: featured });
+  });
+
+  it("accepts a featured-only artist match in the fielded list without a text search", async () => {
+    const mertel = track("Mertel Kasetçilik", ["Farazi", "Kayra"], "mertel");
+    expect(trackMatchRank(query("Mertel Kasetçilik", "Kayra"), mertel)).toEqual({ titleTier: 0, artistTier: 1 });
+    const search = fake(found(mertel), found(track("Mertel Kasetçilik", ["Kayra"], "text")));
+    expect((await findCatalogTrack(search, query("Mertel Kasetçilik", "Kayra"))).lookup).toEqual({ status: "found", item: mertel });
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("ranks a whole credit line match like a primary artist match", () => {
+    const itsUp = track("It's Up (feat. Young Thug & 21 Savage)", ["Drake", "Young Thug", "21 Savage"]);
+    expect(trackMatchRank(query("It's Up", "Drake / Young Thug / 21 Savage"), itsUp)?.artistTier).toBe(0);
+    expect(trackMatchRank(query("It's Up", "Young Thug"), itsUp)?.artistTier).toBe(1);
   });
 
   it("stops without a text search when the fielded search is unavailable", async () => {
