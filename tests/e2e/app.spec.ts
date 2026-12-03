@@ -10,7 +10,7 @@ import {
   type Locator,
   type Page,
   type Request,
-} from "@playwright/test";
+} from "./fixtures";
 import { PERSONAL_CARD_PATH } from "./reveal-fixture";
 import {
   expectRecordedShareValid,

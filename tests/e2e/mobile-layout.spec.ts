@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { PERSONAL_CARD_PATH } from "./reveal-fixture";
 
 const WIDTHS = [320, 360, 375, 390, 414, 768, 1024] as const;

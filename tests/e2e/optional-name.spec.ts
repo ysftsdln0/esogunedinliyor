@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page, type Response } from "@playwright/test";
+import { expect, test, type Browser, type Page, type Response } from "./fixtures";
 
 /**
  * İsteğe bağlı ad / soyad: yükleme formunda girilir, yalnızca yönetici panelinde
