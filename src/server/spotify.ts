@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getSpotifyCredentials, isMockExternalEnabled } from "./config";
 import { COVER_SOURCE_HOST, isAllowedCoverSource } from "./covers";
 import { sha256 } from "./crypto";
+import { logNotice } from "./log";
 
 export interface CatalogArtist {
   spotifyId: string;
@@ -45,6 +46,11 @@ export interface MusicCatalog {
   searchArtist(name: string): Promise<CatalogLookup<CatalogArtist>>;
   /** Spotify'ın sırasıyla en fazla `TRACK_SEARCH_LIMIT` aday; boş liste `not_found`. */
   searchTracks(search: TrackSearch): Promise<CatalogLookup<CatalogTrack[]>>;
+  /**
+   * Spotify `429` sonrası engel bitişi (epoch ms); engel yoksa `null`. Engel
+   * sürerken her arama ağa çıkmadan `unavailable` döner. Salt okunur.
+   */
+  blockedUntil(): number | null;
 }
 
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
@@ -93,6 +99,26 @@ export function trackSearchQuery({ kind, title, artist }: TrackSearch): string {
   return `${title} ${artist}`.replaceAll('"', " ").replace(/\s+/gu, " ").trim();
 }
 
+/** `429` yanıtında `Retry-After` yoksa engel süresi. */
+export const SPOTIFY_BLOCK_DEFAULT_MS = 30_000;
+/** Engel süresi bu aralığa sıkıştırılır (geçmiş tarih veya `0` en az 1 sn; en fazla 24 saat). */
+export const SPOTIFY_BLOCK_MIN_MS = 1_000;
+export const SPOTIFY_BLOCK_MAX_MS = 24 * 60 * 60_000;
+/** Spotify'ın geliştirici hesabı kotası dolduğunda `error.reason` değeri. */
+export const SPOTIFY_QUOTA_EXCEEDED = "QUOTA_EXCEEDED";
+
+const rateLimitBody = z.object({ error: z.object({ reason: z.string() }) });
+
+/** `429` gövdesindeki `error.reason`; gövde JSON değilse veya okunamazsa `null`. */
+async function rateLimitReason(response: Response): Promise<string | null> {
+  try {
+    const parsed = rateLimitBody.safeParse(JSON.parse(await response.text()));
+    return parsed.success ? parsed.data.error.reason : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Geçici hatalarda (429, 5xx, ağ/zaman aşımı) yeniden deneme. Gönderim akışı
  * kullanmaz (kullanıcı beklemez, hata `unavailable` olur); yalnızca arka plandaki
@@ -103,7 +129,10 @@ export interface CatalogRetryOptions {
   retries: number;
   /** `Retry-After` yoksa ilk bekleme; her denemede ikiye katlanır. */
   baseDelayMs: number;
-  /** Tek beklemenin üst sınırı (`Retry-After` dahil). */
+  /**
+   * Tek beklemenin üst sınırı. `Retry-After` bundan uzunsa veya neden
+   * `QUOTA_EXCEEDED` ise beklenmez, yeniden denenmez: katalog engellenir.
+   */
   maxDelayMs: number;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -119,13 +148,18 @@ export function retryAfterMs(header: string | null, nowMs: number): number | nul
   return Number.isNaN(date) ? null : Math.max(0, date - nowMs);
 }
 
-function isTransientStatus(status: number): boolean {
-  return status === 429 || status >= 500;
-}
-
 /**
  * Client credentials akışı: token bellekte önbelleğe alınır, süresi dolmadan
  * yenilenir. Kullanıcı verisine erişilmez; yalnızca katalog araması yapılır.
+ *
+ * Kota koruması: token veya arama ucundan gelen her `429` katalogu
+ * `Retry-After` kadar (yoksa 30 sn; 1 sn–24 saat aralığında) engeller. Engel
+ * sürerken aramalar token isteği dahil hiç ağa çıkmadan `unavailable` döner.
+ * Spotify'ın geliştirme modu kotası geliştirici hesabı başınadır; engelde
+ * istek göndermeye devam etmek yalnızca kotayı yakar. Her yeni engel bir kez
+ * günlüğe yazılır (`spotify_blocked`: neden ve bekleme saniyesi).
+ * Yeniden deneme modunda kısa `429` (bekleme ≤ `maxDelayMs`) beklenip yeniden
+ * denenir; `QUOTA_EXCEEDED` veya daha uzun bekleme beklenmeden engellenir.
  */
 export function createSpotifyCatalog(
   credentials: { clientId: string; clientSecret: string },
@@ -135,26 +169,54 @@ export function createSpotifyCatalog(
   const retry = options.retry ?? null;
   const sleep = retry?.sleep ?? defaultSleep;
   const baseFetch = options.fetchImpl ?? fetch;
+  /** Engel bitişi (epoch ms); geçmişteyse engel yok. */
+  let blockedUntilMs = 0;
+
+  const isBlocked = () => now() < blockedUntilMs;
+
+  /** Engeli uzatır (kısaltmaz); yalnızca engelsiz durumdan geçişte günlüğe yazar. */
+  function block(hintedMs: number | null, reason: string | null): void {
+    const current = now();
+    const waitMs = Math.min(Math.max(hintedMs ?? SPOTIFY_BLOCK_DEFAULT_MS, SPOTIFY_BLOCK_MIN_MS), SPOTIFY_BLOCK_MAX_MS);
+    const isNew = blockedUntilMs <= current;
+    blockedUntilMs = Math.max(blockedUntilMs, current + waitMs);
+    if (isNew) logNotice("spotify_blocked", { reason, wait_s: Math.ceil(waitMs / 1000) });
+  }
 
   /**
    * `retry` verildiyse geçici hatalarda bekleyip yeniden dener; son yanıtı (veya
-   * son ağ hatasını) olduğu gibi döndürür. `retry` yoksa tek istek.
+   * son ağ hatasını) olduğu gibi döndürür. `retry` yoksa tek istek. Yeniden
+   * denenmeyen her `429` katalogu engeller (bkz. `block`).
    */
   async function fetchImpl(input: Parameters<typeof fetch>[0], init: () => RequestInit): Promise<Response> {
     const attempts = 1 + (retry?.retries ?? 0);
     for (let attempt = 1; ; attempt += 1) {
+      const backoffMs = retry ? Math.min(retry.baseDelayMs * 2 ** (attempt - 1), retry.maxDelayMs) : 0;
       let response: Response;
       try {
         response = await baseFetch(input, init());
       } catch (error) {
         if (!retry || attempt >= attempts) throw error;
-        await sleep(Math.min(retry.baseDelayMs * 2 ** (attempt - 1), retry.maxDelayMs));
+        await sleep(backoffMs);
         continue;
       }
-      if (!retry || attempt >= attempts || !isTransientStatus(response.status)) return response;
-      const hinted = retryAfterMs(response.headers.get("retry-after"), now());
+      if (response.status === 429) {
+        const hinted = retryAfterMs(response.headers.get("retry-after"), now());
+        const reason = await rateLimitReason(response);
+        const waitMs = retry && attempt < attempts && reason !== SPOTIFY_QUOTA_EXCEEDED
+          && (hinted === null || hinted <= retry.maxDelayMs)
+          ? hinted ?? backoffMs
+          : null;
+        if (waitMs === null) {
+          block(hinted, reason);
+          return response;
+        }
+        await sleep(waitMs);
+        continue;
+      }
+      if (!retry || attempt >= attempts || response.status < 500) return response;
       await response.body?.cancel().catch(() => {});
-      await sleep(Math.min(hinted ?? retry.baseDelayMs * 2 ** (attempt - 1), retry.maxDelayMs));
+      await sleep(backoffMs);
     }
   }
   let cached: { token: string; expiresAt: number } | null = null;
@@ -183,8 +245,10 @@ export function createSpotifyCatalog(
 
   async function search(query: string, type: "artist" | "track", limit: number): Promise<unknown | null> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      // Engel sürerken (başka bir istekte `429` gelmiş olabilir) token dahil hiçbir istek gitmez.
+      if (isBlocked()) return null;
       const accessToken = await token();
-      if (!accessToken) return null;
+      if (!accessToken || isBlocked()) return null;
       const url = new URL(SEARCH_URL);
       url.search = new URLSearchParams({ q: query, type, limit: String(limit), market: "TR" }).toString();
       const response = await fetchImpl(url, () => ({
@@ -201,7 +265,9 @@ export function createSpotifyCatalog(
   }
 
   return {
+    blockedUntil: () => (isBlocked() ? blockedUntilMs : null),
     async searchArtist(name) {
+      if (isBlocked()) return { status: "unavailable" };
       try {
         const body = await search(name, "artist", 1);
         if (body === null) return { status: "unavailable" };
@@ -215,6 +281,7 @@ export function createSpotifyCatalog(
       }
     },
     async searchTracks(query) {
+      if (isBlocked()) return { status: "unavailable" };
       try {
         const body = await search(trackSearchQuery(query), "track", TRACK_SEARCH_LIMIT);
         if (body === null) return { status: "unavailable" };
@@ -242,6 +309,7 @@ export function createSpotifyCatalog(
 export const unavailableCatalog: MusicCatalog = {
   async searchArtist() { return { status: "unavailable" }; },
   async searchTracks() { return { status: "unavailable" }; },
+  blockedUntil: () => null,
 };
 
 function mockId(kind: string, value: string): string {
@@ -278,16 +346,22 @@ export const mockCatalog: MusicCatalog = {
       }],
     };
   },
+  blockedUntil: () => null,
 };
 
 const globalCatalog = globalThis as typeof globalThis & { wrappedSpotifyCatalog?: MusicCatalog };
 
-/** Yeniden eşleştirmenin geçici hata politikası: 4 ek deneme, en fazla 30 sn bekleme. */
+/**
+ * Yeniden eşleştirmenin geçici hata politikası: 4 ek deneme, en fazla 30 sn
+ * bekleme. Daha uzun `Retry-After` veya `QUOTA_EXCEEDED` beklenmez: katalog
+ * engellenir ve eşleştirme durur (bkz. `rematchSpotify`).
+ */
 export const REMATCH_RETRY: Omit<CatalogRetryOptions, "sleep"> = { retries: 4, baseDelayMs: 1_000, maxDelayMs: 30_000 };
 
 /**
  * Yeniden eşleştirme (`covers:backfill`) için katalog. Gönderim akışından farklı
- * olarak 429/5xx/ağ hatalarında `Retry-After`'a uyarak bekleyip yeniden dener.
+ * olarak 5xx/ağ hatalarında ve kısa 429'da (`Retry-After` ≤ 30 sn) bekleyip
+ * yeniden dener. Önbelleksizdir: her satır Spotify'da güncel hâliyle aranır.
  * Spotify anahtarı yoksa (ve sahte mod kapalıysa) `null`: eşleştirme yapılamaz.
  */
 export function getRematchCatalog(): MusicCatalog | null {
@@ -296,6 +370,10 @@ export function getRematchCatalog(): MusicCatalog | null {
   return credentials ? createSpotifyCatalog(credentials, { retry: REMATCH_RETRY }) : null;
 }
 
+/**
+ * Önizleme ve gönderimin katalog tekili: Spotify engeli (`blockedUntil`) süreç
+ * genelinde paylaşılır.
+ */
 export function getMusicCatalog(): MusicCatalog {
   if (isMockExternalEnabled()) return mockCatalog;
   const credentials = getSpotifyCredentials();

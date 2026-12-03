@@ -59,10 +59,11 @@ const sampleInput = {
   tracks: [{ title: "Gülümse", artist: "Sezen Aksu" }],
 };
 
-function spyCatalog(base: MusicCatalog = mockCatalog) {
+function spyCatalog(base: Omit<MusicCatalog, "blockedUntil"> = mockCatalog) {
   return {
     searchArtist: vi.fn(base.searchArtist),
     searchTracks: vi.fn(base.searchTracks),
+    blockedUntil: () => null,
   } satisfies MusicCatalog;
 }
 
@@ -175,6 +176,7 @@ describe("cover preview fallbacks", () => {
 
   it("keeps not-found and mismatched names null", async () => {
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) {
         if (name === "Tarkan") return mockCatalog.searchArtist(name);
         if (name === "Yanlış Eşleşme") return mockCatalog.searchArtist("Tamamen Başka Biri");
@@ -258,6 +260,7 @@ describe("cover preview fallbacks", () => {
 
   it("answers within the budget when Spotify hangs", async () => {
     const hanging: MusicCatalog = {
+      blockedUntil: () => null,
       searchArtist: () => new Promise(() => {}),
       searchTracks: () => new Promise(() => {}),
     };
@@ -479,6 +482,7 @@ describe("cover preview limits", () => {
     let searching = () => {};
     const started = new Promise<void>((resolve) => { searching = resolve; });
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) { searching(); await gate; return mockCatalog.searchArtist(name); },
       searchTracks: mockCatalog.searchTracks,
     };

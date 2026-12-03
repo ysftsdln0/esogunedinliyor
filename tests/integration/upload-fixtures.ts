@@ -69,6 +69,7 @@ export function submitInput(overrides: Record<string, unknown> = {}, seed = 0) {
 export const unavailableCatalogStub: MusicCatalog = {
   async searchArtist() { return { status: "unavailable" }; },
   async searchTracks() { return { status: "unavailable" }; },
+  blockedUntil: () => null,
 };
 
 /**
@@ -100,6 +101,7 @@ const SPOTIFY_CREDIT_RESULTS: Record<string, CatalogTrack> = {
 
 /** Bu iki başlık için gerçek Spotify yanıtını, diğerleri için sahte kataloğu döndürür. */
 export const spotifyCreditCatalog: MusicCatalog = {
+  blockedUntil: () => null,
   searchArtist: mockCatalog.searchArtist,
   async searchTracks(search) {
     const item = SPOTIFY_CREDIT_RESULTS[search.title];
@@ -116,6 +118,7 @@ export const FALLBACK_TRACK = { title: "muamma", artist: "LilZey" };
 
 /** `FALLBACK_TRACK` için Spotify'ın gerçek davranışı; diğer satırlar sahte kataloğa düşer. */
 export const spotifyFallbackCatalog: MusicCatalog = {
+  blockedUntil: () => null,
   searchArtist: mockCatalog.searchArtist,
   async searchTracks(search) {
     if (search.title !== FALLBACK_TRACK.title || search.artist !== FALLBACK_TRACK.artist) return mockCatalog.searchTracks(search);

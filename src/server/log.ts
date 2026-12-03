@@ -29,6 +29,7 @@ export const LOG_CODES = [
   "cover_preview_failed",
   "image_read_failed",
   "gemini_free_tier_key",
+  "spotify_blocked",
 ] as const;
 export type LogCode = (typeof LOG_CODES)[number];
 
@@ -63,4 +64,23 @@ function sqlState(error: unknown): string | null {
 export function logError(code: LogCode, error: unknown): void {
   const state = sqlState(error);
   console.error(`[esoguwrapped] ${code} ${errorName(error)}${state ? ` sqlstate=${state}` : ""}`);
+}
+
+/** Bildirim alanı değeri: kısa tanımlayıcı metin; aksi hâlde `other` yazılır. */
+const SAFE_VALUE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+function noticeValue(value: string | number | null): string {
+  if (value === null) return "none";
+  if (typeof value === "number") return Number.isFinite(value) ? String(Math.round(value)) : "nan";
+  return SAFE_VALUE.test(value) ? value : "other";
+}
+
+/**
+ * Hata olmayan olay için tek satır günlük (ör. Spotify engeli). Yalnızca çağıranın
+ * seçtiği alan adları ve güvenli biçimli değerler yazılır; serbest metin `other` olur.
+ * Token, anahtar veya kullanıcı verisi buraya verilmez.
+ */
+export function logNotice(code: LogCode, fields: Readonly<Record<string, string | number | null>>): void {
+  const details = Object.entries(fields).map(([key, value]) => `${key}=${noticeValue(value)}`).join(" ");
+  console.warn(`[esoguwrapped] ${code}${details ? ` ${details}` : ""}`);
 }
