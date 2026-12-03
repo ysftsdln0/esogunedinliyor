@@ -224,6 +224,8 @@ describe.skipIf(!enabled)("real 2026 corpus metamorphic variants (local images)"
             const output = join(tempDir, `${variant.name}-${set}-${entry.file.replace(/\.[a-z]+$/i, "")}.${variant.ext}`);
             await variant.apply(resolve(LOCAL_DIR, set, entry.file), output);
             const image = await loadImageRgba(output);
+            // Varyant dosyası yüklendikten hemen sonra silinir: tam tur tüm varyantları diskte biriktirmez
+            rmSync(output, { force: true });
             const { result } = await recordImage(entry.file, image, worker, paddle, null);
             const results: FieldResult[] = compareEntry(entry, combineParsedPages([result.refined]));
             for (const r of results) {
