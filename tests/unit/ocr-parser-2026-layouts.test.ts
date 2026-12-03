@@ -243,7 +243,7 @@ describe("guards that keep wrong values out", () => {
         lines: [
           line("Dinleme Dakikası", 300, { x0: 200, x1: 600, height: 40 }),
           line("48.275", 360, { x0: 200, x1: 420, height: 70 }),
-          line("Favori sanatçınla 1.234 dakika birlikte", 470, { x0: 200, x1: 760 }),
+          line("1.234 dakikayı onunla birlikte geçirdin", 470, { x0: 200, x1: 760 }),
         ],
       },
     ]);

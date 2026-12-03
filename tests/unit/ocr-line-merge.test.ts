@@ -229,21 +229,24 @@ describe("mergeLineReadings", () => {
   });
 
   it("leaves a stem between x-height and cap height undecided (low), never 'ı' at high", () => {
-    const specs = word("Kalp", ["cap", "x", "cap", "desc"], 0).map((s) => (s.ch === "l" ? { ...s, width: 3 } : s));
+    const specs = word("Kale", ["cap", "x", "cap", "x"], 0).map((s) => (s.ch === "l" ? { ...s, width: 3 } : s));
     const { evidence: base, glyphs } = layout(specs);
-    // "l" gövdesi x-yüksekliği (20) ile büyük harf (30) arasında: 25 px
+    // "l" gövdesi x-yüksekliği (20) ile büyük harf (30) arasında: 25 px; komşular iki boy sınıfını
+    // da gösterir, yani karar boyun belirsizliğinden gelir
     const evidence: LineEvidence = {
       ...base,
       components: base.components.map((c, i) => (i === 2 ? { ...c, y0: 15 } : c)),
     };
     const l = glyphs[2];
     expect(dotTest(evidence, (l.x0 + l.x1) / 2)).toEqual({ dot: false, tall: null });
+    // Aynı satırda tam büyük harf boyundaki gövde uzun sayılır
+    expect(dotTest(base, (l.x0 + l.x1) / 2)).toEqual({ dot: false, tall: true });
     const merged = mergeLineReadings({
-      tesseract: reading("Kaip", glyphs),
-      paddle: reading("Kalp", glyphs),
+      tesseract: reading("Kaie", glyphs),
+      paddle: reading("Kale", glyphs),
       evidence,
     });
-    expect(merged).toMatchObject({ text: "Kalp", confidence: "low" });
+    expect(merged).toMatchObject({ text: "Kale", confidence: "low" });
   });
 
   it("keeps an undotted tall bar dispute (I vs l) at low confidence", () => {
