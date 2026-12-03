@@ -1,5 +1,5 @@
 import type { Page as TesseractPage, Worker as TesseractWorker } from "tesseract.js";
-import { OCR_ASSET_PATHS, OCR_LANGS, OCR_LIMITS } from "./assets";
+import { OCR_ASSET_PATHS, OCR_LANGS } from "./assets";
 import { preprocessImageFile } from "./preprocess";
 import {
   OcrError,
@@ -7,9 +7,14 @@ import {
   type OcrDraft,
   type OcrLine,
   type OcrPage,
+  type OcrWord,
   type RunOcrOptions,
 } from "./types";
-import { parseWrappedOcr } from "./wrapped-parser";
+import type { PaddleRecognizer, TesseractImageRecognizer } from "./line-engines";
+import { loadBrowserPaddle } from "./paddle-runtime";
+import { createLiveLineReader, recognizePagePasses } from "./pipeline";
+import { refineParsedPage } from "./refine";
+import { combineParsedPages, parseWrappedPage, type ParsedPage } from "./wrapped-parser";
 
 const ABORTED_MESSAGE = "Görsel okuma iptal edildi.";
 const NO_FILES_MESSAGE = "Okunacak ekran görüntüsü seçilmedi.";
@@ -24,6 +29,19 @@ interface TesseractWordLike {
   text: string;
   confidence: number;
   bbox: OcrBbox;
+  symbols?: readonly { text: string; bbox: OcrBbox }[] | null;
+}
+
+function toOcrWord(word: TesseractWordLike): OcrWord {
+  const symbols = Array.isArray(word.symbols)
+    ? word.symbols.map((symbol) => ({ text: symbol.text, x0: symbol.bbox.x0, x1: symbol.bbox.x1 }))
+    : undefined;
+  return {
+    text: word.text.replace(/\r?\n/g, " ").trim(),
+    confidence: Number.isFinite(word.confidence) ? word.confidence : 0,
+    bbox: { x0: word.bbox.x0, y0: word.bbox.y0, x1: word.bbox.x1, y1: word.bbox.y1 },
+    ...(symbols && symbols.length > 0 ? { symbols } : {}),
+  };
 }
 
 const WIDE_GAP_HEIGHT_RATIO = 1.5;
@@ -168,6 +186,7 @@ function wordsToLine(group: WordGroup): OcrLine {
       ? Math.min(meanConfidence, DROPPED_WORD_CONFIDENCE_CAP)
       : meanConfidence,
     bbox: { x0, y0, x1, y1 },
+    words: words.map(toOcrWord),
   };
 }
 
@@ -223,6 +242,9 @@ export function tesseractPageToOcrPage(
             lines.push(...segments);
             continue;
           }
+          const lineWords = words
+            .filter((word) => word.text.replace(/\r?\n/g, " ").trim().length > 0)
+            .map(toOcrWord);
           lines.push({
             text,
             confidence: Number.isFinite(line.confidence) ? line.confidence : 0,
@@ -232,6 +254,7 @@ export function tesseractPageToOcrPage(
               x1: line.bbox.x1,
               y1: line.bbox.y1,
             },
+            ...(lineWords.length > 0 ? { words: lineWords } : {}),
           });
         }
       }
@@ -256,62 +279,7 @@ export function tesseractPageToOcrPage(
 }
 
 /** Sıra konumunu korumak için bırakılan boş yuvalar (`""`) sayılmaz */
-function filledCount(values: readonly string[]): number {
-  return values.filter((value) => value.length > 0).length;
-}
-
-export function draftQualityScore(draft: OcrDraft): number {
-  if (draft.recognizedCards.length === 0) return 0;
-  let score = draft.recognizedCards.length * 10;
-  for (const artist of draft.topArtists) {
-    if (artist.value.length === 0) continue;
-    score += artist.confidence === "high" ? 10 : 5;
-  }
-  for (const track of draft.topTracks) {
-    if (track.title.length === 0) continue;
-    score += track.confidence === "high" ? 10 : 5;
-    if (track.artist !== null) score += 6;
-  }
-  if (draft.minutes !== null) {
-    score += draft.minutes.confidence === "high" ? 15 : 8;
-  }
-  if (draft.topGenre !== null) {
-    score += draft.topGenre.confidence === "high" ? 12 : 6;
-  }
-  return score;
-}
-
-export function shouldRunColorSecondPass(draft: OcrDraft): boolean {
-  if (draft.recognizedCards.length === 0) {
-    return true;
-  }
-  // Tek liste kartında beşten az sıra okunduysa ya da arada boş sıra kaldıysa (ör. sıra rakamı kapak
-  // yanında kayboldu) ikinci geçişi de dene; puanı yüksek olan seçilir. Yalnız düşük güvenli öğe ikinci
-  // geçişi tetiklemez: tüm sıralar dolu olduğunda ikinci geçiş sırayı düzeltemez, düşük donanımlı
-  // telefonda yalnız süre ekler.
-  const weakDedicatedList =
-    (draft.recognizedCards.includes("top_artists") &&
-      filledCount(draft.topArtists.map((item) => item.value)) < OCR_LIMITS.maxListItems) ||
-    (draft.recognizedCards.includes("top_tracks") &&
-      filledCount(draft.topTracks.map((item) => item.title)) < OCR_LIMITS.maxListItems);
-  if (weakDedicatedList) return true;
-  if (draft.recognizedCards.includes("summary")) {
-    const incompleteSummary =
-      filledCount(draft.topArtists.map((item) => item.value)) < 3 ||
-      filledCount(draft.topTracks.map((item) => item.title)) < 3 ||
-      draft.minutes === null ||
-      draft.topGenre === null;
-    if (incompleteSummary) return true;
-  }
-
-  const confidences = [
-    ...draft.topArtists.filter((a) => a.value.length > 0).map((a) => a.confidence),
-    ...draft.topTracks.filter((t) => t.title.length > 0).map((t) => t.confidence),
-    ...(draft.minutes ? [draft.minutes.confidence] : []),
-    ...(draft.topGenre ? [draft.topGenre.confidence] : []),
-  ];
-  return confidences.length > 0 && confidences.every((c) => c === "low");
-}
+export { draftQualityScore, shouldRunColorSecondPass } from "./scoring";
 
 type TesseractNamespace = typeof import("tesseract.js");
 type TesseractDynamicImport = Partial<TesseractNamespace> & {
@@ -369,6 +337,7 @@ export async function runOcr(files: File[], opts: RunOcrOptions): Promise<OcrDra
   let progressFloor = 0;
   let progressCeiling = 1;
   let lastReportedRatio = 0;
+  let refineSteps = 0;
 
   const reportProgress = (imageIndex: number, ratio: number): void => {
     const clamped = clampRatio(ratio);
@@ -403,6 +372,13 @@ export async function runOcr(files: File[], opts: RunOcrOptions): Promise<OcrDra
     rejectWorkerError = reject;
   });
   workerErrorPromise.catch(() => {});
+
+  // Paddle tanıyıcısı Tesseract ile paralel yüklenir; yüklenemezse (eski tarayıcı, ağ hatası)
+  // akış Tesseract-tek moduna düşer ve tüm alanlar düşük güvenli kalır
+  const paddlePromise: Promise<PaddleRecognizer | null> =
+    typeof window === "undefined"
+      ? Promise.resolve(null)
+      : loadBrowserPaddle(signal).catch(() => null);
 
   try {
     let createWorkerFn: TesseractNamespace["createWorker"];
@@ -456,7 +432,17 @@ export async function runOcr(files: File[], opts: RunOcrOptions): Promise<OcrDra
       throw new OcrError("worker_init_failed", WORKER_INIT_FAILED_MESSAGE, { cause: err });
     }
 
-    const pages: OcrPage[] = [];
+    const activeWorker: TesseractWorker = worker;
+    const parsedPages: ParsedPage[] = [];
+    const lineRecognizer: TesseractImageRecognizer = async (png, params) => {
+      const blob = new Blob([png.slice().buffer], { type: "image/png" });
+      const result = await Promise.race([
+        activeWorker.recognize(blob, { ...params }, { text: true, blocks: true }),
+        abortPromise,
+        workerErrorPromise,
+      ]);
+      return result.data;
+    };
 
     for (let i = 0; i < files.length; i += 1) {
       if (signal.aborted) {
@@ -475,52 +461,76 @@ export async function runOcr(files: File[], opts: RunOcrOptions): Promise<OcrDra
       }
 
       if (!prepared) {
-        pages.push({ lines: [] });
+        parsedPages.push(parseWrappedPage({ lines: [] }));
         reportProgress(i, 1);
         continue;
       }
 
-      progressCeiling = prepared.secondPassVariant !== null ? 0.72 : 0.95;
+      progressCeiling = prepared.secondPassVariant !== null ? 0.45 : 0.6;
       reportProgress(i, 0.05);
 
-      let chosenPage: OcrPage;
+      let parsed: ParsedPage;
       try {
-        const pass1Result = await Promise.race([
-          worker.recognize(prepared.primary, {}, { text: true, blocks: true }),
-          abortPromise,
-          workerErrorPromise,
-        ]);
+        const { chosen } = await recognizePagePasses({
+          primary: async () => {
+            const result = await Promise.race([
+              activeWorker.recognize(prepared.primary, {}, { text: true, blocks: true }),
+              abortPromise,
+              workerErrorPromise,
+            ]);
+            return tesseractPageToOcrPage(result.data, prepared.width, prepared.height);
+          },
+          secondary:
+            prepared.secondPassVariant === null
+              ? null
+              : async () => {
+                  const secondaryBlob = await Promise.race([prepared.createSecondary(), abortPromise]);
+                  const result = await Promise.race([
+                    activeWorker.recognize(secondaryBlob, {}, { text: true, blocks: true }),
+                    abortPromise,
+                    workerErrorPromise,
+                  ]);
+                  return tesseractPageToOcrPage(result.data, prepared.width, prepared.height);
+                },
+          onSecondaryStart: () => {
+            if (signal.aborted) throw createAbortError();
+            progressFloor = 0.46;
+            progressCeiling = 0.6;
+          },
+        });
+        parsed = parseWrappedPage(chosen);
 
-        const page1 = tesseractPageToOcrPage(pass1Result.data, prepared.width, prepared.height);
-        const draft1 = parseWrappedOcr([page1]);
-        chosenPage = page1;
-
-        // İkinci geçiş: renkli görselde renk vurgusu, birinci geçiş maskelediyse maskesiz biçim
-        // (bkz. `selectSecondPassVariant`); görsel başına en fazla iki Tesseract geçişi
-        if (prepared.secondPassVariant !== null && shouldRunColorSecondPass(draft1)) {
-          if (signal.aborted) {
-            throw createAbortError();
-          }
-          progressFloor = 0.74;
-          progressCeiling = 0.98;
-          const secondaryBlob = await Promise.race([prepared.createSecondary(), abortPromise]);
-          const pass2Result = await Promise.race([
-            worker.recognize(secondaryBlob, {}, { text: true, blocks: true }),
+        // Alan kırpmalarını orijinal görselden iki motorla yeniden oku. Paddle yüklenemediyse
+        // yalnız Tesseract okur; birleştirme tek motorlu sonucu hiçbir zaman yüksek güvenli saymaz.
+        if (parsed.cardKind !== null) {
+          progressFloor = 0.6;
+          progressCeiling = 0.6;
+          reportProgress(i, 0.6);
+          const paddle = await Promise.race([paddlePromise, abortPromise]);
+          const reader = createLiveLineReader(prepared.original, {
+            tesseract: lineRecognizer,
+            paddle,
+          });
+          parsed = await Promise.race([
+            refineParsedPage(parsed, {
+              readLine: async (box) => {
+                const reading = await reader.readLine(box);
+                refineSteps += 1;
+                reportProgress(i, 0.6 + 0.38 * (1 - 1 / (1 + refineSteps / 4)));
+                return reading;
+              },
+              readRankDigit: (box) => reader.readRankDigit(box),
+            }),
             abortPromise,
-            workerErrorPromise,
           ]);
-          const page2 = tesseractPageToOcrPage(pass2Result.data, prepared.width, prepared.height);
-          const draft2 = parseWrappedOcr([page2]);
-          if (draftQualityScore(draft2) > draftQualityScore(draft1)) {
-            chosenPage = page2;
-          }
+          refineSteps = 0;
         }
       } catch (err) {
         if (err instanceof OcrError) throw err;
         throw new OcrError("ocr_failed", OCR_FAILED_MESSAGE, { cause: err });
       }
 
-      pages.push(chosenPage);
+      parsedPages.push(parsed);
       reportProgress(i, 1);
     }
 
@@ -528,9 +538,10 @@ export async function runOcr(files: File[], opts: RunOcrOptions): Promise<OcrDra
       throw createAbortError();
     }
 
-    return parseWrappedOcr(pages);
+    return combineParsedPages(parsedPages);
   } finally {
     signal.removeEventListener("abort", handleAbort);
+    void paddlePromise.then((paddle) => paddle?.release()).catch(() => {});
     activeImageIndex = -1;
     if (worker) {
       const toTerminate = worker;
