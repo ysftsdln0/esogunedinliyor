@@ -82,8 +82,6 @@ export async function runImageRead({
   onProgress,
   deps = BROWSER_READ_RUN_DEPS,
 }: ReadRunOptions): Promise<ReadRunOutcome> {
-  // Okuma sürerken bot doğrulaması modülü de insin: 3. adım açıldığında çoğunlukla hazırdır.
-  preload(deps.loadBotCheck);
   const isCurrent = () => !controller.signal.aborted && isLatestRun();
   const setStatus = (id: string, status: SelectedImageStatus) => onStatuses(new Map([[id, status]]));
 
@@ -105,6 +103,10 @@ export async function runImageRead({
 
   if (heicStatuses.size > 0) onStatuses(heicStatuses);
   if (readableEntries.length === 0) return { kind: "heic_only" };
+
+  // Okuma sürerken bot doğrulaması modülü de insin: 3. adım açıldığında çoğunlukla hazırdır.
+  // Yalnız HEIC seçildiyse (okuma başlamaz) ya da okuma başlık denetiminde durduysa inmez.
+  preload(deps.loadBotCheck);
 
   const total = readableEntries.length;
   onProgress(0, total);

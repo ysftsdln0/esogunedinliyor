@@ -420,13 +420,54 @@ describe("read run: fatal error", () => {
 describe("bot check preload", () => {
   const readable = page({ topArtists: ["Kuzey Rüzgarı"] });
 
-  it("starts loading the bot check module as soon as the read starts, without waiting for it", async () => {
-    const { deps, reads } = fakeReader({ "a.jpg": readable });
+  it("starts loading the bot check module before the first image is sent, without waiting for it", async () => {
+    const { deps } = fakeReader({ "a.jpg": readable });
     const loadBotCheck = vi.fn(() => new Promise<unknown>(() => undefined));
-    const started = run([image("a")], new Map(), { ...deps, loadBotCheck });
+    const preloadedBeforeRead: boolean[] = [];
+    const { outcome } = await run([image("a")], new Map(), {
+      ...deps,
+      loadBotCheck,
+      read: (blob, signal) => {
+        preloadedBeforeRead.push(loadBotCheck.mock.calls.length === 1);
+        return deps.read(blob, signal);
+      },
+    });
+    expect(preloadedBeforeRead).toEqual([true]);
     expect(loadBotCheck).toHaveBeenCalledOnce();
+    expect(outcome.kind).toBe("review");
+  });
+
+  it("preloads when every readable image comes from the cache (step 3 opens right away)", async () => {
+    const { deps, reads } = fakeReader({});
+    const loadBotCheck = vi.fn(async () => undefined);
+    const { outcome } = await run([image("a")], new Map([["a", readable]]), { ...deps, loadBotCheck });
     expect(reads).toEqual([]);
-    expect((await started).outcome.kind).toBe("review");
+    expect(outcome.kind).toBe("review");
+    expect(loadBotCheck).toHaveBeenCalledOnce();
+  });
+
+  it("does not preload when only HEIC images are selected", async () => {
+    const { deps, reads } = fakeReader({});
+    const loadBotCheck = vi.fn(async () => undefined);
+    const { outcome } = await run([image("a", "a.heic"), image("b", "b.heic")], new Map(), { ...deps, loadBotCheck });
+    expect(outcome).toEqual({ kind: "heic_only" });
+    expect(reads).toEqual([]);
+    expect(loadBotCheck).not.toHaveBeenCalled();
+  });
+
+  it("does not preload when the read stops during the header checks", async () => {
+    const { deps } = fakeReader({});
+    const loadBotCheck = vi.fn(async () => undefined);
+    const run = observedRun([image("a")], new Map(), {
+      ...deps,
+      loadBotCheck,
+      readHeader: async () => {
+        run.controller.abort();
+        return undefined;
+      },
+    });
+    expect(await run.outcome()).toEqual({ kind: "stopped" });
+    expect(loadBotCheck).not.toHaveBeenCalled();
   });
 
   it("loads the same shared ALTCHA module the widget uses", () => {
