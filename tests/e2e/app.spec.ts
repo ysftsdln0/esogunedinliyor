@@ -1000,6 +1000,40 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle okunan görsel yeniden okunmaz: ikinci görsel eklenince yalnızca o gönderilir", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.81");
+    const page = await context.newPage();
+    // Görseller JPEG yüksekliğinden tanınır: 1920 → sanatçı kartı, 839 → dakika kartı.
+    const requests = await routeImageReads(page, (height) =>
+      height === 839
+        ? { page: { cardKinds: ["minutes"], minutes: 54_321 } }
+        : { page: { cardKinds: ["top_artists"], topArtists: ["Kuzey Rüzgarı", "Mavi İstasyon"] } },
+    );
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    expect(requests.map((request) => request.height)).toEqual([1920]);
+
+    // 3. adımdan dön: görsel listesi korunur; ikinci görseli ekle → yalnızca o okunur.
+    await page.getByRole("button", { name: "Görselleri değiştir" }).click();
+    await page.locator("#wrapped-images-input").setInputFiles([ocrFixture("en-agreed-pixel-lines.png")]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    expect(requests.map((request) => request.height)).toEqual([1920, 839]);
+    // Önbellekteki ilk görselin değerleri ikinci okumayla birleşir.
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
+    await expect(page.locator("#review-minutes")).toHaveText("54.321 dakika");
+
+    // Yeniden okut (3. adımdan dönüş): ikisi de önbellekte, yeni istek yok.
+    await page.getByRole("button", { name: "Görselleri değiştir" }).click();
+    await page.getByRole("button", { name: "Görselleri oku" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    expect(requests).toHaveLength(2);
+
+    await context.close();
+  });
+
   test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
     browser,
   }) => {

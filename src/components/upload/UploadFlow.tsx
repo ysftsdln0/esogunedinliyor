@@ -216,6 +216,13 @@ export function UploadFlow({
   const imagesRef = useRef<SelectedImageItem[]>([]);
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrRunIdRef = useRef(0);
+  /**
+   * Başarıyla okunan görsellerin sayfası (görsel kimliğine göre). Yeniden okuma (görsel
+   * ekleme, 3. adımdan dönüş, hata sonrası "Tekrar dene") yalnızca önbellekte olmayan
+   * görselleri sunucuya gönderir; böylece aynı görsel için ikinci kez ücretli Gemini
+   * çağrısı yapılmaz. Başarısız görsel önbelleğe girmez.
+   */
+  const readCacheRef = useRef(new Map<string, ReadPage>());
 
   // Görselden okunan alanlar kilitli; aşağıdaki işleyiciler onları değiştirmez.
   const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
@@ -354,8 +361,10 @@ export function UploadFlow({
   /**
    * Seçilen görselleri sunucuda okutur: her görsel tarayıcıda küçültülüp JPEG'e
    * çevrilir (EXIF atılır), en fazla `READ_CONCURRENCY` görsel aynı anda okunur.
-   * Tek görselin geçersiz olması yalnız o görseli "okunamadı" yapar; okuma
-   * hizmeti, sınır ya da istek kapısı hatası tüm okumayı durdurur.
+   * Önbellekte sayfası olan görsel yeniden gönderilmez. Geçici hatalar
+   * (`read_busy`, `rate_limited`, `read_failed`) görsel başına kendiliğinden yeniden
+   * denenir. Tek görselin geçersiz olması yalnız o görseli "okunamadı" yapar; denemeler
+   * bittikten sonraki okuma hizmeti, sınır ya da istek kapısı hatası tüm okumayı durdurur.
    */
   async function executeImageRead(targetImages: SelectedImageItem[]) {
     if (targetImages.length === 0) return;
@@ -405,11 +414,29 @@ export function UploadFlow({
 
       setOcrProgress({ finished: 0, total: readableEntries.length });
 
-      const pages: ReadPage[] = readableEntries.map(() => EMPTY_READ_PAGE);
+      const cache = readCacheRef.current;
+      const pages: ReadPage[] = readableEntries.map(({ item }) => cache.get(item.id) ?? EMPTY_READ_PAGE);
+      const pending = readableEntries.flatMap((entry, index) => (cache.has(entry.item.id) ? [] : [index]));
       const invalidIndices = new Set<number>();
       let fatal: ActionError<ImageReadErrorCode> | null = null;
-      let finished = 0;
-      let nextIndex = 0;
+      let finished = readableEntries.length - pending.length;
+      let nextPending = 0;
+
+      // Önbellekteki görseller beklemeden biter.
+      if (finished > 0) {
+        const statusById = new Map<string, SelectedImageStatus>();
+        readableEntries.forEach(({ item }, index) => {
+          if (!cache.has(item.id)) return;
+          statusById.set(item.id, pages[index].isWrapped && hasAnyValue(pages[index]) ? "done" : "unreadable");
+        });
+        setImages((prev) =>
+          prev.map((item) => {
+            const status = statusById.get(item.id);
+            return status ? { ...item, status } : item;
+          }),
+        );
+        setOcrProgress({ finished, total: readableEntries.length });
+      }
 
       const finishOne = () => {
         finished += 1;
@@ -417,9 +444,9 @@ export function UploadFlow({
       };
 
       const worker = async () => {
-        while (fatal === null && nextIndex < readableEntries.length) {
-          const index = nextIndex;
-          nextIndex += 1;
+        while (fatal === null && nextPending < pending.length) {
+          const index = pending[nextPending];
+          nextPending += 1;
           const entry = readableEntries[index];
           if (!isCurrent()) return;
           setStatus(entry.item.id, "reading");
@@ -448,6 +475,7 @@ export function UploadFlow({
 
           if (result.ok) {
             pages[index] = result.data.page;
+            cache.set(entry.item.id, result.data.page);
             const readable = result.data.page.isWrapped && hasAnyValue(result.data.page);
             setStatus(entry.item.id, readable ? "done" : "unreadable");
           } else if (result.error.code === "invalid_image") {
@@ -464,7 +492,7 @@ export function UploadFlow({
       };
 
       await Promise.all(
-        Array.from({ length: Math.min(READ_CONCURRENCY, readableEntries.length) }, () => worker()),
+        Array.from({ length: Math.min(READ_CONCURRENCY, pending.length) }, () => worker()),
       );
       if (ocrRunIdRef.current !== runId) return;
 
@@ -574,6 +602,7 @@ export function UploadFlow({
       for (const old of imagesRef.current) {
         URL.revokeObjectURL(old.previewUrl);
       }
+      readCacheRef.current.clear();
       base = [];
     } else {
       base = [...imagesRef.current];
@@ -626,6 +655,7 @@ export function UploadFlow({
     setOcrError(null);
     setOcrCancelled(false);
     setSelectionNotice(null);
+    readCacheRef.current.delete(id);
     setImages((prev) => {
       const target = prev.find((item) => item.id === id);
       if (target) URL.revokeObjectURL(target.previewUrl);
@@ -640,6 +670,7 @@ export function UploadFlow({
     }
     setImages([]);
     imagesRef.current = [];
+    readCacheRef.current.clear();
     setOcrError(null);
     setOcrCancelled(false);
     setSelectionNotice(null);
