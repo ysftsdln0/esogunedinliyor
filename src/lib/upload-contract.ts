@@ -9,8 +9,8 @@
  * iletir. Görsel diske, veritabanına veya günlüğe yazılmaz; okuma bitince bellekten
  * düşer. Kalıcı olarak yalnızca kontrol ekranında onaylanan metin kaydedilir.
  * Elle giriş kapalıdır: veri yalnızca görsel okumasıyla forma gelir. Görselden okunan
- * değer kilitlidir; öğrenci yalnızca okunan listelerdeki boş sıraları, eksik şarkı
- * sanatçılarını ve sondaki eksik sıraları (en fazla `MAX_LIST_ITEMS`) tamamlar.
+ * değer kilitlidir; öğrenci yalnızca okunan listelerdeki boş alanları (eksik sıra, şarkı
+ * adı ya da sanatçısı; sondaki eksik sıralar dahil, en fazla `MAX_LIST_ITEMS`) tamamlar.
  * Hiç okunmayan bölüm (sanatçı, şarkı, dakika, tür) yazılamaz.
  *
  * Server Action'lar:

@@ -65,8 +65,9 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
 
 - Görselden okunan **her** değer kontrol ekranında kilitlidir: düzenlenemez, silinemez. Taslakta
   boş olmayan her değer `confidence: "high"` taşır; `"low"` hiç üretilmez.
-- Öğrenci yalnızca **okunan bölümün** boşluklarını doldurabilir: listenin içindeki okunamayan yuva,
-  eksik şarkı sanatçısı ve listenin sonundaki eksik sıralar (`canAddListRows`).
+- Öğrenci yalnızca **okunan listelerdeki boş alanları (eksik sıra, şarkı adı ya da sanatçısı)**
+  doldurabilir: listenin içindeki okunamayan yuva, okunan satırdaki eksik şarkı adı ya da sanatçısı ve
+  listenin sonundaki eksik sıralar (`canAddListRows`).
 - Okunmayan bölüm kapalıdır (`readSections`): satırı, ekleme düğmesi ve yazılabilir alanı yoktur;
   öğrenci ilgili kartın ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okutur.
   - Sanatçı (zorunlu): en az bir ad okunmadıysa gönderim kapalıdır.
