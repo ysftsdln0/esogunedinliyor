@@ -35,8 +35,11 @@ Görselden okuma akışı (sunucuda Google Gemini), kilit kuralı, sınırlar ve
    olarak açıktır, 55 güne kadar saklanır). Günlükleri veya veri kümelerini Google ile paylaşma, Contributor
    Tier'a katılma.
 4. `GEMINI_API_KEY` (ve istersen `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_DAILY_IMAGE_LIMIT`) değerlerini `.env`'e yazıp
-   yeniden derle (`docker compose up -d --build`).
-5. İsteğe bağlı: Google Cloud'da bütçe uyarısı kur.
+   yeniden derle (`docker compose up -d --build`). Varsayılanlar: birincil model `gemini-3.5-flash-lite`, yedek model
+   `gemini-3.6-flash`; `GEMINI_DAILY_IMAGE_LIMIT` günde en fazla Gemini çağrısıdır (yedek deneme ayrı sayılır, varsayılan 10000).
+5. Üretimdeki Nginx POST sınırlarını `deploy/nginx.conf.example` ile eşitle (`rate=600r/m`, `burst=300`, `limit_conn 60`);
+   bkz. `deploy/README.md`.
+6. İsteğe bağlı: Google Cloud'da bütçe uyarısı kur.
 
 Anahtar boşsa görsel okuma kapalıdır ve öğrenci bilgilerini elle girer.
 
