@@ -497,6 +497,21 @@ export function computeOcrCorrections(
   return Math.min(MAX_OCR_CORRECTIONS, Math.max(0, corrections));
 }
 
+/**
+ * Düzeltme sayımının temel aldığı taslak. Okunmayan bölüm dokunulmamış sayılır
+ * (0 düzeltme): `applyOcrLocks` o bölümün satırlarını attığı için taslaktaki boş
+ * yuvalar (okunamayan, çelişen, tekrar eden) silinmiş sayılmasın diye bölüm sayıma
+ * boş liste olarak girer. Okunan bölüm olduğu gibi kalır.
+ */
+export function correctionBaseline(draft: OcrDraft): OcrDraft {
+  const sections = readSections(draft);
+  return {
+    ...draft,
+    topArtists: sections.artists ? draft.topArtists : [],
+    topTracks: sections.tracks ? draft.topTracks : [],
+  };
+}
+
 export type PersonNameErrors = Partial<Record<PersonNameField, string>>;
 
 /**
@@ -736,7 +751,7 @@ export function validateUploadForm(
   }
 
   const ocrCorrections = computeOcrCorrections(
-    values.ocrDraft,
+    correctionBaseline(values.ocrDraft),
     {
       topArtists: artistRows,
       topTracks: trackRows,

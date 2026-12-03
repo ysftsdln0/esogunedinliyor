@@ -14,6 +14,7 @@ import {
   canAddListRows,
   canRemoveTrackRow,
   computeOcrCorrections,
+  correctionBaseline,
   isUnreadGapRow,
   lockedArtistValue,
   lockedGenreValue,
@@ -1234,5 +1235,70 @@ describe("unread sections stay closed", () => {
       expect(message).toContain("yeniden okut");
       expect(message).not.toMatch(/\byaz\b|\belle\b|\bgir\b/i);
     }
+  });
+
+  it("counts an untouched submit with unread tracks as 0 corrections, even with blank track slots in the draft", () => {
+    // Okunamayan, çelişen ya da tekrar eden okumalar taslakta boş yuva bırakır; bölüm okunmamıştır.
+    const blankTrack = { title: "", artist: null, confidence: "high" as const };
+    const ocrDraft = readDraft({ topTracks: Array.from({ length: 5 }, () => ({ ...blankTrack })) });
+    expect(readSections(ocrDraft).tracks).toBe(false);
+    // Arayüz okunmayan bölüme satır açmaz; satır gelse de `applyOcrLocks` atar.
+    for (const tracks of [[], untouchedRows(ocrDraft).tracks]) {
+      const res = validateUploadForm(
+        baseForm({ ocrDraft, artists: untouchedRows(ocrDraft).artists, tracks }),
+        VALID_FACULTIES,
+      );
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.payload.topTracks).toEqual([]);
+      expect(res.payload.ocrCorrections).toBe(0);
+    }
+  });
+
+  it("keeps counting corrections in a read track section", () => {
+    const ocrDraft = readDraft({
+      topTracks: [
+        { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+        { title: "", artist: null, confidence: "high" },
+      ],
+    });
+    const res = validateUploadForm(
+      baseForm({
+        ocrDraft,
+        artists: untouchedRows(ocrDraft).artists,
+        tracks: trackRows([[0, "Gece Feneri", "Kuzey Rüzgarı"], [1, "Sahil Yolu", "Mavi İstasyon"]]),
+      }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.payload.ocrCorrections).toBe(2);
+  });
+
+  it("counts unread sections as untouched in the correction baseline, artists included", () => {
+    const blankArtist = { value: "", confidence: "high" as const };
+    const blankTrack = { title: "", artist: null, confidence: "high" as const };
+    const ocrDraft = readDraft({
+      topArtists: [{ ...blankArtist }, { ...blankArtist }, { ...blankArtist }],
+      topTracks: [{ ...blankTrack }, { ...blankTrack }],
+    });
+    const baseline = correctionBaseline(ocrDraft);
+    expect(baseline.topArtists).toEqual([]);
+    expect(baseline.topTracks).toEqual([]);
+    // Okunmayan bölümlerin satırları gönderime girmez.
+    const { artists, tracks } = applyOcrLocks(baseForm({ ocrDraft, ...untouchedRows(ocrDraft) }));
+    expect(artists).toEqual([]);
+    expect(tracks).toEqual([]);
+    expect(
+      computeOcrCorrections(baseline, {
+        topArtists: artists,
+        topTracks: tracks,
+        minutes: 48275,
+        topGenre: "Anadolu Rock",
+      }),
+    ).toBe(0);
+    // Okunan bölümler olduğu gibi kalır.
+    const read = readDraft();
+    expect(correctionBaseline(read)).toEqual(read);
   });
 });
