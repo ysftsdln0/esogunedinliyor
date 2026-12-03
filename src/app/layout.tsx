@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { Figtree } from "next/font/google";
 import localFont from "next/font/local";
 import { SITE } from "@/config/site";
+import { INTRO_BOOT_SCRIPT } from "@/lib/intro";
 import "./globals.css";
 
 const archivo = localFont({
@@ -69,10 +70,16 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
   return (
+    // `suppressHydrationWarning`: intro betiği hidrasyondan önce `<html>`'e `data-intro` yazar.
     <html
       lang="tr"
       className={`${archivo.variable} ${archivoExpanded.variable} ${archivoWide.variable} ${figtree.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
+      <head>
+        {/* Ana sayfa açılış perdesinin kararı ilk boyamadan önce verilir (bkz. src/lib/intro.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: INTRO_BOOT_SCRIPT }} />
+      </head>
       <body className="min-h-full bg-ink text-paper">{children}</body>
     </html>
   );

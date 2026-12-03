@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
 import { Countdown } from "@/components/landing/Countdown";
+import { IntroCurtain } from "@/components/landing/IntroCurtain";
 import {
   CountdownPanel,
   HeroStage,
@@ -126,6 +127,7 @@ async function Participation() {
 export default function Home() {
   return (
     <main className="min-h-dvh overflow-x-clip bg-night text-salmon">
+      <IntroCurtain />
       <HeroStage
         demoBadge={
           <Suspense fallback={null}>
