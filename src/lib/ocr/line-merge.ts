@@ -729,7 +729,7 @@ const MARK_OF: Readonly<Record<string, string>> = Object.fromEntries(
 const AGREED_STEM_WIDTH_RATIO = 0.8;
 /**
  * Kesin nokta yokluğu: gövde tepesinin üstünde harf boyunun bu oranı kadar bölge görülmüş (kırpmada ya da
- * yoklamada) ve gövdenin yatay aralığında mürekkepsiz olmalı
+ * yoklamada) ve gövdenin yatay aralığında nokta boyunda mürekkep içermemeli
  */
 const DOT_WINDOW_RATIO = 0.7;
 
@@ -769,14 +769,21 @@ function agreedStemEvidence(
         overlapX(c, stem.x0, stem.x1) > 0,
     );
   if (dotSeen) return { stem, dot: true, tall };
-  // Yokluk ancak pencere görüldüyse ve gövdenin yatay aralığında HİÇ mürekkep yoksa kesindir (komşu harfin
-  // çıkıntısı ya da kırpmanın kestiği gövde pencereye girerse karar yok)
+  // Yokluk: pencere tamamen görüldü ve içinde NOKTA BOYUNDA (≤ 0,4 × harf boyu) mürekkep yok. Nokta olmayan
+  // mürekkep (V/Y kolu, j, harf gövdesi, üst satırın ya da başlığın glifi) kararı engellemez: v6'da
+  // pencerede herhangi bir mürekkep "karar yok" sayılıyordu ve iki motorun "ı" yerine okuduğu "i" yüksek
+  // güvenli kalıyordu (F1)
   const windowTop = top - span * DOT_WINDOW_RATIO;
   const observedTop = evidence.context?.y0 ?? 0;
-  const anything = pool.some(
-    (c) => c !== stem && c.y1 > windowTop && c.y0 < top - 1 && overlapX(c, stem.x0, stem.x1) > 0,
+  const dotSized = pool.some(
+    (c) =>
+      c !== stem &&
+      c.y1 > windowTop &&
+      c.y0 < top - 1 &&
+      c.y1 - c.y0 <= span * 0.4 &&
+      overlapX(c, stem.x0, stem.x1) > 0,
   );
-  return { stem, dot: windowTop >= observedTop && !anything ? false : null, tall };
+  return { stem, dot: windowTop >= observedTop && !dotSized ? false : null, tall };
 }
 
 /**
