@@ -88,7 +88,7 @@ async function fillWrapped(page: Page) {
 }
 
 /**
- * Kontrol ekranındaki bir alanın değeri: OCR'nin güvenle okuduğu alan salt okunur
+ * Kontrol ekranındaki bir alanın değeri: görselden okunan alan salt okunur
  * `<output>`, düzenlenebilir alan `<input>` olarak gelir.
  */
 async function expectFieldValue(field: Locator, value: string) {
@@ -118,6 +118,120 @@ function recordPostBodies(page: Page): Buffer[] {
   const bodies: Buffer[] = [];
   page.on("request", (request: Request) => {
     if (request.method() === "POST") bodies.push(request.postDataBuffer() ?? Buffer.alloc(0));
+  });
+  return bodies;
+}
+
+/** Sunucunun döndürdüğü tek görsel okuması (`ReadPage`). */
+interface ReadPageJson {
+  isWrapped: boolean;
+  cardKinds: string[];
+  year: number | null;
+  topArtists: string[];
+  topTracks: { title: string; artist: string | null }[];
+  minutes: number | null;
+  topGenre: string | null;
+}
+
+type ReadReply =
+  | { page: Partial<ReadPageJson> }
+  | {
+      error: "invalid_image" | "read_unavailable" | "read_failed" | "rate_limited";
+      status: number;
+      retryAfterSeconds?: number;
+    };
+
+const READ_PAGE_BASE: ReadPageJson = {
+  isWrapped: true,
+  cardKinds: ["summary"],
+  year: 2026,
+  topArtists: [],
+  topTracks: [],
+  minutes: null,
+  topGenre: null,
+};
+
+interface ReadRequestRecord {
+  url: string;
+  contentType: string;
+  size: number;
+  startsWithJpeg: boolean;
+  hasExif: boolean;
+  /** Tarayıcının yeniden kodladığı JPEG'in yüksekliği (görseli tanımak için). */
+  height: number | null;
+}
+
+/** JPEG SOF başlığından görsel yüksekliği; bulunamazsa `null`. */
+function jpegHeight(body: Buffer): number | null {
+  let offset = 2;
+  while (offset + 9 < body.length) {
+    if (body[offset] !== 0xff) return null;
+    const marker = body[offset + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return body.readUInt16BE(offset + 5);
+    }
+    offset += 2 + body.readUInt16BE(offset + 2);
+  }
+  return null;
+}
+
+function readRequestRecord(request: Request): ReadRequestRecord {
+  const body = request.postDataBuffer() ?? Buffer.alloc(0);
+  return {
+    url: request.url(),
+    contentType: request.headers()["content-type"] ?? "",
+    size: body.length,
+    startsWithJpeg: body.subarray(0, 3).equals(JPEG_SIGNATURE),
+    hasExif: body.includes(Buffer.from("Exif\0\0", "latin1")),
+    height: jpegHeight(body),
+  };
+}
+
+/**
+ * `/api/gorsel-oku` yanıtlarını taklit eder. Görseller eşzamanlı okunur, istek sırası
+ * garanti değildir; `reply` bu yüzden görseli JPEG yüksekliğinden tanır.
+ */
+async function routeImageReads(
+  page: Page,
+  reply: (height: number | null) => ReadReply | Promise<ReadReply>,
+): Promise<ReadRequestRecord[]> {
+  const records: ReadRequestRecord[] = [];
+  await page.route("**/api/gorsel-oku", async (route) => {
+    const record = readRequestRecord(route.request());
+    records.push(record);
+    const result = await reply(record.height);
+    const body = "page" in result
+      ? { ok: true, data: { page: { ...READ_PAGE_BASE, ...result.page } } }
+      : {
+          ok: false,
+          error: {
+            code: result.error,
+            message: "sunucu metni",
+            ...(result.retryAfterSeconds !== undefined ? { retryAfterSeconds: result.retryAfterSeconds } : {}),
+          },
+        };
+    // İptal edilen istek için yanıt verilemez; bu beklenen bir durumdur.
+    await route.fulfill({ status: "page" in result ? 200 : result.status, json: body }).catch(() => undefined);
+  });
+  return records;
+}
+
+/** Adım 2'ye gelir ve görselleri seçer (seçim okumayı hemen başlatır). */
+async function selectWrappedImages(page: Page, facultyId: string, departmentId: string, files: string[]) {
+  await page.goto("/yukle");
+  await chooseFacultyAndDepartment(page, facultyId, departmentId);
+  await page.getByRole("button", { name: "Devam et" }).click();
+  await page.locator("#wrapped-images-input").setInputFiles(files.map(ocrFixture));
+}
+
+/** Gönderim Server Action gövdelerini toplar (ALTCHA meydan okuması da bir action'dır). */
+function recordSubmitBodies(page: Page): string[] {
+  const bodies: string[] = [];
+  page.on("request", (request: Request) => {
+    const body = request.postData() ?? "";
+    if (request.method() === "POST" && request.headers()["next-action"] && body.includes("botCheckPayload")) {
+      bodies.push(body);
+    }
   });
   return bodies;
 }
@@ -158,9 +272,16 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByText("ESOGÜ Müzik Kulübü").first()).toBeVisible();
     await expect(page.getByText("kvkk@example.com").first()).toBeVisible();
     await expect(page.getByText(/Anthropic/)).toHaveCount(0);
-    await expect(
-      page.getByText(/Ekran görüntülerin cihazından çıkmaz; tarayıcında okunur ve sunucuya\s+gönderilmez\./),
-    ).toBeVisible();
+    // Görseller sunucuda Google Gemini ile okunur: açıklama yalnız bu sayfada.
+    await expect(page.getByText(/cihazından çıkmaz|sunucuya\s+gönderilmez/)).toHaveCount(0);
+    await expect(page.getByTestId("kvkk-screenshots")).toContainText("Ekran görüntüleri (seçersen)");
+    const imageRead = page.getByTestId("kvkk-image-read");
+    await expect(imageRead).toContainText("konum (EXIF)");
+    await expect(imageRead).toContainText("Gemini API");
+    await expect(imageRead).toContainText("diske veya veritabanına yazılmaz");
+    await expect(imageRead).toContainText("hiç görsel seçmeden");
+    await expect(page.getByTestId("kvkk-gemini")).toContainText("Google Gemini API (sunucudan, yurt dışı)");
+    await expect(page.getByTestId("kvkk-gemini")).toContainText("yurt dışına aktarılmış olur");
     await expect(page.getByText(/Spotify katalog araması/)).toBeVisible();
     await expect(page.getByText(/Tarayıcın yalnızca bu sitenin kendi sunucusuyla konuşur/)).toBeVisible();
     await expect(page.getByText(/kendi\s+sunucumuzda çalışan ALTCHA/)).toBeVisible();
@@ -229,7 +350,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.locator('[aria-live="polite"]').first()).toHaveText(
       "Adım 2 / 3: Wrapped’ın",
     );
-    await expect(page.getByText(/Ekran görüntülerin cihazından çıkmaz/)).toBeVisible();
+    // Gizlilik kutusu ve onay yok; açıklama yalnız /kvkk sayfasında.
+    await expect(page.getByText(/cihazından çıkmaz|telefonundan çıkmaz/)).toHaveCount(0);
     // Yönerge: önerilen yol tek özet kartı, nasıl çekileceği numaralı adımlarla.
     const guide = page.getByTestId("wrapped-card-guide");
     await expect(guide.getByRole("heading", { name: "Sadece özet kartını eklemen yeterli" })).toBeVisible();
@@ -496,225 +618,146 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await freshContext.close();
   });
 
-  test("/yukle tarayıcıda OCR yolu: sentetik fixture okuma, kilitli alanlar, başarı geçişi, ocrCorrections ve ağ gizliliği", async ({
+  test("/yukle sunucuda görsel okuma: gerçek yol + sahte okuyucu, okunan alanlar kilitli, eksik şarkı sanatçıları doldurulur, ağ gizliliği", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.71");
     const page = await context.newPage();
 
     const networkUrls: string[] = [];
-    const requestBodies: Buffer[] = [];
-    const actionBodies: string[] = [];
-
+    const readRequests: ReadRequestRecord[] = [];
+    const otherBodies: Buffer[] = [];
     page.on("request", (request: Request) => {
       const url = request.url();
-      if (url.startsWith("http://") || url.startsWith("https://")) {
-        networkUrls.push(url);
-      }
-      const body = request.postDataBuffer();
-      if (body && body.length > 0) {
-        requestBodies.push(body);
-      }
-      if (request.method() === "POST" && request.headers()["next-action"]) {
-        actionBodies.push((body ?? Buffer.alloc(0)).toString("utf8"));
-      }
+      if (url.startsWith("http://") || url.startsWith("https://")) networkUrls.push(url);
+      if (request.method() !== "POST") return;
+      if (new URL(url).pathname !== "/api/gorsel-oku") otherBodies.push(request.postDataBuffer() ?? Buffer.alloc(0));
     });
-    // PaddleOCR modeli ve onnxruntime-web çalışma zamanı yanıtları (dosya adı → HTTP durumu)
-    const paddleResponses = new Map<string, number>();
-    page.on("response", (response) => {
-      const { pathname } = new URL(response.url());
-      if (pathname.startsWith("/ocr/paddle/")) paddleResponses.set(pathname.slice("/ocr/paddle/".length), response.status());
+    // Blob gövdesi yalnız yakalanan istekte okunabilir; istek değiştirilmeden gerçek yola devam eder.
+    await page.route("**/api/gorsel-oku", async (route) => {
+      readRequests.push(readRequestRecord(route.request()));
+      await route.continue();
     });
+    const submitBodies = recordSubmitBodies(page);
 
     await page.goto("/yukle");
     const expectedOrigin = new URL(page.url()).origin;
-
-    // Sayfa ilk yüklenirken OCR varlıkları indirilmemeli (dinamik import).
-    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(false);
-
     await chooseFacultyAndDepartment(page, "muhendislik-mimarlik", "makine-muhendisligi");
     await page.getByRole("button", { name: "Devam et" }).click();
 
-    await expect(page.getByText("Görsellerin telefonundan çıkmaz")).toBeVisible();
-    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(false);
+    // Görseller sunucuda okunur: "cihazından çıkmaz" gibi bir söz ve onay kutusu yok.
+    await expect(page.getByText(/cihazından çıkmaz|telefonundan çıkmaz|sunucuya\s+gönderilmez/)).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Wrapped’ın" }).locator("..").getByRole("checkbox")).toHaveCount(0);
 
-    // Gerçek tesseract.js ile tarayıcıda 3 sentetik Wrapped kartını oku.
-    await page
-      .locator("#wrapped-images-input")
-      .setInputFiles([
-        ocrFixture("tr-top-artists.png"),
-        ocrFixture("tr-top-songs.png"),
-        ocrFixture("tr-minutes-genre.png"),
-      ]);
-
-    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
-      timeout: 45_000,
-    });
+    // E2E sunucusu MOCK_EXTERNAL=1 ile çalışır: istek gerçek `/api/gorsel-oku` yolundan
+    // geçer, Gemini yerine sabit sahte okuyucu yanıt verir (özet kartı, şarkı sanatçıları yok).
+    await page.locator("#wrapped-images-input").setInputFiles(ocrFixture("tr-inapp-summary.png"));
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("Görselden okundu", { exact: true })).toBeVisible();
 
-    // OCR varlıkları aynı origin'den yüklendi.
-    expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(true);
-
-    // Net okunan alanlar salt okunur: düzenleme, silme, ekleme ve sıralama kontrolü yok.
-    await expect(page.locator("#review-minutes")).toHaveText("48.275 dakika");
-    await expect(page.locator("#review-genre")).toHaveText("Anadolu Rock");
-    // Kilit güvene bağlıdır: yüksek güvenli alan salt okunur, düşük güvenli alan (ör. Türkçe
-    // harf içeren ad; OCR bunları kesin saymaz) düzenlenebilir input olarak kalır.
-    for (const [label, text] of [
-      ["1. sanatçı", "Kuzey Rüzgarı"],
-      ["1. şarkı adı", "Gece Feneri"],
-      ["1. şarkının sanatçısı", "Kuzey Rüzgarı"],
-    ] as const) {
-      const field = page.getByLabel(label, { exact: true });
-      const isInput = await field.evaluate((el) => el.tagName === "INPUT");
-      if (isInput) {
-        await expect(field).toHaveAttribute("data-confidence", "low");
-        await expect(field).toBeEditable();
-        await expect(field).toHaveValue(text);
-      } else {
-        await expect(field).toHaveAttribute("data-locked", "true");
-        await expect(field).toHaveText(text);
-      }
+    // Okunan her değer kilitli: düzenleme, silme ve sıralama kontrolü yok.
+    const mockArtists = ["Mock Fener Kolektif", "Mock Kum Saati", "Mock Pusula Dörtlü", "Mock Lacivert Ses", "Mock Zeytin Bandosu"];
+    const mockTracks = ["Mock Sabah Rüzgarı", "Mock Taş Merdiven", "Mock Kıyı Feneri", "Mock Ayva Çiçeği", "Mock Bulut Postası"];
+    for (const [index, name] of mockArtists.entries()) {
+      const artist = page.getByLabel(`${index + 1}. sanatçı`, { exact: true });
+      await expect(artist).toHaveAttribute("data-locked", "true");
+      await expect(artist).toHaveText(name);
+      await expect(page.getByRole("button", { name: `${index + 1}. sanatçıyı sil` })).toHaveCount(0);
     }
-    // Düzenlenebilir her Wrapped input'u düşük güvenlidir; net okunan hiçbir alan input değildir.
-    // İsteğe bağlı ad / soyad OCR'den gelmez, sayıma girmez.
-    const editable = page.locator(
-      'input[type="text"]:not([name="firstName"]):not([name="lastName"]), input[type="number"]',
-    );
-    await expect(editable).toHaveCount(await page.locator('input[data-confidence="low"]').count());
+    for (const [index, title] of mockTracks.entries()) {
+      const field = page.getByLabel(`${index + 1}. şarkı adı`);
+      await expect(field).toHaveAttribute("data-locked", "true");
+      await expect(field).toHaveText(title);
+    }
+    await expect(page.locator("#review-minutes")).toHaveAttribute("data-locked", "true");
+    await expect(page.locator("#review-minutes")).toHaveText(/^[\d.]+ dakika$/);
+    await expect(page.locator("#review-genre")).toHaveText("Mock Indie Pop");
     await expect(page.getByRole("button", { name: /taşı$/ })).toHaveCount(0);
-    // Silme düğmesi yalnız kilitsiz satırlarda: tamamen net okunan satır silinemez.
-    for (let rank = 1; rank <= 5; rank += 1) {
-      const artist = page.getByLabel(`${rank}. sanatçı`, { exact: true });
-      if ((await artist.count()) === 1 && (await artist.getAttribute("data-locked")) === "true") {
-        await expect(page.getByRole("button", { name: `${rank}. sanatçıyı sil` })).toHaveCount(0);
-      }
-      const title = page.getByLabel(`${rank}. şarkı adı`);
-      const trackArtist = page.getByLabel(`${rank}. şarkının sanatçısı`);
-      if (
-        (await title.count()) === 1 &&
-        (await title.getAttribute("data-locked")) === "true" &&
-        (await trackArtist.getAttribute("data-locked")) === "true"
-      ) {
-        await expect(page.getByRole("button", { name: `${rank}. şarkıyı sil` })).toHaveCount(0);
-      }
-    }
+    await expect(page.getByRole("button", { name: "+ Sanatçı ekle" })).toHaveCount(0);
+    // "Kesin değil" ayrımı yok: okunan alan ya kilitli ya da okunamadığı için boş.
+    await expect(page.locator('input[data-confidence="low"]')).toHaveCount(0);
+    await expect(page.getByTestId("low-confidence-badge")).toHaveCount(0);
     await expect(page.getByTestId("ocr-locked-notice")).toContainText("görselleri değiştir");
 
-    // İki motorlu birleştirme tarayıcıda çalıştı: Paddle modeli ve ORT wasm'ı aynı kökenden
-    // yüklendi, ORT oturumu kuruldu ve en az bir alan yüksek güvenli geldi. Paddle yüklenemezse
-    // OCR yalnız Tesseract'la sürer ve hiçbir alan yüksek güvenli olmaz (birim testi:
-    // ocr-runner-paddle-fallback); yüksek güvenli alanlar salt okunur kilitlendiği için
-    // kilitli bir alan ORT'nin çalıştığını gösterir.
-    expect(paddleResponses.get("rec.onnx")).toBe(200);
-    expect(paddleResponses.get("dict.txt")).toBe(200);
-    expect(paddleResponses.get("ort-wasm-simd-threaded.wasm")).toBe(200);
-    expect(await page.locator('[data-locked="true"]').count()).toBeGreaterThan(0);
+    // Okunmayan şarkı sanatçıları doldurulabilir ve "Sanatçı eksik" ile işaretli.
+    await expect(page.getByTestId("missing-required-badge")).toHaveCount(5);
+    for (const [index, name] of mockArtists.entries()) {
+      const trackArtist = page.getByLabel(`${index + 1}. şarkının sanatçısı`);
+      await expect(trackArtist).toBeEditable();
+      await expect(trackArtist).toHaveValue("");
+      await trackArtist.fill(name);
+    }
+    await expect(page.getByTestId("missing-required-badge")).toHaveCount(0);
 
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
     await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
-
     await expectSuccessFromTop(page);
-    const cardPath = await page.getByLabel("Kişisel kart bağlantısı").inputValue();
-    expect(cardPath).toMatch(/^\/sen\/[A-Za-z0-9_-]{32,}$/);
+    expect(await page.getByLabel("Kişisel kart bağlantısı").inputValue()).toMatch(/^\/sen\/[A-Za-z0-9_-]{32,}$/);
 
-    // Sunucu isteği entryMethod:"ocr" içermeli; kilitli taslak düzeltilmeden gönderildi.
-    expect(actionBodies.length).toBeGreaterThan(0);
-    const submitBody = actionBodies.find((body) => body.includes('"entryMethod":"ocr"'));
-    expect(submitBody).toBeDefined();
-    expect(submitBody).toContain('"ocrCorrections":0');
-    expect(submitBody).toContain('"topArtists":["Kuzey Rüzgarı"');
+    // Gönderim: görselden okundu, yalnız 5 boş şarkı sanatçısı dolduruldu.
+    expect(submitBodies).toHaveLength(1);
+    expect(submitBodies[0]).toContain('"entryMethod":"ocr"');
+    expect(submitBodies[0]).toContain('"ocrCorrections":5');
+    expect(submitBodies[0]).toContain(`"topArtists":${JSON.stringify(mockArtists)}`);
+    expect(submitBodies[0]).toContain('"topGenre":"Mock Indie Pop"');
 
-    // Ağ gizliliği: tüm HTTP(S) istekleri aynı origin'e, PNG/JPEG imzası yok, < 20 KB.
-    for (const url of networkUrls) {
-      expect(new URL(url).origin).toBe(expectedOrigin);
-    }
-    for (const body of requestBodies) {
+    // Görsel yalnızca aynı origin okuma yoluna, küçültülmüş JPEG olarak ve EXIF'siz gider.
+    expect(readRequests).toHaveLength(1);
+    expect(new URL(readRequests[0].url).origin).toBe(expectedOrigin);
+    expect(readRequests[0]).toMatchObject({ contentType: "image/jpeg", startsWithJpeg: true, hasExif: false, height: 1920 });
+    expect(readRequests[0].size).toBeLessThanOrEqual(900 * 1024);
+    // Diğer POST gövdeleri (Server Action'lar) görsel taşımaz.
+    for (const body of otherBodies) {
       expect(body.length).toBeLessThan(20 * 1024);
       expect(body.includes(PNG_SIGNATURE)).toBe(false);
       expect(body.includes(JPEG_SIGNATURE)).toBe(false);
+    }
+    for (const url of networkUrls) {
+      expect(new URL(url).origin).toBe(expectedOrigin);
     }
 
     await context.close();
   });
 
-  test("/yukle düşük güven ve eksik zorunlu alan işaretlerini gösterir, istemci doğrulaması geçersiz formu engeller", async ({
+  test("/yukle okunamayan zorunlu alanlar işaretlenir, istemci doğrulaması geçersiz formu engeller", async ({
     browser,
   }) => {
-    // Gerçek tesseract.js ile tarayıcıda kesin olarak `confidence: "low"` üreten
-    // ve eksik şarkı sanatçısı içeren sentetik bir kart üret.
-    const cardPage = await browser.newPage({ viewport: { width: 900, height: 1500 } });
-    await cardPage.setContent(`<!doctype html>
-      <html><body style="margin:0;background:#101418;color:#fff;font-family:Georgia,serif;padding:88px 72px;">
-        <div style="font-size:28px;font-weight:700;color:#1ED760;margin-bottom:18px;font-family:Arial,sans-serif;">2026 WRAPPED</div>
-        <h1 style="font-size:48px;font-weight:800;margin:0 0 36px;font-family:Arial,sans-serif;">En çok dinlediğin sanatçılar</h1>
-        <div style="font-size:42px;font-weight:700;line-height:1.65;">
-          <div>!. Kuzey Rüzgarı</div>
-          <div>2. Mavi İstasyon</div>
-        </div>
-        <h2 style="font-size:44px;font-weight:800;margin:56px 0 28px;font-family:Arial,sans-serif;">En çok dinlediğin şarkılar</h2>
-        <div style="font-size:42px;font-weight:700;line-height:1.65;">
-          <div>1. Gece Feneri</div>
-        </div>
-        <div style="margin-top:64px;font-size:34px;font-weight:700;color:#B3B3B3;font-family:Arial,sans-serif;">Dinleme dakikası</div>
-        <div style="font-size:70px;font-weight:900;color:#1ED760;">34.82O dakika</div>
-      </body></html>`);
-    const lowConfidencePng = await cardPage.screenshot({ type: "png" });
-    await cardPage.close();
-
     const context = await uploadContext(browser, "203.0.113.72");
     const page = await context.newPage();
+    await routeImageReads(page, () => ({
+      page: {
+        topArtists: ["Kuzey Rüzgarı", "Mavi İstasyon"],
+        topTracks: [{ title: "Gece Feneri", artist: null }],
+        minutes: null,
+      },
+    }));
+    const submitBodies = recordSubmitBodies(page);
 
-    // Yalnızca gönderim action'ı sayılır; ALTCHA meydan okuması da bir Server Action'dır.
-    let submitActionCalls = 0;
-    page.on("request", (request: Request) => {
-      if (request.method() === "POST" && request.headers()["next-action"]
-        && (request.postData() ?? "").includes("botCheckPayload")) {
-        submitActionCalls += 1;
-      }
-    });
+    await selectWrappedImages(page, "fen", "fen-diger", ["tr-top-artists.png"]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
 
-    await page.goto("/yukle");
-    await chooseFacultyAndDepartment(page, "fen", "fen-diger");
-    await page.getByRole("button", { name: "Devam et" }).click();
-
-    await page.locator("#wrapped-images-input").setInputFiles({
-      name: "noisy-card.png",
-      mimeType: "image/png",
-      buffer: lowConfidencePng,
-    });
-
-    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
-      timeout: 45_000,
-    });
-
-    // Renk dışında metin/ikon ve aria-describedby ile düşük güven + eksik alan işaretleri görünür.
-    await expect(page.getByTestId("ocr-attention-banner")).toBeVisible();
-    const lowBadges = page.getByTestId("low-confidence-badge");
-    await expect(lowBadges.first()).toBeVisible();
-    await expect(lowBadges.first()).toContainText("Kontrol et");
-
-    const lowInput = page.locator('input[data-confidence="low"]').first();
-    await expect(lowInput).toBeVisible();
-    const describedBy = await lowInput.getAttribute("aria-describedby");
-    expect(describedBy).toBeTruthy();
-
+    await expect(page.getByTestId("ocr-attention-banner")).toContainText("zorunlu alan eksik");
+    await expect(page.getByTestId("ocr-attention-banner")).not.toContainText("kesin değil");
     const missingBadges = page.getByTestId("missing-required-badge");
     await expect(missingBadges.first()).toBeVisible();
-    await expect(missingBadges.first()).toContainText("Sanatçı eksik");
+    await expect(page.getByTestId("missing-required-badge").filter({ hasText: "Sanatçı eksik" })).toHaveCount(1);
+    await expect(page.getByTestId("low-confidence-badge")).toHaveCount(0);
 
-    // Sıra görselden okunduğu gibidir: taşıma düğmesi yok; düşük güvenli alan düzenlenebilir.
+    // Okunan değerler kilitli; okunmayan şarkı sanatçısı ve dakika düzenlenebilir.
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveAttribute("data-locked", "true");
+    await expect(page.getByLabel("1. şarkı adı")).toHaveAttribute("data-locked", "true");
+    await expect(page.getByLabel("1. şarkının sanatçısı")).toBeEditable();
+    await expect(page.locator("#review-minutes")).toBeEditable();
+    await expect(page.locator("#review-minutes")).toHaveValue("");
     await expect(page.getByRole("button", { name: /taşı$/ })).toHaveCount(0);
-    await expect(lowInput).toBeEditable();
 
-    // Eksik şarkı sanatçıları varken gönderime basılınca istemci doğrulaması durdurmalı (sunucuya istek yok).
+    // Eksik alanlar varken gönderim istemcide durur (sunucuya istek yok).
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
     await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
-
     await expect(page.getByText("Bu alan boş olamaz.").first()).toBeVisible();
-    expect(submitActionCalls).toBe(0);
+    expect(submitBodies).toHaveLength(0);
 
     // Yanlış okuma için yol: görselleri değiştirmek üzere 2. adıma dönülür, sayfa başa kayar.
     await page.getByRole("button", { name: "Görselleri değiştir" }).click();
@@ -726,63 +769,38 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
-  test("/yukle OCR'nin okuyamadığı sıra rozetle işaretlenir, doldurulmadan gönderilemez ve sıralar kaymaz", async ({
+  test("/yukle okunamayan sıra rozetle işaretlenir, doldurulmadan gönderilemez ve sıralar kaymaz", async ({
     browser,
   }) => {
-    // 2. sanatçı ve 2. şarkı satırı olmayan sentetik kart: gerçek tesseract.js ile
-    // parser bu sıraları boş, düşük güvenli yuva olarak bırakır (dizi indeksi = sıra).
-    const cardPage = await browser.newPage({ viewport: { width: 900, height: 1500 } });
-    await cardPage.setContent(`<!doctype html>
-      <html><body style="margin:0;background:#101418;color:#fff;font-family:Arial,sans-serif;padding:88px 72px;">
-        <div style="font-size:28px;font-weight:700;color:#1ED760;margin-bottom:18px;">2026 WRAPPED</div>
-        <h1 style="font-size:48px;font-weight:800;margin:0 0 36px;">En çok dinlediğin sanatçılar</h1>
-        <div style="font-size:42px;font-weight:700;line-height:1.65;">
-          <div>1. Kuzey Rüzgarı</div>
-          <div>3. Gölge Atölyesi</div>
-          <div>4. Mavi İstasyon</div>
-        </div>
-        <h2 style="font-size:44px;font-weight:800;margin:56px 0 28px;">En çok dinlediğin şarkılar</h2>
-        <div style="font-size:42px;font-weight:700;line-height:1.65;">
-          <div>1. Gece Feneri - Kuzey Rüzgarı</div>
-          <div>3. Yağmur Şarkısı - Mavi İstasyon</div>
-        </div>
-        <div style="margin-top:64px;font-size:34px;font-weight:700;color:#B3B3B3;">Dinleme dakikası</div>
-        <div style="font-size:70px;font-weight:900;color:#1ED760;">34.820 dakika</div>
-      </body></html>`);
-    const gapCardPng = await cardPage.screenshot({ type: "png" });
-    await cardPage.close();
-
     const context = await uploadContext(browser, "203.0.113.74");
     const page = await context.newPage();
+    // 2. sanatçı ve 2. şarkı okunamadı: sunucu bu sıraları boş yuva olarak döndürür.
+    await routeImageReads(page, () => ({
+      page: {
+        topArtists: ["Kuzey Rüzgarı", "", "Gölge Atölyesi", "Mavi İstasyon"],
+        topTracks: [
+          { title: "Gece Feneri", artist: "Kuzey Rüzgarı" },
+          { title: "", artist: null },
+          { title: "Yağmur Şarkısı", artist: "Mavi İstasyon" },
+        ],
+        minutes: 34_820,
+      },
+    }));
+    const submitBodies = recordSubmitBodies(page);
 
-    const submitBodies: string[] = [];
-    page.on("request", (request: Request) => {
-      const body = request.postData() ?? "";
-      if (request.method() === "POST" && request.headers()["next-action"] && body.includes("botCheckPayload")) {
-        submitBodies.push(body);
-      }
-    });
+    await selectWrappedImages(page, "tip", "tip", ["tr-top-artists.png"]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
 
-    await page.goto("/yukle");
-    await page.locator("#faculty-select").selectOption("tip");
-    await page.getByRole("button", { name: "Devam et" }).click();
-    await page.locator("#wrapped-images-input").setInputFiles({
-      name: "gap-card.png",
-      mimeType: "image/png",
-      buffer: gapCardPng,
-    });
-    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
-      timeout: 45_000,
-    });
-
-    // Okunan sıralar yerinde, okunamayan 2. sıralar boş ve metin + ikon rozetiyle işaretli.
+    // Okunan sıralar yerinde ve kilitli, okunamayan 2. sıralar boş ve metin + ikon rozetiyle işaretli.
     const artist1 = page.getByLabel("1. sanatçı", { exact: true });
     const artist2 = page.getByLabel("2. sanatçı", { exact: true });
+    await expect(artist1).toHaveAttribute("data-locked", "true");
     await expectFieldValue(artist1, "Kuzey Rüzgarı");
     await expect(artist2).toHaveValue("");
     await expectFieldValue(page.getByLabel("3. sanatçı", { exact: true }), "Gölge Atölyesi");
     await expect(page.getByLabel("2. şarkı adı")).toHaveValue("");
     await expectFieldValue(page.getByLabel("3. şarkı adı"), "Yağmur Şarkısı");
+    await expect(page.locator("#review-minutes")).toHaveText("34.820 dakika");
 
     // Ardından görselden okunan sıralar gelen okunamayan satır silinemez, doldurulur.
     const unreadBadges = page.getByTestId("unread-slot-badge");
@@ -834,66 +852,32 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
-  test("/yukle kilitli satır doğrulamadan geçemezse açılır; OCR'nin kaçırdığı son sıralar elle eklenir", async ({
+  test("/yukle aynı şarkı iki sırada okunursa iki sıra da okunamadı sayılır; eksik son sıralar elle eklenir", async ({
     browser,
   }) => {
-    // Gerçek OCR ile: yalnız 1–3. sanatçı okunur (adlar ASCII; Türkçe harfli adlar
-    // düşük güvenli gelir ve kilitlenmez); 1. ve 2. şarkı "(feat. …)"
-    // eki dışında aynıdır, `normalizeName` ikisini aynı şarkı sayar.
-    const cardPage = await browser.newPage({ viewport: { width: 900, height: 1500 } });
-    await cardPage.setContent(`<!doctype html>
-      <html><body style="margin:0;background:#101418;color:#fff;font-family:Arial,sans-serif;padding:88px 72px;">
-        <div style="font-size:28px;font-weight:700;color:#1ED760;margin-bottom:18px;">2026 WRAPPED</div>
-        <h1 style="font-size:48px;font-weight:800;margin:0 0 36px;">En çok dinlediğin sanatçılar</h1>
-        <div style="font-size:42px;font-weight:700;line-height:1.65;">
-          <div>1. North Wind</div>
-          <div>2. Blue Station</div>
-          <div>3. Shadow Works</div>
-        </div>
-        <h2 style="font-size:44px;font-weight:800;margin:56px 0 28px;">En çok dinlediğin şarkılar</h2>
-        <div style="font-size:42px;font-weight:700;line-height:1.65;">
-          <div>1. Gece (feat. Ada) - North Wind</div>
-          <div>2. Gece - North Wind</div>
-        </div>
-        <div style="margin-top:64px;font-size:34px;font-weight:700;color:#B3B3B3;">Dinleme dakikası</div>
-        <div style="font-size:70px;font-weight:900;color:#1ED760;">27.182 dakika</div>
-      </body></html>`);
-    const duplicateCardPng = await cardPage.screenshot({ type: "png" });
-    await cardPage.close();
-
     const context = await uploadContext(browser, "203.0.113.75");
     const page = await context.newPage();
+    // 1. ve 2. şarkı "(feat. …)" eki dışında aynı: `normalizeName` ikisini aynı şarkı sayar.
+    // Hangisinin doğru olduğu bilinemez; ikisi de kilitlenmez, okunamadı olarak boş gelir.
+    await routeImageReads(page, () => ({
+      page: {
+        topArtists: ["North Wind", "Blue Station", "Shadow Works"],
+        topTracks: [
+          { title: "Gece (feat. Ada)", artist: "North Wind" },
+          { title: "Gece", artist: "North Wind" },
+        ],
+        minutes: 27_182,
+      },
+    }));
+    const submitBodies = recordSubmitBodies(page);
 
-    const submitBodies: string[] = [];
-    page.on("request", (request: Request) => {
-      const body = request.postData() ?? "";
-      if (request.method() === "POST" && request.headers()["next-action"] && body.includes("botCheckPayload")) {
-        submitBodies.push(body);
-      }
-    });
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
 
-    await page.goto("/yukle");
-    await chooseFacultyAndDepartment(page, "fen", "kimya");
-    await page.getByRole("button", { name: "Devam et" }).click();
-    await page.locator("#wrapped-images-input").setInputFiles({
-      name: "duplicate-card.png",
-      mimeType: "image/png",
-      buffer: duplicateCardPng,
-    });
-    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
-      timeout: 45_000,
-    });
-
-    // OCR yalnız 1–3. sanatçıyı okudu: okunanlar kilitli, eksik son sıralar sona eklenir.
-    // Kilit güvene bağlı: net okunan sanatçı kilitli ve silinemez, düşük güvenli olan düzenlenebilir.
+    // Okunan 1–3. sanatçı kilitli ve silinemez; eksik son sıralar sona elle eklenir.
     for (const rank of [1, 2, 3]) {
-      const artist = page.getByLabel(`${rank}. sanatçı`, { exact: true });
-      if ((await artist.getAttribute("data-locked")) === "true") {
-        await expect(page.getByRole("button", { name: `${rank}. sanatçıyı sil` })).toHaveCount(0);
-      } else {
-        await expect(artist).toHaveAttribute("data-confidence", "low");
-        await expect(artist).toBeEditable();
-      }
+      await expect(page.getByLabel(`${rank}. sanatçı`, { exact: true })).toHaveAttribute("data-locked", "true");
+      await expect(page.getByRole("button", { name: `${rank}. sanatçıyı sil` })).toHaveCount(0);
     }
     const addArtist = page.getByRole("button", { name: "+ Sanatçı ekle" });
     await addArtist.click();
@@ -909,54 +893,95 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(addArtist).toBeVisible();
     await expect(page.getByRole("button", { name: "4. sanatçıyı sil" })).toBeVisible();
 
-    // 1. ve 2. şarkı aynı şarkı sayılır. Net okunduysa 2. satır kilitlidir; doğrulama hatası
-    // kilitli satırı açar. Düşük güvenle okunduysa satır zaten düzenlenebilir.
-    const track2Title = page.getByLabel("2. şarkı adı");
-    const track2Locked = (await track2Title.getAttribute("data-locked")) === "true";
-    const lockedBefore = await page.locator('[data-locked="true"]').evaluateAll((els) =>
-      els.map((el) => el.getAttribute("aria-label")).filter((label) => label !== "2. şarkı adı" && label !== "2. şarkının sanatçısı"),
-    );
-    if (track2Locked) {
-      await expect(track2Title).toHaveText("Gece");
-      await expect(page.getByRole("button", { name: "2. şarkıyı sil" })).toHaveCount(0);
-    } else {
-      await expect(track2Title).toHaveValue("Gece");
+    // Çakışan iki şarkı sırası okunamadı: boş, rozetli ve düzenlenebilir.
+    await expect(page.getByTestId("unread-slot-badge")).toHaveCount(2);
+    for (const rank of [1, 2]) {
+      await expect(page.getByLabel(`${rank}. şarkı adı`)).toBeEditable();
+      await expect(page.getByLabel(`${rank}. şarkı adı`)).toHaveValue("");
     }
+    await page.getByLabel("1. şarkı adı").fill("Gece (feat. Ada)");
+    await page.getByLabel("1. şarkının sanatçısı").fill("North Wind");
+    await page.getByLabel("2. şarkı adı").fill("Gece Yarısı");
+    await page.getByLabel("2. şarkının sanatçısı").fill("North Wind");
 
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
-    const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
-    await submitButton.click();
-
-    // Hatalı satır düzenlenebilir, hatalı alan odaklanır, satır silinebilir.
-    await expect(page.getByText("Bu şarkı listede zaten var.")).toBeVisible();
-    expect(submitBodies).toHaveLength(0);
-    await expect(track2Title).toBeEditable();
-    await expect(track2Title).toHaveValue("Gece");
-    await expect(track2Title).toHaveAttribute("aria-invalid", "true");
-    await expect(track2Title).toBeFocused();
-    await expect(page.getByLabel("2. şarkının sanatçısı")).toBeEditable();
-    await expect(page.getByRole("button", { name: "2. şarkıyı sil" })).toBeVisible();
-    // Hatayla ilgisiz kilitli alanlar kilitli kalır.
-    for (const label of lockedBefore) {
-      if (label) await expect(page.getByLabel(label, { exact: true })).toHaveAttribute("data-locked", "true");
-    }
-
-    await track2Title.fill("Gece Yarısı");
-    await expect(track2Title).not.toHaveAttribute("aria-invalid", "true");
-    await submitButton.click();
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
     await expectSuccessFromTop(page);
     expect(submitBodies).toHaveLength(1);
     const submitBody = submitBodies[0];
-    expect(submitBody).toContain(
-      '"topArtists":["North Wind","Blue Station","Shadow Works","E2E Ek Dördüncü"]',
-    );
+    expect(submitBody).toContain('"topArtists":["North Wind","Blue Station","Shadow Works","E2E Ek Dördüncü"]');
     expect(submitBody).toContain(
       '"topTracks":[{"title":"Gece (feat. Ada)","artist":"North Wind"},{"title":"Gece Yarısı","artist":"North Wind"}]',
     );
-    // Düzeltme: eklenen sanatçı (1) + açılıp düzeltilen şarkı adı (1).
-    expect(submitBody).toContain('"ocrCorrections":2');
+    // Düzeltme: eklenen sanatçı (1) + doldurulan iki şarkı yuvası (2 × 2).
+    expect(submitBody).toContain('"ocrCorrections":5');
+
+    await context.close();
+  });
+
+  test("/yukle okunamayan ve Wrapped olmayan görseller listelenir, diğer görselin okuması kullanılır", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.79");
+    const page = await context.newPage();
+    // Görseller JPEG yüksekliğinden tanınır: 1920 → özet kartı, 839 → geçersiz, 430 → Wrapped değil.
+    const requests = await routeImageReads(page, (height) => {
+      if (height === 839) return { error: "invalid_image", status: 400 };
+      if (height === 430) return { page: { isWrapped: false, cardKinds: [], year: null } };
+      return { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 } };
+    });
+
+    await selectWrappedImages(page, "fen", "kimya", [
+      "tr-top-artists.png",
+      "en-agreed-pixel-lines.png",
+      "en-minutes-genre-spoof.png",
+    ]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+
+    expect(requests.map((request) => request.height).sort()).toEqual([1920, 430, 839].sort());
+    await expect(page.getByText("Bazı görseller okunamadı")).toBeVisible();
+    await expect(page.getByText("#2 (en-agreed-pixel-lines.png) — görsel okunamadı")).toBeVisible();
+    await expect(page.getByText("#3 (en-minutes-genre-spoof.png) — Wrapped kartı algılanamadı")).toBeVisible();
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
+    await expect(page.locator("#review-minutes")).toHaveText("12.345 dakika");
+
+    await context.close();
+  });
+
+  test("/yukle okuma kullanılamıyorsa elle girişe, geçici hatada tekrar denemeye yönlendirir", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.80");
+    const page = await context.newPage();
+    const replies: ReadReply[] = [
+      { error: "read_unavailable", status: 503 },
+      { error: "read_failed", status: 502 },
+      { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 23_456 } },
+    ];
+    await routeImageReads(page, () => replies.shift() ?? { error: "read_failed", status: 502 });
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
+
+    // Kullanılamıyor: tekrar deneme yok, elle giriş önerilir. Sunucu metni değil yerel metin gösterilir.
+    const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Bilgileri elle gir" }) });
+    await expect(alert).toContainText("Görsel okuma şu an kullanılamıyor. Bilgilerini elle girebilirsin.");
+    await expect(alert).not.toContainText("sunucu metni");
+    await expect(alert.getByRole("button", { name: "Tekrar dene" })).toHaveCount(0);
+
+    // Görseli yeniden okut: bu kez geçici hata → "Tekrar dene" görünür ve başarılı okumaya götürür.
+    await page.getByRole("button", { name: "Görselleri oku" }).click();
+    await expect(alert).toContainText("Görsel okunurken bir sorun oluştu.");
+    await alert.getByRole("button", { name: "Tekrar dene" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
+
+    // Elle giriş yedeği her zaman açık: geri dön, elle gir.
+    await page.getByRole("button", { name: "Görselleri değiştir" }).click();
+    await page.getByRole("button", { name: "Elle gireceğim" }).click();
+    await expect(page.getByText("Elle giriş", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toBeEditable();
 
     await context.close();
   });
@@ -1026,32 +1051,23 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
-  test("/yukle OCR sırasında iptal çalışır ve HEIC dosyası Türkçe uyarıyla reddedilir", async ({
+  test("/yukle görsel okuma sırasında iptal çalışır ve HEIC dosyası Türkçe uyarıyla reddedilir", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.73");
     const page = await context.newPage();
 
-    // Dil dosyasını kısa süre geciktirerek ilerleme ve iptal düğmesini kararlı biçimde yakala.
-    await page.route("**/ocr/lang/**", async (route) => {
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 1200));
-      await route.continue();
+    // Okuma yanıtını geciktirerek ilerleme ve iptal düğmesini kararlı biçimde yakala.
+    await routeImageReads(page, async () => {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 5_000));
+      return { page: { topArtists: ["Kuzey Rüzgarı"] } };
     });
 
-    await page.goto("/yukle");
-    await chooseFacultyAndDepartment(page, "tip", "tip");
-    await page.getByRole("button", { name: "Devam et" }).click();
-
-    await page
-      .locator("#wrapped-images-input")
-      .setInputFiles([
-        ocrFixture("tr-top-artists.png"),
-        ocrFixture("tr-top-songs.png"),
-        ocrFixture("tr-minutes-genre.png"),
-      ]);
+    await selectWrappedImages(page, "tip", "tip", ["tr-top-artists.png", "tr-top-songs.png", "tr-minutes-genre.png"]);
 
     const progressPanel = page.getByTestId("ocr-progress-panel");
     await expect(progressPanel).toBeVisible();
+    await expect(progressPanel).toContainText("Görseller okunuyor");
     await page.getByRole("button", { name: "İptal et" }).click();
 
     await expect(progressPanel).toBeHidden();
@@ -1059,7 +1075,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByText("Görsel okuma iptal edildi.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Tekrar oku" })).toBeVisible();
 
-    // Temizle ve HEIC dosya seç → Türkçe uyarı + elle giriş yedek düğmesi.
+    // Temizle ve HEIC dosya seç → Türkçe uyarı + elle giriş yedek düğmesi (sunucuya istek yok).
     await page.getByRole("button", { name: "Temizle" }).click();
     await page.locator("#wrapped-images-input").setInputFiles({
       name: "wrapped-foto.heic",
@@ -1067,9 +1083,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       buffer: Buffer.from("fake-heic-content"),
     });
 
-    await expect(
-      page.getByRole("alert").getByText(/HEIC\/HEIF biçimi tarayıcıda okunamıyor/),
-    ).toBeVisible();
+    await expect(page.getByRole("alert").getByText(/HEIC\/HEIF biçimi desteklenmiyor/)).toBeVisible();
     await page.getByRole("button", { name: "Bilgileri elle gir" }).click();
     await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
     await expect(page.locator("#review-minutes")).toHaveValue("");
