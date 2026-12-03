@@ -221,3 +221,27 @@ describe("2026 card layouts", () => {
     expect(parseWrappedOcr([page]).topGenre).toBeNull();
   });
 });
+
+describe("guards that keep wrong values out", () => {
+  it("drops artist-specific minutes even when the line has an explicit listening context", () => {
+    expect(
+      parseWrappedOcr([{ lines: [line("Bu sanatçıyla birlikte 1.234 dakika dinledin", 300)] }]).minutes,
+    ).toBeNull();
+    expect(
+      parseWrappedOcr([{ lines: [line("You listened to them for 1,234 minutes, time spent together", 300)] }]).minutes,
+    ).toBeNull();
+  });
+
+  it("drops artist-specific minutes inside a minutes section and keeps the total", () => {
+    const draft = parseWrappedOcr([
+      {
+        lines: [
+          line("Dinleme Dakikası", 300, { x0: 200, x1: 600, height: 40 }),
+          line("48.275", 360, { x0: 200, x1: 420, height: 70 }),
+          line("Favori sanatçınla 1.234 dakika birlikte", 470, { x0: 200, x1: 760 }),
+        ],
+      },
+    ]);
+    expect(draft.minutes?.value).toBe(48275);
+  });
+});

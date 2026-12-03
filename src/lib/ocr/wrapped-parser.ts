@@ -38,6 +38,8 @@ interface HeadingAnchor {
   y1: number;
   inlineRemainder: string;
   confidence: number;
+  /** Başlığın bulunduğu satırın tam metni */
+  lineText: string;
 }
 
 /**
@@ -343,6 +345,7 @@ function findHeadingMatchesInLine(line: OcrLine, lineIndex: number): HeadingAnch
         y1: line.bbox.y1,
         inlineRemainder,
         confidence: line.confidence,
+        lineText: line.text,
       },
     ];
   }
@@ -362,6 +365,7 @@ function findHeadingMatchesInLine(line: OcrLine, lineIndex: number): HeadingAnch
       y1: line.bbox.y1,
       inlineRemainder: "",
       confidence: line.confidence,
+      lineText: line.text,
     };
   });
 }
@@ -1713,6 +1717,10 @@ function parseMinutesSection(
   rawLines: readonly OcrLine[],
   anchor: HeadingAnchor,
 ): DetailedMinutes | null {
+  // Başlık satırının kendisi sanatçıya özel dakikaysa ("… birlikte … dakika dinledin") bölüm toplam
+  // dinleme dakikası değildir
+  if (isArtistSpecificMinutesLine(anchor.lineText)) return null;
+
   // 1) Başlıkla aynı satırda birimli veya iki nokta sonrası sayı varsa öncelikli
   if (anchor.inlineRemainder.trim().length > 0) {
     const remainderContainsHeading = MINUTES_HEADING_PATTERN.test(
