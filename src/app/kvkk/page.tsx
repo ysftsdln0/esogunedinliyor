@@ -86,8 +86,9 @@ async function KvkkBody() {
           <li>
             <strong className="font-semibold text-ink">Giriş yöntemi:</strong>{" "}
             Verinin ekran görüntüsünden okunarak mı yoksa tamamen elle mi
-            girildiği ve okunamayan alanlardan kaçını kendin doldurduğun
-            (yalnızca sayı olarak; neyi yazdığın ayrıca kaydedilmez).
+            girildiği ve okunamayan alanlarda kaç değişiklik yaptığın
+            (doldurma ya da boş satırı silme; yalnızca sayı olarak, neyi
+            yazdığın ayrıca kaydedilmez).
           </li>
           <li>
             <strong className="font-semibold text-ink">İçerik parmak izi:</strong>{" "}

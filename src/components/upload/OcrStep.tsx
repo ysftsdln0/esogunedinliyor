@@ -382,7 +382,7 @@ export function OcrStep({
                   Görseller okunuyor ({ocrProgress.finished} / {ocrProgress.total})
                 </p>
                 <p className="text-xs text-cream/80">
-                  Bu birkaç saniye sürebilir.
+                  Genellikle birkaç saniye sürer.
                 </p>
               </div>
             </div>
