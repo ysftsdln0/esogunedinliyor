@@ -1,8 +1,9 @@
 import "server-only";
 
 import { ExpiringLru } from "./bounded";
-import { normalizeName } from "./normalize";
-import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog, TrackSearch } from "./spotify";
+import {
+  trackSearchQuery, type CatalogArtist, type CatalogLookup, type CatalogTrack, type MusicCatalog, type TrackSearch,
+} from "./spotify";
 
 /**
  * Spotify arama sonuçlarının süreç içi önbellek ömrü ve boyutu. Katalog verisi
@@ -12,6 +13,16 @@ import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog, TrackSea
  */
 export const CATALOG_LOOKUP_TTL_MS = 24 * 60 * 60_000;
 export const CATALOG_LOOKUP_MAX_ENTRIES = 5_000;
+
+/**
+ * Önbellek anahtarı için Spotify'a giden metnin katlanmış hâli: yalnızca Unicode
+ * NFC, Türkçe küçük harf ve boşluk (art arda boşluklar tek boşluk, baş/son atılır).
+ * Aksan, noktalama ve `(feat. …)` korunur: `Sam` ile `Şam`, `X (feat. Y)` ile `X`
+ * Spotify'a farklı metin olarak gider, aynı anahtarı paylaşmamalı.
+ */
+export function catalogCacheText(value: string): string {
+  return value.normalize("NFC").toLocaleLowerCase("tr").replace(/\s+/gu, " ").trim();
+}
 
 /** Tek türün (sanatçı veya şarkı) aramaları: LRU + uçuştaki aramaların paylaşımı. */
 class CachedLookups<T> {
@@ -45,8 +56,8 @@ class CachedLookups<T> {
 
 /**
  * Spotify aramalarının süreç içi önbelleği (katalog verisi; kişisel veri değil).
- * Ham arama sonucu saklanır: sanatçıda normalize ad, şarkıda arama türü +
- * normalize ad + normalize sanatçı başına. Kabul kuralları (`acceptArtist`,
+ * Ham arama sonucu, Spotify'a giden metin başına saklanır (`catalogCacheText`):
+ * sanatçıda aranan ad, şarkıda arama türü + arama metni (`trackSearchQuery`). Kabul kuralları (`acceptArtist`,
  * `findCatalogTrack`) ham metne bağlı olduğundan her istekte önbellekten sonra
  * uygulanır. Aynı anahtar için uçuştaki arama paylaşılır; sonuç (bulundu veya
  * bulunamadı) arama bitince, çağıran çoktan dönmüş olsa bile yazılır.
@@ -71,12 +82,11 @@ export class CatalogLookupCache {
   }
 
   artist(name: string, run: () => Promise<CatalogLookup<CatalogArtist>>): Promise<CatalogLookup<CatalogArtist>> {
-    return this.artists.lookup(normalizeName(name), run);
+    return this.artists.lookup(catalogCacheText(name), run);
   }
 
   tracks(search: TrackSearch, run: () => Promise<CatalogLookup<CatalogTrack[]>>): Promise<CatalogLookup<CatalogTrack[]>> {
-    const key = `${search.kind}\u0000${normalizeName(search.title)}\u0000${normalizeName(search.artist)}`;
-    return this.trackSearches.lookup(key, run);
+    return this.trackSearches.lookup(`${search.kind}\u0000${catalogCacheText(trackSearchQuery(search))}`, run);
   }
 }
 
