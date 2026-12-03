@@ -78,6 +78,45 @@ export function possessiveSuffix(value: number): string {
   return "’ü";
 }
 
+/*
+ * Rakamdan sonra gelen bulunma eki ("2’de", "4’te", "6’da", "40’ta"). Ünlü uyumu ve
+ * sertleşme sayının okunuşundaki son sözcüğe göre seçilir.
+ */
+const UNIT_LOCATIVE: Record<number, string> = {
+  1: "de",
+  2: "de",
+  3: "te",
+  4: "te",
+  5: "te",
+  6: "da",
+  7: "de",
+  8: "de",
+  9: "da",
+};
+
+const TENS_LOCATIVE: Record<number, string> = {
+  1: "da",
+  2: "de",
+  3: "da",
+  4: "ta",
+  5: "de",
+  6: "ta",
+  7: "te",
+  8: "de",
+  9: "da",
+};
+
+export function locativeSuffix(value: number): string {
+  const n = Math.abs(Math.trunc(value));
+  if (n === 0) return "’da";
+  const unit = n % 10;
+  if (unit !== 0) return `’${UNIT_LOCATIVE[unit]}`;
+  const tens = Math.floor(n / 10) % 10;
+  if (tens !== 0) return `’${TENS_LOCATIVE[tens]}`;
+  if (n % 1_000_000 === 0) return "’da";
+  return "’de";
+}
+
 /** 4 → "#4’ü" */
 export function formatRank(rank: number): string {
   return `#${rank}${possessiveSuffix(rank)}`;

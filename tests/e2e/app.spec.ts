@@ -1214,6 +1214,35 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle görseller farklı dakika okursa kontrol ekranı iki görseli de değeriyle sayar, gönderim kapalı kalır", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.86");
+    const page = await context.newPage();
+    // Görseller JPEG yüksekliğinden tanınır: 1920 → #1, 839 → #2. Sanatçılar uzlaşır, dakika çelişir.
+    await routeImageReads(page, (height) => ({
+      page: { topArtists: ["Kuzey Rüzgarı"], minutes: height === 839 ? 12_346 : 12_345 },
+    }));
+    const submitBodies = recordSubmitBodies(page);
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png", "en-agreed-pixel-lines.png"]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+
+    const conflict =
+      "Görsellerde farklı dakika okundu: #1’de 12.345, #2’de 12.346. Yanlış olan görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
+    await expect(page.getByTestId("minutes-unread")).toHaveText(conflict);
+    await expect(page.getByTestId("minutes-unread")).not.toContainText("Dakika okunamadı");
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
+
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    await expect(page.getByRole("button", { name: "Gönder ve kartımı oluştur" })).toBeDisabled();
+    await expect(page.getByTestId("submit-blocked-notice")).toContainText(conflict);
+    expect(submitBodies).toHaveLength(0);
+
+    await context.close();
+  });
+
   test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
     browser,
   }) => {

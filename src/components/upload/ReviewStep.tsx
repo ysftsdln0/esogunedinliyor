@@ -8,7 +8,7 @@ import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import * as ui from "@/components/upload/ui";
 import { useCoverPreview } from "@/components/upload/useCoverPreview";
 import { formatNumber } from "@/lib/format";
-import type { FieldConfidence, OcrDraft } from "@/lib/wrapped-read/types";
+import type { FieldConfidence, OcrDraft, ReadConflicts } from "@/lib/wrapped-read/types";
 import { PERSON_NAME_FIELDS, type PersonNameField } from "@/lib/person-name";
 import {
   CLASS_YEARS,
@@ -21,10 +21,9 @@ import {
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
-  ARTISTS_UNREAD_ERROR,
   GENRE_UNREAD_NOTE,
-  MINUTES_UNREAD_ERROR,
   TRACKS_UNREAD_NOTE,
+  artistsUnreadMessage,
   canAddListRows,
   canRemoveTrackRow,
   isUnreadGapRow,
@@ -32,6 +31,7 @@ import {
   lockedGenreValue,
   lockedMinutesValue,
   lockedTrackFields,
+  minutesUnreadMessage,
   readSections,
   requiredUnreadMessages,
   type PersonNameErrors,
@@ -78,6 +78,8 @@ interface ReviewStepProps {
   ocrDraft: OcrDraft;
   ocrYear: number | null;
   unreadableNotices: string[];
+  /** Görseller arası çelişki; zorunlu bölüm bu yüzden boşsa mesaj bunu söyler. */
+  readConflicts: ReadConflicts;
   /** İsteğe bağlı ad / soyad; yalnızca yönetici panelinde görünür. */
   firstName: string;
   lastName: string;
@@ -337,6 +339,7 @@ export function ReviewStep({
   ocrDraft,
   ocrYear,
   unreadableNotices,
+  readConflicts,
   firstName,
   lastName,
   facultyId,
@@ -391,7 +394,7 @@ export function ReviewStep({
 
   // Okunmayan bölüm kapalıdır: satırı, ekleme düğmesi ve yazılabilir alanı yoktur.
   const sections = readSections(ocrDraft);
-  const blockingMessages = requiredUnreadMessages(sections);
+  const blockingMessages = requiredUnreadMessages(sections, readConflicts);
   const submitBlocked = blockingMessages.length > 0;
 
   const lowConfidenceCount =
@@ -714,7 +717,7 @@ export function ReviewStep({
               className={ui.errorText}
             >
               <WarningTriangleIcon />
-              <span>{MINUTES_UNREAD_ERROR}</span>
+              <span>{minutesUnreadMessage(readConflicts)}</span>
             </p>
           ) : fieldErrors.minutes ? (
             <p
@@ -806,7 +809,7 @@ export function ReviewStep({
             <span className="mt-0.5 text-danger">
               <WarningTriangleIcon />
             </span>
-            <p>{ARTISTS_UNREAD_ERROR}</p>
+            <p>{artistsUnreadMessage(readConflicts)}</p>
           </div>
         ) : (
           <>

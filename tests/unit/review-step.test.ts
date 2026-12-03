@@ -1,8 +1,9 @@
 import { createElement, createRef, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { OcrDraft } from "@/lib/wrapped-read/types";
+import { NO_READ_CONFLICTS, type OcrDraft } from "@/lib/wrapped-read/types";
 import {
+  ARTISTS_CONFLICT_ERROR,
   ARTISTS_UNREAD_ERROR,
   GENRE_UNREAD_NOTE,
   MINUTES_UNREAD_ERROR,
@@ -49,6 +50,7 @@ function render(ocrDraft: OcrDraft, overrides: Partial<ReviewStepProps> = {}): s
     ocrDraft,
     ocrYear: null,
     unreadableNotices: [],
+    readConflicts: NO_READ_CONFLICTS,
     firstName: "",
     lastName: "",
     facultyId: "",
@@ -204,5 +206,52 @@ describe("ReviewStep — unread sections stay closed", () => {
     expect(markup).not.toContain("bakıp yaz");
     expect(markup).not.toContain("yalnızca okunamayan alanları tamamla");
     expect(markup).not.toContain("en az 1 sanatçı gir");
+  });
+});
+
+describe("ReviewStep — required sections unread because the images disagree", () => {
+  const MINUTES_CONFLICT =
+    "Görsellerde farklı dakika okundu: #2’de 12.345, #4’te 12.346. Yanlış olan görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
+
+  it("minutes disagreement names each image and value, and submit stays blocked", () => {
+    const markup = render(draft({ minutes: null }), {
+      readConflicts: { minutes: [{ image: 2, value: 12_345 }, { image: 4, value: 12_346 }], artistsRead: true },
+    });
+    const field = /<p[^>]*data-testid="minutes-unread"[\s\S]*?<\/p>/.exec(markup)?.[0] ?? "";
+    expect(field).toContain(html(MINUTES_CONFLICT));
+    expect(field).not.toContain("Dakika okunamadı");
+    const notice = /<div[^>]*data-testid="submit-blocked-notice"[\s\S]*?<\/ul>/.exec(markup)?.[0] ?? "";
+    expect(notice).toContain(html(MINUTES_CONFLICT));
+    expect(notice).not.toContain(html(MINUTES_UNREAD_ERROR));
+    expect(submitButton(markup)).toContain('disabled=""');
+  });
+
+  it("artists disagreement replaces the unread message when an image read an artist", () => {
+    const markup = render(draft({ topArtists: [{ value: "", confidence: "high" }] }), {
+      readConflicts: { minutes: [], artistsRead: true },
+    });
+    expect(markup).toContain(html(ARTISTS_CONFLICT_ERROR));
+    expect(markup).not.toContain(html(ARTISTS_UNREAD_ERROR));
+    expect(submitButton(markup)).toContain('disabled=""');
+  });
+
+  it("keeps the unread messages when nothing disagreed, and read sections show no conflict copy", () => {
+    const unread = render(draft({ topArtists: [], minutes: null }));
+    expect(unread).toContain(html(ARTISTS_UNREAD_ERROR));
+    expect(unread).toContain(html(MINUTES_UNREAD_ERROR));
+    const read = render(draft(), {
+      readConflicts: { minutes: [{ image: 1, value: 1 }, { image: 2, value: 2 }], artistsRead: true },
+    });
+    expect(read).not.toContain("Görsellerde farklı dakika okundu");
+    expect(read).not.toContain(html(ARTISTS_CONFLICT_ERROR));
+    expect(read).not.toContain('data-testid="submit-blocked-notice"');
+  });
+
+  it("leaves the tracks and genre notes unchanged", () => {
+    const markup = render(draft({ topTracks: [], topGenre: null }), {
+      readConflicts: { minutes: [], artistsRead: true },
+    });
+    expect(markup).toContain(html(TRACKS_UNREAD_NOTE));
+    expect(markup).toContain(html(GENRE_UNREAD_NOTE));
   });
 });

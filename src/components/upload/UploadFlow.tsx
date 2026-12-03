@@ -33,12 +33,14 @@ import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
 import { defaultDepartmentId } from "@/lib/departments";
 import { readWrappedImageWithRetry } from "@/lib/wrapped-read/client";
-import { mergeReadPages } from "@/lib/wrapped-read/merge";
+import { detectReadConflicts, mergeReadPages } from "@/lib/wrapped-read/merge";
 import { isUnsupportedHeicFile, prepareImageForRead, readFileHeaderBytes } from "@/lib/wrapped-read/prepare-image";
 import { cacheReadPage, evictReadRun, isReadablePage, type ReadCache } from "@/lib/wrapped-read/read-cache";
 import {
   EMPTY_READ_PAGE,
+  NO_READ_CONFLICTS,
   type OcrDraft,
+  type ReadConflicts,
   type ReadPage,
 } from "@/lib/wrapped-read/types";
 import type { CampusStats, PersonalStats } from "@/lib/types";
@@ -186,6 +188,8 @@ export function UploadFlow({
   const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null);
   // Doğrulamadan geçemeyen kilitli OCR alanları kalıcı olarak açılır (yeni okumada sıfırlanır).
   const [unreadableNotices, setUnreadableNotices] = useState<string[]>([]);
+  // Görseller arası çelişki (taslakla birlikte yenilenir); zorunlu bölüm mesajını belirler.
+  const [readConflicts, setReadConflicts] = useState<ReadConflicts>(NO_READ_CONFLICTS);
   const [kvkkConsent, setKvkkConsent] = useState(false);
   // Dakika ve top tür yazılamaz; kontrol ekranı ve gönderim onları doğrudan `ocrDraft`tan alır.
   const [artists, setArtists] = useState<EditableArtist[]>([]);
@@ -530,6 +534,7 @@ export function UploadFlow({
       // Adım 3 alanlarını taslakla doldur. Okunmayan bölümün satırı açılmaz (yazılamaz).
       const sections = readSections(draft);
       setOcrDraft(draft);
+      setReadConflicts(detectReadConflicts(pages, readableEntries.map((entry) => entry.displayIndex)));
       setUnreadableNotices(unreadableList);
       setArtists(
         sections.artists
@@ -1075,6 +1080,7 @@ export function UploadFlow({
           ocrDraft={ocrDraft}
           ocrYear={ocrDraft.year}
           unreadableNotices={unreadableNotices}
+          readConflicts={readConflicts}
           firstName={firstName}
           lastName={lastName}
           facultyId={facultyId}

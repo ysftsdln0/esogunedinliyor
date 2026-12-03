@@ -1,4 +1,5 @@
-import type { OcrDraft } from "@/lib/wrapped-read/types";
+import { NO_READ_CONFLICTS, type OcrDraft, type ReadConflicts } from "@/lib/wrapped-read/types";
+import { formatNumber, locativeSuffix } from "@/lib/format";
 import { MAX_DEPARTMENT_ID_LENGTH } from "@/lib/departments";
 import { normalizeGenre, normalizeName } from "@/lib/normalize";
 import { PERSON_NAME_FIELDS, parsePersonName, type PersonNameField } from "@/lib/person-name";
@@ -230,13 +231,45 @@ export const REQUIRED_UNREAD_ERROR =
   "Zorunlu bilgiler görsellerden okunamadı, bu yüzden gönderemezsin. Eksik kartın ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
 
 /**
+ * Görseller sanatçı okuduğu hâlde bölüm boş kaldıysa (listeler çelişti ya da aynı ad
+ * birden çok sıraya düştü) gösterilen ve gönderimi engelleyen mesaj.
+ */
+export const ARTISTS_CONFLICT_ERROR =
+  "Görsellerdeki sanatçı listeleri birbirini tutmuyor. Hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
+
+/**
+ * Görseller farklı dakika okuduğunda gösterilen ve gönderimi engelleyen mesaj; dakika
+ * okuyan her görseli `#N` numarası ve okunan değeriyle sayar.
+ */
+export function minutesConflictMessage(reads: ReadConflicts["minutes"]): string {
+  const list = reads
+    .map(({ image, value }) => `#${image}${locativeSuffix(image)} ${formatNumber(value)}`)
+    .join(", ");
+  return `Görsellerde farklı dakika okundu: ${list}. Yanlış olan görseli “Görselleri değiştir” ile çıkarıp yeniden okut.`;
+}
+
+/** Okunmayan sanatçı bölümünün mesajı: görseller sanatçı okuduysa çelişkiyi söyler. */
+export function artistsUnreadMessage(conflicts: ReadConflicts = NO_READ_CONFLICTS): string {
+  return conflicts.artistsRead ? ARTISTS_CONFLICT_ERROR : ARTISTS_UNREAD_ERROR;
+}
+
+/** Okunmayan dakikanın mesajı: görseller farklı dakika okuduysa hangisinin ne okuduğunu söyler. */
+export function minutesUnreadMessage(conflicts: ReadConflicts = NO_READ_CONFLICTS): string {
+  return conflicts.minutes.length > 1 ? minutesConflictMessage(conflicts.minutes) : MINUTES_UNREAD_ERROR;
+}
+
+/**
  * Okunmayan zorunlu bölümlerin mesajları (sanatçı, dakika). Boş değilse gönderim
  * engellenir; arayüz gönder düğmesini kapatır ve bu mesajları yanında gösterir.
+ * Bölüm görseller çeliştiği için boş kaldıysa mesaj çelişkiyi söyler (`conflicts`).
  */
-export function requiredUnreadMessages(sections: ReadSections): string[] {
+export function requiredUnreadMessages(
+  sections: ReadSections,
+  conflicts: ReadConflicts = NO_READ_CONFLICTS,
+): string[] {
   return [
-    sections.artists ? null : ARTISTS_UNREAD_ERROR,
-    sections.minutes ? null : MINUTES_UNREAD_ERROR,
+    sections.artists ? null : artistsUnreadMessage(conflicts),
+    sections.minutes ? null : minutesUnreadMessage(conflicts),
   ].filter((message): message is string => message !== null);
 }
 

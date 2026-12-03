@@ -73,3 +73,23 @@ export const EMPTY_READ_PAGE: ReadPage = Object.freeze({
   minutes: null,
   topGenre: null,
 }) as ReadPage;
+
+/**
+ * Görseller arasındaki çelişki bilgisi. `mergeReadPages` çelişen değeri boşaltır;
+ * kontrol ekranı zorunlu bölüm bu yüzden okunamadıysa "okunamadı" yerine çelişkiyi
+ * söyler. Engelleme kuralı değişmez, yalnızca mesaj değişir.
+ */
+export interface ReadConflicts {
+  /**
+   * Dakika okuyan görseller farklı değer okuduysa her biri, görsel sırasıyla
+   * (`image` = 2. adımdaki `#N` numarası). Uzlaştıysa ya da tek değer varsa boş.
+   */
+  minutes: { image: number; value: number }[];
+  /** En az bir Wrapped görselinde sanatçı adı okundu mu? */
+  artistsRead: boolean;
+}
+
+export const NO_READ_CONFLICTS: ReadConflicts = Object.freeze({
+  minutes: [],
+  artistsRead: false,
+}) as ReadConflicts;
