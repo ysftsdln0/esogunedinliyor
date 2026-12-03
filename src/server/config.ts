@@ -126,7 +126,10 @@ export function getAppOrigin(): string | null {
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 /** Varsayılan yedek model (`GEMINI_FALLBACK_MODEL`; boş değer yedeği kapatır). */
 export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
-/** Varsayılan günlük görsel okuma bütçesi (tüm site, `GEMINI_DAILY_IMAGE_LIMIT`). */
+/**
+ * Varsayılan günlük Gemini çağrısı bütçesi (tüm site, `GEMINI_DAILY_IMAGE_LIMIT`).
+ * Her gerçek çağrı bir sayılır: birincil + yedek deneme 2 harcar.
+ */
 export const DEFAULT_GEMINI_DAILY_IMAGE_LIMIT = 10_000;
 /** Model adı URL yoluna girer; yalnızca bu karakterler kabul edilir. */
 const GEMINI_MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -148,7 +151,8 @@ export interface GeminiConfig {
  *   `^[a-z0-9][a-z0-9.-]{0,63}$` olmalı, aksi hâlde `ConfigError`.
  * - `GEMINI_FALLBACK_MODEL`: tanımsızsa `DEFAULT_GEMINI_FALLBACK_MODEL`; boş değer
  *   yedeği kapatır; birincil modelle aynıysa yok sayılır. Aynı karakter kuralı.
- * - `GEMINI_DAILY_IMAGE_LIMIT`: varsayılan 10 000; pozitif tam sayı olmalı.
+ * - `GEMINI_DAILY_IMAGE_LIMIT`: günde en fazla Gemini çağrısı (yedek deneme ayrı
+ *   sayılır); varsayılan 10 000; pozitif tam sayı olmalı.
  */
 export function getGeminiConfig(): GeminiConfig | null {
   const apiKey = read("GEMINI_API_KEY");

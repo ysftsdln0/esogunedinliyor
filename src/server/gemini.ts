@@ -187,6 +187,11 @@ export interface ImageReadInput {
 export interface ImageReadOptions {
   /** Genel süre sınırının bittiği an (epoch ms); deneme süreleri buna göre ayarlanır. */
   deadlineAt?: number;
+  /**
+   * Her gerçek Gemini çağrısından hemen önce çağrılır (birincil ve yedek ayrı ayrı).
+   * Günlük bütçe burada harcanır; fırlatırsa çağrı yapılmaz ve hata aynen yayılır.
+   */
+  beforeCall?: () => Promise<void>;
 }
 
 /** Başarılı okuma ve yanıtı veren model. */
@@ -496,6 +501,7 @@ export function createGeminiReader(options: GeminiReaderOptions): WrappedImageRe
       const primaryTimeout = fallbackModel === null
         ? left
         : left === null ? primaryTimeoutMs : Math.min(primaryTimeoutMs, left);
+      await readOptions.beforeCall?.();
       const first = await attempt(options.model, payload, signal, primaryTimeout);
       if (first.ok) return { read: first.read, model: options.model, fallback: false };
       if (fallbackModel === null || !first.fallback || signal.aborted) throw first.error;
@@ -508,6 +514,7 @@ export function createGeminiReader(options: GeminiReaderOptions): WrappedImageRe
       }
       const fallbackTimeout = remaining();
       if (signal.aborted || (fallbackTimeout !== null && fallbackTimeout < FALLBACK_MIN_REMAINING_MS)) throw first.error;
+      await readOptions.beforeCall?.();
       const second = await attempt(fallbackModel, payload, signal, fallbackTimeout);
       if (second.ok) return { read: second.read, model: fallbackModel, fallback: true };
       throw second.error;
@@ -538,8 +545,10 @@ export const MOCK_MODEL = "mock-reader";
 /** Belirlenimci özet kartı okuması; ağa çıkmaz. */
 export function createMockReader(): WrappedImageReader {
   return {
-    async read(input, signal) {
+    async read(input, signal, readOptions = {}) {
       if (signal.aborted) throw new ImageReaderError("timeout");
+      // Gerçek okuyucu gibi tek "çağrı" bütçeden düşer.
+      await readOptions.beforeCall?.();
       const read: GeminiWrappedRead = {
         isWrapped: true,
         cardKinds: ["summary"],

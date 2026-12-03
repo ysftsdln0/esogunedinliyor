@@ -33,8 +33,9 @@ const HOUR = 60 * MINUTE;
  *   NAT'ında bir IP'nin arkasında çok öğrenci olduğu için cömerttir; bir öğrenci en
  *   fazla 5 görsel okur. Dakikalık ani yük ayrıca süreç içinde sınırlanır
  *   (`IMAGE_READ_BURST`). Dolunca `rate_limited`.
- * - `image_read_daily`: tüm sitenin günlük görsel okuma bütçesi (tek sabit konu,
- *   kişiye bağlı değil). Sınır `GEMINI_DAILY_IMAGE_LIMIT` ile verilir (`caps`);
+ * - `image_read_daily`: tüm sitenin günlük Gemini çağrısı bütçesi (tek sabit konu,
+ *   kişiye bağlı değil). Her gerçek çağrı bir sayılır; yedek model denemesi ayrıca
+ *   sayılır. Sınır `GEMINI_DAILY_IMAGE_LIMIT` ile verilir (`caps`);
  *   buradaki değer varsayılandır. Dolunca okuma `read_unavailable` döner ve öğrenci
  *   elle girer.
  */

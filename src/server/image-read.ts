@@ -32,6 +32,14 @@ export const IMAGE_READ_MAX_WAIT_MS = 20_000;
 /** Günlük bütçenin tek, sabit konusu (kişiye bağlı değil). */
 export const DAILY_BUDGET_SUBJECT = "all";
 
+/** Günlük Gemini çağrısı bütçesi doldu (okuyucu çağrı yapmadan durur). */
+class DailyBudgetExhausted extends Error {
+  constructor() {
+    super("image_read_daily_budget");
+    this.name = "DailyBudgetExhausted";
+  }
+}
+
 const globalSlots = globalThis as typeof globalThis & { wrappedImageReadSlots?: WaitingSemaphore };
 
 function imageReadSlots(): WaitingSemaphore {
@@ -121,9 +129,6 @@ export async function readWrappedImageCore(context: ImageReadContext, input: Ima
     return actionError(resultCodeFor(reason));
   };
 
-  const daily = await consumeRateLimit(db, "image_read_daily", DAILY_BUDGET_SUBJECT, now, caps);
-  if (!daily.allowed) return fail("daily_budget");
-
   const release = await (context.slots ?? imageReadSlots())
     .acquire(context.maxWaitMs ?? IMAGE_READ_MAX_WAIT_MS, input.signal);
   if (!release) {
@@ -140,7 +145,13 @@ export async function readWrappedImageCore(context: ImageReadContext, input: Ima
   if (input.signal.aborted) controller.abort();
   else input.signal.addEventListener("abort", onClientAbort, { once: true });
   try {
-    const outcome = await bundle.reader.read({ bytes, mimeType }, controller.signal, { deadlineAt });
+    const outcome = await bundle.reader.read({ bytes, mimeType }, controller.signal, {
+      deadlineAt,
+      beforeCall: async () => {
+        const daily = await consumeRateLimit(db, "image_read_daily", DAILY_BUDGET_SUBJECT, now, caps);
+        if (!daily.allowed) throw new DailyBudgetExhausted();
+      },
+    });
     const page = sanitizeWrappedRead(outcome.read);
     await recordEvent(db, "parse_ok", {
       model: outcome.model,
@@ -151,6 +162,7 @@ export async function readWrappedImageCore(context: ImageReadContext, input: Ima
     return { ok: true, data: { page } };
   } catch (error) {
     if (input.signal.aborted) return actionError("read_failed");
+    if (error instanceof DailyBudgetExhausted) return fail("daily_budget");
     const reason: ImageReaderFailure = error instanceof ImageReaderError
       ? error.reason
       : controller.signal.aborted ? "timeout" : "upstream";

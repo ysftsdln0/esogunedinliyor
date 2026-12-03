@@ -5,7 +5,7 @@ import {
   ImageReaderError, createMockReader, type GeminiWrappedRead, type ImageReaderFailure, type WrappedImageReader,
   type WrappedImageReaderBundle,
 } from "../../src/server/gemini";
-import { readWrappedImageCore, type ImageReadContext } from "../../src/server/image-read";
+import { DAILY_BUDGET_SUBJECT, readWrappedImageCore, type ImageReadContext } from "../../src/server/image-read";
 import { IMAGE_READ_BURST, TokenBucketLimiter } from "../../src/server/memory-rate-limit";
 import { rateLimitKey, rateLimitSubject } from "../../src/server/rate-limit";
 import { events, rateLimits } from "../../src/server/schema";
@@ -35,10 +35,27 @@ const READ: GeminiWrappedRead = {
   topGenre: { value: GENRE, legible: true },
 };
 
-function fakeReader(behavior: () => Promise<GeminiWrappedRead>, model = "gemini-3.8-flash", fallback = false) {
-  const read = vi.fn<WrappedImageReader["read"]>(async () => ({ read: await behavior(), model, fallback }));
+function fakeReader(behavior: () => Promise<GeminiWrappedRead>, model = "gemini-3.5-flash-lite", fallback = false) {
+  // Gerçek okuyucu gibi her (simüle) Gemini çağrısından önce bütçe kancası çağrılır.
+  const read = vi.fn<WrappedImageReader["read"]>(async (_input, _signal, options) => {
+    await options?.beforeCall?.();
+    if (fallback) await options?.beforeCall?.();
+    return { read: await behavior(), model, fallback };
+  });
   const bundle: WrappedImageReaderBundle = { reader: { read }, model, dailyImageLimit: 1_000 };
   return { bundle, read };
+}
+
+async function dailyBudgetCount(): Promise<number> {
+  const [row] = await db.select({ count: rateLimits.count }).from(rateLimits)
+    .where(eq(rateLimits.key, rateLimitKey("image_read_daily", DAILY_BUDGET_SUBJECT)));
+  return row?.count ?? 0;
+}
+
+/** Gerçek okuyucunun çağrı öncesi davranışını taşıyan sahte okuyucu. */
+function createMockBundle() {
+  const bundle: WrappedImageReaderBundle = { reader: createMockReader(), model: "mock-reader", dailyImageLimit: 10 };
+  return { bundle };
 }
 
 function failingReader(reason: ImageReaderFailure) {
@@ -173,13 +190,41 @@ describe("readWrappedImageCore", () => {
     expect(row?.count).toBe(1);
   });
 
+  it("consumes the daily budget once per real Gemini call", async () => {
+    const { bundle } = fakeReader(async () => READ);
+    expect((await readWrappedImageCore(context(bundle), input())).ok).toBe(true);
+    expect(await dailyBudgetCount()).toBe(1);
+  });
+
+  it("consumes 2 from the daily budget when the fallback model answers", async () => {
+    const { bundle } = fakeReader(async () => READ, "gemini-3.6-flash", true);
+    expect((await readWrappedImageCore(context(bundle), input())).ok).toBe(true);
+    expect(await dailyBudgetCount()).toBe(2);
+  });
+
+  it("consumes no daily budget for invalid images", async () => {
+    const { bundle } = fakeReader(async () => READ);
+    await readWrappedImageCore(context(bundle), input(PNG, "image/jpeg"));
+    expect(await dailyBudgetCount()).toBe(0);
+  });
+
+  it("stops before the fallback call when it would exceed the daily budget", async () => {
+    const upstream = vi.fn(async () => READ);
+    const { bundle } = fakeReader(upstream, "gemini-3.6-flash", true);
+    const result = await readWrappedImageCore(context({ ...bundle, dailyImageLimit: 1 }), input());
+    expect(result).toMatchObject({ ok: false, error: { code: "read_unavailable" } });
+    expect(upstream).not.toHaveBeenCalled();
+    expect(await eventRows()).toEqual([{ type: "parse_fail", meta: { reason: "daily_budget" } }]);
+  });
+
   it("stops at the site-wide daily budget with read_unavailable", async () => {
-    const { bundle, read } = fakeReader(async () => READ);
+    const upstream = vi.fn(async () => READ);
+    const { bundle } = fakeReader(upstream);
     const ctx = context({ ...bundle, dailyImageLimit: 1 });
     expect((await readWrappedImageCore(ctx, input())).ok).toBe(true);
     const over = await readWrappedImageCore({ ...ctx, ip: "198.51.100.40" }, input());
     expect(over).toMatchObject({ ok: false, error: { code: "read_unavailable" } });
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(upstream).toHaveBeenCalledTimes(1);
     expect((await eventRows()).filter((row) => row.type === "parse_fail")).toEqual([
       { type: "parse_fail", meta: { reason: "daily_budget" } },
     ]);
@@ -223,6 +268,30 @@ describe("readWrappedImageCore", () => {
     expect(await pending).toMatchObject({ ok: false, error: { code: "read_failed" } });
     expect(readerSignal?.aborted).toBe(true);
     expect(await eventRows()).toEqual([]);
+  });
+
+  it("consumes no daily budget when the client aborts while waiting for a slot", async () => {
+    const { bundle, read } = fakeReader(async () => READ);
+    const full = new WaitingSemaphore(1, 1);
+    const release = await full.acquire(1_000);
+    const controller = new AbortController();
+    const pending = readWrappedImageCore(
+      context(bundle, { slots: full, maxWaitMs: 5_000 }), input(JPEG, "image/jpeg", controller.signal),
+    );
+    await vi.waitFor(() => expect(full.waitingCount).toBe(1));
+    controller.abort();
+    expect(await pending).toMatchObject({ ok: false, error: { code: "read_failed" } });
+    release?.();
+    expect(read).not.toHaveBeenCalled();
+    expect(await dailyBudgetCount()).toBe(0);
+    expect(await eventRows()).toEqual([]);
+  });
+
+  it("consumes no daily budget when the client aborted before the Gemini call", async () => {
+    const { bundle } = createMockBundle();
+    const result = await readWrappedImageCore(context(bundle), input(JPEG, "image/jpeg", AbortSignal.abort()));
+    expect(result).toMatchObject({ ok: false, error: { code: "read_failed" } });
+    expect(await dailyBudgetCount()).toBe(0);
   });
 
   it("returns busy as read_unavailable when no slot frees up in time", async () => {

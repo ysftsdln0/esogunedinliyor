@@ -220,6 +220,33 @@ describe("createGeminiReader", () => {
     expect(PRIMARY_ATTEMPT_TIMEOUT_MS).toBe(12_000);
   });
 
+  it("calls beforeCall once per real upstream call (primary + fallback = 2)", async () => {
+    const beforeCall = vi.fn(async () => undefined);
+    const { fetchImpl, calls } = scriptedFetch([json(UNAVAILABLE_503, 503), json(geminiBody())]);
+    const reader = createGeminiReader({ apiKey: API_KEY, model: "primary-model", fallbackModel: "backup-model", fetchImpl });
+    await reader.read(INPUT, new AbortController().signal, { deadlineAt: Date.now() + 30_000, beforeCall });
+    expect(beforeCall).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("makes no upstream call when beforeCall throws", async () => {
+    const stop = new Error("budget");
+    const { fetchImpl, calls } = scriptedFetch([json(geminiBody())]);
+    const reader = createGeminiReader({ apiKey: API_KEY, model: "primary-model", fallbackModel: "backup-model", fetchImpl });
+    await expect(reader.read(INPUT, new AbortController().signal, { beforeCall: async () => { throw stop; } }))
+      .rejects.toBe(stop);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not call beforeCall when the signal is already aborted", async () => {
+    const beforeCall = vi.fn(async () => undefined);
+    const { fetchImpl, calls } = scriptedFetch([json(geminiBody())]);
+    const reader = createGeminiReader({ apiKey: API_KEY, model: "primary-model", fallbackModel: "backup-model", fetchImpl });
+    await expect(reader.read(INPUT, AbortSignal.abort(), { beforeCall })).rejects.toMatchObject({ reason: "timeout" });
+    expect(beforeCall).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
   it("falls back after a network error", async () => {
     const { fetchImpl } = scriptedFetch([new TypeError("fetch failed: connect ECONNREFUSED"), json(geminiBody())]);
     const reader = createGeminiReader({ apiKey: API_KEY, model: "primary-model", fallbackModel: "backup-model", fetchImpl });
