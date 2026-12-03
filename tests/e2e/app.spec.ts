@@ -1158,6 +1158,62 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle kart tanınıp hiçbir değer okunmazsa 2. adımda kalır; “Tekrar dene” görseli yeniden okutur", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.84");
+    const page = await context.newPage();
+    // İlk okuma: kart tanındı (bulanık görsel) ama hiçbir değer okunamadı. İkincisi okunur.
+    const replies: ReadReply[] = [
+      { page: { topArtists: ["", ""], topTracks: [{ title: "", artist: null }] } },
+      { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 23_456 } },
+    ];
+    const requests = await routeImageReads(page, () => replies.shift() ?? { error: "read_failed", status: 502 });
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
+    const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Farklı görsel seç" }) });
+    await expect(alert).toContainText("Seçilen görsellerde Spotify Wrapped kartı okunamadı.");
+    await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toHaveCount(0);
+    expect(requests).toHaveLength(1);
+
+    // Boş okuma önbelleğe girmez: "Tekrar dene" aynı görseli sunucuya yeniden gönderir.
+    await alert.getByRole("button", { name: "Tekrar dene" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    expect(requests.map((request) => request.height)).toEqual([1920, 1920]);
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
+
+    await context.close();
+  });
+
+  test("/yukle okunan değerlerin hepsi çelişkiyle düşerse 2. adımda kalır; “Tekrar dene” iki görseli de yeniden okutur", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.85");
+    const page = await context.newPage();
+    // İlk okumada iki görsel yalnız farklı dakika okur: birleştirme ikisini de düşürür.
+    const replies: ReadReply[] = [
+      { page: { cardKinds: ["minutes"], minutes: 12_345 } },
+      { page: { cardKinds: ["minutes"], minutes: 12_346 } },
+      { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 } },
+      { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 } },
+    ];
+    const requests = await routeImageReads(page, () => replies.shift() ?? { error: "read_failed", status: 502 });
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png", "en-agreed-pixel-lines.png"]);
+    const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Farklı görsel seç" }) });
+    await expect(alert).toContainText("Seçilen görsellerde Spotify Wrapped kartı okunamadı.");
+    expect(requests).toHaveLength(2);
+
+    // Değer taşısalar da bu okumanın görselleri önbellekten atılır: ikisi de yeniden gönderilir.
+    await alert.getByRole("button", { name: "Tekrar dene" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    expect(requests.map((request) => request.height).sort()).toEqual([1920, 1920, 839, 839].sort());
+    await expect(page.locator("#review-minutes")).toHaveText("12.345 dakika");
+
+    await context.close();
+  });
+
   test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
     browser,
   }) => {

@@ -33,8 +33,9 @@ import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
 import { defaultDepartmentId } from "@/lib/departments";
 import { readWrappedImageWithRetry } from "@/lib/wrapped-read/client";
-import { hasAnyValue, mergeReadPages } from "@/lib/wrapped-read/merge";
+import { mergeReadPages } from "@/lib/wrapped-read/merge";
 import { isUnsupportedHeicFile, prepareImageForRead, readFileHeaderBytes } from "@/lib/wrapped-read/prepare-image";
+import { cacheReadPage, evictReadRun, isReadablePage, type ReadCache } from "@/lib/wrapped-read/read-cache";
 import {
   EMPTY_READ_PAGE,
   type OcrDraft,
@@ -214,12 +215,13 @@ export function UploadFlow({
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrRunIdRef = useRef(0);
   /**
-   * Başarıyla okunan görsellerin sayfası (görsel kimliğine göre). Yeniden okuma (görsel
+   * Değer taşıyan okunmuş sayfalar (görsel kimliğine göre). Yeniden okuma (görsel
    * ekleme, 3. adımdan dönüş, hata sonrası "Tekrar dene") yalnızca önbellekte olmayan
    * görselleri sunucuya gönderir; böylece aynı görsel için ikinci kez ücretli Gemini
-   * çağrısı yapılmaz. Başarısız görsel önbelleğe girmez.
+   * çağrısı yapılmaz. Başarısız ya da boş sayfa önbelleğe girmez; `nothing_read` ile
+   * biten okumanın görselleri önbellekten atılır (bkz. `read-cache.ts`).
    */
-  const readCacheRef = useRef(new Map<string, ReadPage>());
+  const readCacheRef = useRef<ReadCache>(new Map());
 
   const departmentOptions = useMemo(
     () => faculties.find((f) => f.id === facultyId)?.departments ?? [],
@@ -421,7 +423,7 @@ export function UploadFlow({
         const statusById = new Map<string, SelectedImageStatus>();
         readableEntries.forEach(({ item }, index) => {
           if (!cache.has(item.id)) return;
-          statusById.set(item.id, pages[index].isWrapped && hasAnyValue(pages[index]) ? "done" : "unreadable");
+          statusById.set(item.id, isReadablePage(pages[index]) ? "done" : "unreadable");
         });
         setImages((prev) =>
           prev.map((item) => {
@@ -469,9 +471,8 @@ export function UploadFlow({
 
           if (result.ok) {
             pages[index] = result.data.page;
-            cache.set(entry.item.id, result.data.page);
-            const readable = result.data.page.isWrapped && hasAnyValue(result.data.page);
-            setStatus(entry.item.id, readable ? "done" : "unreadable");
+            cacheReadPage(cache, entry.item.id, result.data.page);
+            setStatus(entry.item.id, isReadablePage(result.data.page) ? "done" : "unreadable");
           } else if (result.error.code === "invalid_image") {
             invalidIndices.add(index);
             setStatus(entry.item.id, "unreadable");
@@ -519,7 +520,9 @@ export function UploadFlow({
       });
 
       // Kart tanınsa da (ör. bulanık görsel) hiçbir değer okunmadıysa 3. adım açılmaz.
+      // Bu okumanın görselleri önbellekten atılır: "Tekrar dene" hepsini yeniden okutur.
       if (!hasAnyReadValue(draft)) {
+        evictReadRun(cache, readableEntries.map(({ item }) => item.id));
         setOcrError({ code: "nothing_read", message: NOTHING_READ_ERROR, retryable: true });
         return;
       }
