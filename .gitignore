@@ -47,12 +47,5 @@ next-env.d.ts
 # local tooling
 .superpowers/
 
-# generated OCR runtime assets (copied from node_modules by scripts/copy-ocr-assets.mjs)
-/public/ocr/worker.min.js
-/public/ocr/core/
-/public/ocr/paddle/ort.wasm.min.mjs
-/public/ocr/paddle/ort-wasm-simd-threaded.mjs
-/public/ocr/paddle/ort-wasm-simd-threaded.wasm
-
-# real Spotify Wrapped screenshots for the local-only OCR test (never commit)
+# real Spotify Wrapped screenshots for the local-only read evaluation (never commit)
 /tests/fixtures/ocr/real-2026/local/
