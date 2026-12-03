@@ -13,6 +13,7 @@
     "covers:backfill": "node --conditions=react-server --import tsx scripts/backfill-covers.ts",
     "seed:fake": "tsx scripts/seed-fake.ts",
     "admin:hash": "tsx scripts/hash-admin-password.ts",
+    "read:eval": "node --conditions=react-server --import tsx scripts/eval-gemini-read.ts",
     "test:unit": "vitest run tests/unit",
     "test:int": "bash scripts/test-int.sh",
     "test:e2e": "bash scripts/test-e2e.sh",
