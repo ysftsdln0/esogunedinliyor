@@ -340,8 +340,8 @@ export function ReviewStep({
   const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
   const minutesLock = lockedMinutesValue(lockDraft, unlockedFields);
   const genreLock = lockedGenreValue(lockDraft, unlockedFields);
-  const canAddArtists = canAddListRows(entryMethod, artists);
-  const canAddTracks = canAddListRows(entryMethod, tracks);
+  const canAddArtists = canAddListRows(artists);
+  const canAddTracks = canAddListRows(tracks);
 
   const attentionParts = [
     lowConfidenceCount > 0 ? `${lowConfidenceCount} alanda okuma kesin değil` : null,
@@ -719,11 +719,13 @@ export function ReviewStep({
             </div>
             <p className="mt-1 text-xs text-cream/75">
               {entryMethod === "ocr"
-                ? "Sıra, görselde okunan sıradır."
+                ? canAddArtists
+                  ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
+                  : "Sıra, görselde okunan sıradır."
                 : "1. sıra en çok dinlediğin sanatçı olmalı; sanatçıları bu sırayla gir."}
             </p>
           </div>
-          {canAddArtists && artists.length < MAX_LIST_ITEMS && (
+          {canAddArtists && (
             <button
               type="button"
               onClick={onArtistAdd}
@@ -892,11 +894,13 @@ export function ReviewStep({
             </h2>
             <p className="mt-1 text-xs text-cream/75">
               {entryMethod === "ocr"
-                ? "Sıra, görselde okunan sıradır."
+                ? canAddTracks
+                  ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
+                  : "Sıra, görselde okunan sıradır."
                 : "Her şarkı için şarkı adı ve sanatçı adı gerekir."}
             </p>
           </div>
-          {canAddTracks && tracks.length < MAX_LIST_ITEMS && (
+          {canAddTracks && (
             <button
               type="button"
               onClick={onTrackAdd}

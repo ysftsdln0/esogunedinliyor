@@ -647,6 +647,117 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle kilitli satır doğrulamadan geçemezse açılır; OCR'nin kaçırdığı son sıralar elle eklenir", async ({
+    browser,
+  }) => {
+    // Gerçek tesseract.js ile: yalnız 1–3. sanatçı okunur; 1. ve 2. şarkı "(feat. …)"
+    // eki dışında aynıdır, `normalizeName` ikisini aynı şarkı sayar.
+    const cardPage = await browser.newPage({ viewport: { width: 900, height: 1500 } });
+    await cardPage.setContent(`<!doctype html>
+      <html><body style="margin:0;background:#101418;color:#fff;font-family:Arial,sans-serif;padding:88px 72px;">
+        <div style="font-size:28px;font-weight:700;color:#1ED760;margin-bottom:18px;">2026 WRAPPED</div>
+        <h1 style="font-size:48px;font-weight:800;margin:0 0 36px;">En çok dinlediğin sanatçılar</h1>
+        <div style="font-size:42px;font-weight:700;line-height:1.65;">
+          <div>1. Kuzey Rüzgarı</div>
+          <div>2. Mavi İstasyon</div>
+          <div>3. Gölge Atölyesi</div>
+        </div>
+        <h2 style="font-size:44px;font-weight:800;margin:56px 0 28px;">En çok dinlediğin şarkılar</h2>
+        <div style="font-size:42px;font-weight:700;line-height:1.65;">
+          <div>1. Gece (feat. Ada) - Kuzey Rüzgarı</div>
+          <div>2. Gece - Kuzey Rüzgarı</div>
+        </div>
+        <div style="margin-top:64px;font-size:34px;font-weight:700;color:#B3B3B3;">Dinleme dakikası</div>
+        <div style="font-size:70px;font-weight:900;color:#1ED760;">27.182 dakika</div>
+      </body></html>`);
+    const duplicateCardPng = await cardPage.screenshot({ type: "png" });
+    await cardPage.close();
+
+    const context = await uploadContext(browser, "203.0.113.75");
+    const page = await context.newPage();
+
+    const submitBodies: string[] = [];
+    page.on("request", (request: Request) => {
+      const body = request.postData() ?? "";
+      if (request.method() === "POST" && request.headers()["next-action"] && body.includes("botCheckPayload")) {
+        submitBodies.push(body);
+      }
+    });
+
+    await page.goto("/yukle");
+    await chooseFacultyAndDepartment(page, "fen", "kimya");
+    await page.getByRole("button", { name: "Devam et" }).click();
+    await page.locator("#wrapped-images-input").setInputFiles({
+      name: "duplicate-card.png",
+      mimeType: "image/png",
+      buffer: duplicateCardPng,
+    });
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
+      timeout: 45_000,
+    });
+
+    // OCR yalnız 1–3. sanatçıyı okudu: okunanlar kilitli, eksik son sıralar sona eklenir.
+    for (const rank of [1, 2, 3]) {
+      await expect(page.getByLabel(`${rank}. sanatçı`, { exact: true })).toHaveAttribute("data-locked", "true");
+      await expect(page.getByRole("button", { name: `${rank}. sanatçıyı sil` })).toHaveCount(0);
+    }
+    const addArtist = page.getByRole("button", { name: "+ Sanatçı ekle" });
+    await addArtist.click();
+    const artist4 = page.getByLabel("4. sanatçı", { exact: true });
+    await expect(artist4).toBeEditable();
+    await artist4.fill("E2E Ek Dördüncü");
+    await addArtist.click();
+    await page.getByLabel("5. sanatçı", { exact: true }).fill("E2E Ek Beşinci");
+    await expect(addArtist).toHaveCount(0);
+    // Eklenen satır kilitsizdir: silinebilir, liste dolunca ekleme düğmesi yeniden gelir.
+    await page.getByRole("button", { name: "5. sanatçıyı sil" }).click();
+    await expect(page.getByLabel("5. sanatçı", { exact: true })).toHaveCount(0);
+    await expect(addArtist).toBeVisible();
+    await expect(page.getByRole("button", { name: "4. sanatçıyı sil" })).toBeVisible();
+
+    // İki şarkı da net okundu ve kilitli; ikisi aynı şarkı sayılır.
+    const track2Title = page.getByLabel("2. şarkı adı");
+    await expect(track2Title).toHaveAttribute("data-locked", "true");
+    await expect(track2Title).toHaveText("Gece");
+    await expect(page.getByRole("button", { name: "2. şarkıyı sil" })).toHaveCount(0);
+
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
+    await submitButton.click();
+
+    // Hata kilitli satıra düştü: satır açılır, hatalı alan odaklanır, satır silinebilir.
+    await expect(page.getByText("Bu şarkı listede zaten var.")).toBeVisible();
+    expect(submitBodies).toHaveLength(0);
+    await expect(track2Title).toBeEditable();
+    await expect(track2Title).toHaveValue("Gece");
+    await expect(track2Title).toHaveAttribute("aria-invalid", "true");
+    await expect(track2Title).toBeFocused();
+    await expect(page.getByLabel("2. şarkının sanatçısı")).toBeEditable();
+    await expect(page.getByRole("button", { name: "2. şarkıyı sil" })).toBeVisible();
+    // Diğer kilitli alanlar kilitli kalır.
+    await expect(page.getByLabel("1. şarkı adı")).toHaveAttribute("data-locked", "true");
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveAttribute("data-locked", "true");
+
+    await track2Title.fill("Gece Yarısı");
+    await expect(track2Title).not.toHaveAttribute("aria-invalid", "true");
+    await submitButton.click();
+
+    await expectSuccessFromTop(page);
+    expect(submitBodies).toHaveLength(1);
+    const submitBody = submitBodies[0];
+    expect(submitBody).toContain(
+      '"topArtists":["Kuzey Rüzgarı","Mavi İstasyon","Gölge Atölyesi","E2E Ek Dördüncü"]',
+    );
+    expect(submitBody).toContain(
+      '"topTracks":[{"title":"Gece (feat. Ada)","artist":"Kuzey Rüzgarı"},{"title":"Gece Yarısı","artist":"Kuzey Rüzgarı"}]',
+    );
+    // Düzeltme: eklenen sanatçı (1) + açılıp düzeltilen şarkı adı (1).
+    expect(submitBody).toContain('"ocrCorrections":2');
+
+    await context.close();
+  });
+
   test("/yukle OCR sırasında iptal çalışır ve HEIC dosyası Türkçe uyarıyla reddedilir", async ({
     browser,
   }) => {

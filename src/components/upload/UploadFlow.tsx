@@ -34,7 +34,6 @@ import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
   CLASS_YEARS,
   MAX_IMAGES,
-  MAX_LIST_ITEMS,
   type ActionError,
   type ClassYear,
   type EntryMethod,
@@ -1109,7 +1108,7 @@ export function UploadFlow({
             clearFieldError(["topArtists", ...(idx >= 0 ? [`topArtists.${idx}`] : [])]);
           }}
           onArtistAdd={() => {
-            if (artists.length >= MAX_LIST_ITEMS || !canAddListRows(entryMethod, artists)) return;
+            if (!canAddListRows(artists)) return;
             setArtists((prev) => [
               ...prev,
               {
@@ -1169,7 +1168,7 @@ export function UploadFlow({
             ]);
           }}
           onTrackAdd={() => {
-            if (tracks.length >= MAX_LIST_ITEMS || !canAddListRows(entryMethod, tracks)) return;
+            if (!canAddListRows(tracks)) return;
             setTracks((prev) => [
               ...prev,
               {

@@ -734,11 +734,54 @@ describe("OCR field locks", () => {
     expect(lockedGenreValue({ ...draft, topGenre: { value: "Rock", confidence: "high" } })).toBe("Rock");
   });
 
-  it("allows adding rows only in manual entry or when OCR read none of that list", () => {
-    expect(canAddListRows("manual", [{ ocrSlot: 0 }])).toBe(true);
-    expect(canAddListRows("ocr", [{ ocrSlot: 0 }, { ocrSlot: null }])).toBe(false);
-    expect(canAddListRows("ocr", [{ ocrSlot: null }])).toBe(true);
-    expect(canAddListRows("ocr", [])).toBe(true);
+  it("allows adding rows after the OCR rows until the list is full", () => {
+    expect(canAddListRows([])).toBe(true);
+    expect(canAddListRows([{ ocrSlot: 0 }, { ocrSlot: 1 }, { ocrSlot: 2 }])).toBe(true);
+    expect(canAddListRows([{ ocrSlot: 0 }, { ocrSlot: null }])).toBe(true);
+    expect(canAddListRows([0, 1, 2, 3, 4].map((ocrSlot) => ({ ocrSlot })))).toBe(false);
+    expect(
+      canAddListRows([{ ocrSlot: 0 }, { ocrSlot: 1 }, { ocrSlot: 2 }, { ocrSlot: null }, { ocrSlot: null }]),
+    ).toBe(false);
+  });
+
+  it("submits manual rows appended after OCR-read ranks unlocked and in order", () => {
+    const partial = sampleDraft({
+      topArtists: [
+        { value: "Kuzey Rüzgarı", confidence: "high" },
+        { value: "Mavi İstasyon", confidence: "high" },
+        { value: "Gölge Atölyesi", confidence: "high" },
+      ],
+      topTracks: [{ title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" }],
+    });
+    const res = validateUploadForm(
+      baseForm({
+        entryMethod: "ocr",
+        ocrDraft: partial,
+        artists: [
+          ...untouchedRows(partial).artists,
+          { value: "Sarı Tramvay", ocrSlot: null },
+          { value: "Akşam Vapuru", ocrSlot: null },
+        ],
+        tracks: [
+          ...untouchedRows(partial).tracks,
+          { title: "Kış Güneşi", artist: "Sarı Tramvay", ocrSlot: null },
+        ],
+      }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.payload.topArtists).toEqual([
+      "Kuzey Rüzgarı",
+      "Mavi İstasyon",
+      "Gölge Atölyesi",
+      "Sarı Tramvay",
+      "Akşam Vapuru",
+    ]);
+    expect(res.payload.topTracks[1]).toEqual({ title: "Kış Güneşi", artist: "Sarı Tramvay" });
+    // Eklenen her dolu alan 1 düzeltme: 2 sanatçı + 1 şarkının adı ve sanatçısı.
+    expect(res.payload.ocrCorrections).toBe(4);
+    expect(submitSchema.safeParse(res.payload).success).toBe(true);
   });
 
   it("pins locked fields to the draft in the submitted payload, keeping editable fields", () => {

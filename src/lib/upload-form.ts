@@ -164,14 +164,13 @@ export function lockedGenreValue(
 }
 
 /**
- * OCR girişinde listeye satır eklenebilir mi? Yalnızca o listenin hiçbir satırı
- * görselden gelmiyorsa (OCR listeyi hiç okuyamadıysa); elle girişte her zaman.
+ * Listeye satır eklenebilir mi? Liste `MAX_LIST_ITEMS`'tan kısaysa evet. OCR
+ * girişinde de geçerlidir: OCR sondaki sıraları kaçırdıysa (ör. yalnız 1–3
+ * okunduysa) öğrenci eksik sıraları görselden okunan satırların ardına elle ekler.
+ * Eklenen satır (`ocrSlot: null`) kilitsizdir; düzenlenir ve silinir.
  */
-export function canAddListRows(
-  entryMethod: EntryMethod,
-  rows: readonly { ocrSlot: OcrSlot }[],
-): boolean {
-  return entryMethod === "manual" || rows.every((row) => row.ocrSlot === null);
+export function canAddListRows(rows: readonly { ocrSlot: OcrSlot }[]): boolean {
+  return rows.length < MAX_LIST_ITEMS;
 }
 
 /**
