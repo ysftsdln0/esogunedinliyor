@@ -1318,7 +1318,7 @@ export function ReviewStep({
             <span className="mt-0.5 text-danger">
               <WarningTriangleIcon />
             </span>
-            <span>Gönderemezsin: zorunlu bilgiler görsellerden okunamadı.</span>
+            <span>Gönderemezsin: zorunlu bilgiler okunamadı ya da görseller birbirini tutmuyor.</span>
           </p>
           <ul className="list-disc space-y-1 pl-9 text-xs font-medium text-cream/85">
             {blockingReasons.map((reason) => (

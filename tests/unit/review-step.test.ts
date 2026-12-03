@@ -217,6 +217,8 @@ describe("ReviewStep — unread sections stay closed", () => {
   it("lists both blockers next to the submit button as short reasons; the long text stays in each section", () => {
     const markup = render(draft({ topArtists: [], minutes: null, topTracks: [], topGenre: null }));
     const notice = blockedNotice(markup);
+    // Başlık hem okunamayan hem çelişen bölüme uyar; kısa nedenler altında.
+    expect(notice).toContain("Gönderemezsin: zorunlu bilgiler okunamadı ya da görseller birbirini tutmuyor.");
     expect(notice).toContain("<li>Sanatçılar okunamadı</li>");
     expect(notice).toContain("<li>Dakika okunamadı</li>");
     expect(notice).not.toContain(html(ARTISTS_UNREAD_ERROR));
