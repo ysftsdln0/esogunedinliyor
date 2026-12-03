@@ -744,6 +744,46 @@ describe("review findings: dot window, other-row ink, rejected space, foreign ma
     expect(merged.text).toBe("İko");
   });
 
+  it("J3: a flat sliver above a disputed bar is not a dot (width outside ±50 % of the stroke)", () => {
+    // "kıp" / "kip": ortadaki gövde noktasız; üstünde 13 px genişliğinde, 2 px yüksekliğinde yatay kırıntı
+    // (üst satırın çizgisi). f3f18b3'te her küçük mürekkep nokta sayılıyor ve "i" yüksek güvenli seçiliyordu
+    const { evidence, glyphs } = layout([
+      { ch: "k", kind: "cap", gap: 0 },
+      { ch: "ı", kind: "x", gap: LETTER_GAP, width: 3 },
+      { ch: "p", kind: "desc", gap: LETTER_GAP },
+    ]);
+    const stem = glyphs[1];
+    const sliver = comp(stem.x0 - 5, 14, stem.x1 + 5, 16);
+    const merged = mergeLineReadings({
+      tesseract: reading("kip", glyphs),
+      paddle: reading("kıp", glyphs),
+      evidence: withInk(evidence, [sliver]),
+    });
+    expect(merged.confidence === "high" && merged.text === "kip", JSON.stringify(merged)).toBe(false);
+    // Kontrol: gövde genişliğinde nokta "i" olarak kabul edilir
+    const dot = comp(stem.x0, 13, stem.x1, 17);
+    expect(
+      mergeLineReadings({ tesseract: reading("kip", glyphs), paddle: reading("kıp", glyphs), evidence: withInk(evidence, [dot]) }),
+    ).toMatchObject({ text: "kip", confidence: "high" });
+  });
+
+  it("X2: an agreed dotted 'i' whose glyph box centre lies on the next (wide) letter keeps its own stem", () => {
+    // "kiw": i kutusu x i.x0–w.x1 (merkez geniş "w" üstünde). Gövde kutunun merkezinde değil, kutunun
+    // içinde aranır; "w" gövdesinin üstünde nokta yoktur ama i'nin noktası vardır
+    const { evidence, glyphs } = layout([
+      { ch: "k", kind: "cap", gap: 0 },
+      { ch: "i", kind: "dotted-x", gap: LETTER_GAP },
+      { ch: "w", kind: "x", gap: LETTER_GAP, width: 22 },
+    ]);
+    const wide = glyphs.map((g, i) => (i === 1 ? { ...g, x1: glyphs[2].x1 } : g));
+    const merged = mergeLineReadings({
+      tesseract: reading("kiw", wide),
+      paddle: reading("kiw", wide),
+      evidence: withInk(evidence, []),
+    });
+    expect(merged).toMatchObject({ text: "kiw", confidence: "high" });
+  });
+
   it("J4: a space only one engine read and the pixels reject is LOW", () => {
     const { evidence, glyphs } = layout(word("sura", ["x", "x", "x", "x"], 0));
     const merged = mergeLineReadings({ tesseract: reading("sura", glyphs), paddle: reading("su ra", glyphs), evidence });
