@@ -70,7 +70,7 @@ export function submitInput(overrides: Record<string, unknown> = {}, seed = 0) {
 
 export const unavailableCatalogStub: MusicCatalog = {
   async searchArtist() { return { status: "unavailable" }; },
-  async searchTrack() { return { status: "unavailable" }; },
+  async searchTracks() { return { status: "unavailable" }; },
 };
 
 /**
@@ -116,8 +116,37 @@ const SPOTIFY_CREDIT_RESULTS: Record<string, CatalogTrack> = {
 /** Bu iki başlık için gerçek Spotify yanıtını, diğerleri için sahte kataloğu döndürür. */
 export const spotifyCreditCatalog: MusicCatalog = {
   searchArtist: mockCatalog.searchArtist,
-  async searchTrack(title, artist) {
-    const item = SPOTIFY_CREDIT_RESULTS[title];
-    return item ? { status: "found", item } : mockCatalog.searchTrack(title, artist);
+  async searchTracks(search) {
+    const item = SPOTIFY_CREDIT_RESULTS[search.title];
+    return item ? { status: "found", item: [item] } : mockCatalog.searchTracks(search);
+  },
+};
+
+/**
+ * Üretimdeki gerçek satır: sanatçı bitişik yazılmış (`LilZey`). Spotify'ın alan
+ * süzgeçli araması (`track:"muamma" artist:"LilZey"`) hiç sonuç döndürmez; serbest
+ * metin araması (`muamma LilZey`) doğru şarkıyı ilk sırada verir.
+ */
+export const FALLBACK_TRACK = { title: "muamma", artist: "LilZey" };
+
+/** `FALLBACK_TRACK` için Spotify'ın gerçek davranışı; diğer satırlar sahte kataloğa düşer. */
+export const spotifyFallbackCatalog: MusicCatalog = {
+  searchArtist: mockCatalog.searchArtist,
+  async searchTracks(search) {
+    if (search.title !== FALLBACK_TRACK.title || search.artist !== FALLBACK_TRACK.artist) return mockCatalog.searchTracks(search);
+    if (search.kind === "fielded") return { status: "not_found" };
+    return {
+      status: "found",
+      item: [
+        SPOTIFY_CREDIT_RESULTS.muamma,
+        {
+          spotifyId: "sp-muamma-sagopa",
+          title: "Muamma",
+          primaryArtist: "Sagopa Kajmer",
+          artists: ["Sagopa Kajmer"],
+          imageUrl: "https://i.scdn.co/image/ab67616d0000b2733c4d5e6f708192a3b4c5d6e7",
+        },
+      ],
+    };
   },
 };

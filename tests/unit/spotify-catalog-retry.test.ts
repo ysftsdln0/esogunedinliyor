@@ -69,10 +69,24 @@ describe("spotify catalog retries (re-match only)", () => {
   it("sends only the searched name to Spotify, never the client secret in the URL", async () => {
     const fetchImpl = scriptedFetch([() => Response.json({ tracks: { items: [] } })]);
     const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "s3cret" }, { fetchImpl, retry: retryOptions(async () => {}) });
-    await catalog.searchTrack("Kuzu Kuzu", "Tarkan");
+    await catalog.searchTracks({ kind: "fielded", title: "Kuzu Kuzu", artist: "Tarkan" });
     const searchUrl = new URL(String(fetchImpl.mock.calls[1][0]));
     expect(searchUrl.searchParams.get("q")).toBe('track:"Kuzu Kuzu" artist:"Tarkan"');
     expect(searchUrl.href).not.toContain("s3cret");
+  });
+
+  it("retries the free-text track search the same way", async () => {
+    const sleep = vi.fn(async () => {});
+    const fetchImpl = scriptedFetch([
+      () => new Response(null, { status: 503 }),
+      () => Response.json({ tracks: { items: [{ id: "t1", name: "Kuzu Kuzu", artists: [{ name: "Tarkan" }] }] } }),
+    ]);
+    const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, retry: retryOptions(sleep) });
+    expect(await catalog.searchTracks({ kind: "text", title: "Kuzu Kuzu", artist: "Tarkan" })).toMatchObject({
+      status: "found", item: [{ spotifyId: "t1" }],
+    });
+    expect(sleep.mock.calls).toEqual([[1_000]]);
+    expect(new URL(String(fetchImpl.mock.calls[2][0])).searchParams.get("q")).toBe("Kuzu Kuzu Tarkan");
   });
 
   it("parses Retry-After as seconds or an HTTP date", () => {
