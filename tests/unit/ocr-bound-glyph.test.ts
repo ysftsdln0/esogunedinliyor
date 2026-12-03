@@ -85,10 +85,11 @@ describe("checkBoundGlyph", () => {
       verdict: "edge",
       edge: null,
     });
-    // Rakam genişliğini (0,75 × 30 = 22,5 px) aşan glif alanın kutusundan önce bitse de rakam değildir
-    expect(check([block(60, 84)], block(60, 84), "right")).toEqual({ verdict: "edge", edge: null });
-    // Kontrol: rakam boyunda glif kabul edilir
-    expect(check([block(60, 76)], block(60, 76), "right")).toEqual({ verdict: "ok", edge: 76 });
+    // Kutunun ötesine izlenen glif rakam genişliğini (0,75 × 30 = 22,5 px) aşıyorsa alanın kutusundan önce
+    // bitse de rakam değildir: kutu x 60–76, bağlı mürekkep x 84'e (izleme payı 9 px içinde) uzanıyor
+    expect(check([block(60, 84)], block(60, 76), "right")).toEqual({ verdict: "edge", edge: null });
+    // Kontrol: kutusunun içinde bütün geniş glif (kalın "4": 0,8 × satır yüksekliği) kabul edilir
+    expect(check([block(60, 84)], block(60, 84), "right")).toEqual({ verdict: "ok", edge: 84 });
   });
 
   it("an empty box fails", () => {

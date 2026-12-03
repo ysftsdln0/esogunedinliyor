@@ -168,8 +168,9 @@ const GLYPH_EDGE_RATIO = 0.05;
 /** Sol sınırın kanıt glifine bağlı mürekkep kutunun ötesine en çok bu kadar (× satır yüksekliği) izlenir */
 const GLYPH_FOLLOW_RATIO = 0.3;
 /**
- * Sıra rakamı glifinin (izlenen bağlı mürekkep dahil) en büyük genişliği (× satır yüksekliği). Rakam
- * ~0,45–0,55 × satır yüksekliğidir; daha genişi rakama yapışmış ilk harftir (J8).
+ * Kutunun ötesine izlenen sıra rakamı glifinin en büyük genişliği (× satır yüksekliği): izleme bundan
+ * genişse rakama yapışmış ilk harfe girmiştir (J8). Kutusunun içinde bütün kalan glife uygulanmaz: kalın
+ * "4" satır yüksekliğinin 0,8 katı olabilir.
  */
 const GLYPH_DIGIT_MAX_WIDTH_RATIO = 0.75;
 /** Aynı glifin parçaları (nokta, işaret, gövde) yatayda bu oranda (dar parçanın genişliğine) örtüşür */
@@ -273,16 +274,17 @@ export function checkBoundGlyph(
   // mürekkep kutunun ötesine en çok 0,3 × satır yüksekliği izlenir ve sınır onun bittiği yere konur. Bağlı
   // mürekkep bu mesafede bitmiyorsa glif alanın metnine yapışıktır: sınır doğrulanmaz.
   //
-  // İzlenen glif rakam genişliğini (`GLYPH_DIGIT_MAX_WIDTH_RATIO` × satır yüksekliği) aşıyorsa ya da alanın
-  // kutusuna (`band.x0`, sayfa geçişinin değer kutusu) taşıyorsa rakam alanın ilk harfine yapışıktır: bağlı
-  // mürekkep o harfin içine izlenir ve sınır harften sonraya konardı. Denetim geçmez, sınır tahminidir.
+  // Glif alanın kutusuna (`band.x0`, sayfa geçişinin değer kutusu) taşıyorsa ya da kutunun ötesine izlenen
+  // glif rakam genişliğini (`GLYPH_DIGIT_MAX_WIDTH_RATIO` × satır yüksekliği) aşıyorsa rakam alanın ilk
+  // harfine yapışıktır: bağlı mürekkep o harfin içine izlenir ve sınır harften sonraya konardı. Denetim
+  // geçmez, sınır tahminidir.
   const lineH = band.y1 - band.y0;
-  const digitFits = (edge: number) =>
-    edge - (gx0 + cluster.x0) <= lineH * GLYPH_DIGIT_MAX_WIDTH_RATIO && edge <= band.x0 + tol;
+  const digitFits = (edge: number, followed: boolean) =>
+    edge <= band.x0 + tol && (!followed || edge - (gx0 + cluster.x0) <= lineH * GLYPH_DIGIT_MAX_WIDTH_RATIO);
   const reach = Math.ceil(lineH * GLYPH_FOLLOW_RATIO);
   const ex1 = Math.min(imageWidth, gx1 + reach);
   const ew = ex1 - gx0;
-  if (ew <= w) return digitFits(gx0 + cluster.x1) ? { verdict: "ok", edge: gx0 + cluster.x1 } : fail("edge");
+  if (ew <= w) return digitFits(gx0 + cluster.x1, false) ? { verdict: "ok", edge: gx0 + cluster.x1 } : fail("edge");
   const extended = new Uint8Array(ew * h);
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < ew; x += 1) extended[y * ew + x] = inkAt(gx0 + x, by0 + y);
@@ -292,7 +294,7 @@ export function checkBoundGlyph(
   );
   const followed = Math.max(cluster.x1, ...attached.map((c) => c.x1));
   if (followed >= ew && ex1 < imageWidth) return fail("edge");
-  if (!digitFits(gx0 + followed)) return fail("edge");
+  if (!digitFits(gx0 + followed, followed > cluster.x1)) return fail("edge");
   return { verdict: "ok", edge: gx0 + followed };
 }
 
