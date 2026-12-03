@@ -293,8 +293,8 @@ export const SUBMISSION_FLAG_FILTERS = ["all", "flagged", "unflagged"] as const;
 export type SubmissionFlagFilter = (typeof SUBMISSION_FLAG_FILTERS)[number];
 
 /**
- * `listSubmissions` girdisi. `query`: sanatçı veya şarkı adı (normalize edilerek
- * aranır) ya da bir `/sen/<token>` linki / token; token verilirse yalnızca o
+ * `listSubmissions` girdisi. `query`: sanatçı veya şarkı adı ya da gönderenin
+ * adı / soyadı (normalize edilerek aranır) ya da bir `/sen/<token>` linki / token; token verilirse yalnızca o
  * gönderim döner ve diğer filtreler yok sayılır. Tarihler `YYYY-MM-DD`, İstanbul
  * saatiyle gün başı/sonu (ikisi de dahil).
  */
@@ -313,6 +313,9 @@ export interface ListSubmissionsInput {
 export interface SubmissionListItem {
   id: string;
   createdAt: string;
+  /** İsteğe bağlı ad / soyad; yalnızca oturumlu yönetici yanıtlarında döner. Boşsa `null`. */
+  firstName: string | null;
+  lastName: string | null;
   facultyId: string;
   facultyShortName: string;
   departmentId: string | null;

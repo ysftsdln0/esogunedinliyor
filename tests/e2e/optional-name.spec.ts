@@ -10,6 +10,7 @@ import { expect, test, type Browser, type Page, type Response } from "@playwrigh
 const FIRST_NAME = "Nehirsu";
 const LAST_NAME = "Taşkınoğlu-Varol";
 const NAME_PATTERN = /Nehirsu|Taşkınoğlu|Taskinoglu/i;
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "e2e-admin-pass-2026";
 
 /** Her bağlam kendi `X-Real-IP`'siyle ayrı hız sınırı kovası kullanır. */
 function uploadContext(browser: Browser, ip: string) {
@@ -54,6 +55,9 @@ function recordActions(page: Page) {
 }
 
 test.describe("isteğe bağlı ad soyad", () => {
+  // Panel testi önceki iki testin gönderimlerini arar.
+  test.describe.configure({ mode: "serial" });
+
   test("geçersiz ad 1. adımda engellenir; isimli gönderimde ad kartta, kart sayfasında ve yanıtlarda yer almaz", async ({
     browser,
     request,
@@ -128,5 +132,39 @@ test.describe("isteğe bağlı ad soyad", () => {
     await startManualEntry(page);
     await submitManualWrapped(page, "E2E İsimsiz Grup", "14142");
     await context.close();
+  });
+
+  test("panel ad soyadı gösterir, adla arar; isimsiz gönderimde — gösterir", async ({ page }) => {
+    await page.goto("/panel/giris");
+    await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Giriş yap" }).click();
+    await expect(page).toHaveURL(/\/panel$/);
+
+    const submissions = page.getByRole("region", { name: "Gönderimler" });
+    await expect(submissions.getByRole("columnheader", { name: "Ad soyad" })).toBeVisible();
+    const search = submissions.getByRole("search", { name: "Gönderim ara" });
+    const query = search.getByLabel("Ad, sanatçı, şarkı veya /sen/ linki");
+    const rows = submissions.locator("tr[data-list-submission-id]");
+
+    // Büyük/küçük harf, Türkçe harf ve tire farkı önemsiz.
+    for (const term of [FIRST_NAME, "TASKINOGLU varol"]) {
+      await query.fill(term);
+      await search.getByRole("button", { name: "Ara" }).click();
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first().getByTestId("submission-name")).toHaveText(`${FIRST_NAME} ${LAST_NAME}`);
+      await expect(rows.first()).toContainText("Fen");
+    }
+
+    // Silme onayında ad soyad görünür (KVKK talebinde doğru kişiyi seçmek için).
+    await rows.first().getByRole("button", { name: "Sil" }).click();
+    const dialog = page.getByRole("dialog", { name: "Gönderim kalıcı olarak silinsin mi?" });
+    await expect(dialog).toContainText(`${FIRST_NAME} ${LAST_NAME}`);
+    await dialog.getByRole("button", { name: "Vazgeç" }).click();
+    await expect(dialog).toBeHidden();
+
+    await query.fill("E2E İsimsiz Grup");
+    await search.getByRole("button", { name: "Ara" }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().getByTestId("submission-name")).toHaveText("—");
   });
 });

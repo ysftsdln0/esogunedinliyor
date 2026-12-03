@@ -21,6 +21,11 @@ const dateFormatter = new Intl.DateTimeFormat("tr-TR", {
 export interface DeleteTarget {
   id: string;
   createdAt: string;
+  /**
+   * Gönderenin isteğe bağlı adı soyadı (gönderim listesinden). Boşsa `null`;
+   * bilinmiyorsa (son gönderimler tablosu) alan yoktur ve satır gösterilmez.
+   */
+  name?: string | null;
   facultyShortName: string;
   departmentShortName: string | null;
   classYear: string | null;
@@ -103,6 +108,12 @@ export function DeleteSubmissionDialog({ target, deleting, error, onCancel, onCo
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-xl bg-neutral-50 p-4 text-sm">
             <dt className="text-neutral-500">Tarih</dt>
             <dd className="tabular-nums text-neutral-900">{dateFormatter.format(new Date(target.createdAt))}</dd>
+            {target.name !== undefined && (
+              <>
+                <dt className="text-neutral-500">Ad soyad</dt>
+                <dd className="break-words text-neutral-900">{target.name ?? "—"}</dd>
+              </>
+            )}
             <dt className="text-neutral-500">Fakülte</dt>
             <dd className="text-neutral-900">{target.facultyShortName}</dd>
             <dt className="text-neutral-500">Bölüm</dt>

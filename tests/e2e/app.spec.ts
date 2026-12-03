@@ -1206,14 +1206,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(submissions.locator("tr[data-list-submission-id]").first()).toBeVisible();
 
     // Ad araması (normalize: büyük harf ve aksan farkı önemsiz)
-    await search.getByLabel("Sanatçı, şarkı veya /sen/ linki").fill("SİLİNECEK grup");
+    await search.getByLabel("Ad, sanatçı, şarkı veya /sen/ linki").fill("SİLİNECEK grup");
     await search.getByRole("button", { name: "Ara" }).click();
     const rows = submissions.locator("tr[data-list-submission-id]");
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("E2E Silinecek Grup");
 
     // KVKK talebi: kartın tam linki yapıştırılır.
-    await search.getByLabel("Sanatçı, şarkı veya /sen/ linki").fill(`${baseURL}${cardPath}`);
+    await search.getByLabel("Ad, sanatçı, şarkı veya /sen/ linki").fill(`${baseURL}${cardPath}`);
     await search.getByRole("button", { name: "Ara" }).click();
     await expect(submissions.getByTestId("submissions-summary")).toContainText("Link ile bulunan gönderim");
     await expect(rows).toHaveCount(1);

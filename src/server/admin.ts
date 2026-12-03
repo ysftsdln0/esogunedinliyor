@@ -271,8 +271,9 @@ export type SubmissionQuery =
 
 /**
  * Arama kutusu: `/sen/<token>` linki (tam adres veya yol) ya da çıplak token ise
- * token araması; değilse sanatçı/şarkı adı (`normalizeName` ile, katalogdaki
- * `*_norm` sütunlarıyla aynı biçim). Token hiçbir yere yazılmaz.
+ * token araması; değilse sanatçı/şarkı adı veya gönderenin adı/soyadı
+ * (`normalizeName` ile, katalogdaki `*_norm` sütunlarıyla aynı biçim). Token
+ * hiçbir yere yazılmaz.
  */
 export function parseSubmissionQuery(raw: string | null | undefined): SubmissionQuery {
   const value = raw?.trim() ?? "";
@@ -289,9 +290,26 @@ function dayStart(day: string): Date {
   return new Date(`${day}T00:00:00${ISTANBUL_OFFSET}`);
 }
 
-/** Sanatçılarından birinin adı veya şarkılarından birinin adı/sanatçısı eşleşen gönderimler (trigram index'leri). */
+/** Ad araması için harf eşlemesi: Türkçe ve yaygın Latin aksanlı harfler → ASCII. */
+const NAME_FOLD_FROM = "ÇĞİIÖŞÜÂÊÎÔÛÁÀÄÉÈËÍÌÏÓÒÚÙÑçğıöşüâêîôûáàäéèëíìïóòúùñ";
+const NAME_FOLD_TO = "CGIIOSUAEIOUAAAEEEIIIOOUUNcgiosuaeiouaaaeeeiiioouun";
+
+/**
+ * Gönderenin "ad soyad"ı, `normalizeName` ile aynı biçime yaklaştırılır: aksanlı
+ * harfler ASCII karşılığına, harf/rakam dışı (kesme işareti, tire, boşluk) tek
+ * boşluğa, sonra küçük harfe. `lower()` DB yereline bağlı olduğundan `İ`/`I`
+ * dahil büyük harfler önce `translate` ile çevrilir.
+ */
+const submitterNameNorm = sql`trim(regexp_replace(lower(translate(
+  concat_ws(' ', ${submissions.firstName}, ${submissions.lastName}), ${NAME_FOLD_FROM}::text, ${NAME_FOLD_TO}::text
+)), '[^[:alnum:]]+', ' ', 'g'))`;
+
+/**
+ * Sanatçılarından birinin adı, şarkılarından birinin adı/sanatçısı veya gönderenin
+ * adı/soyadı eşleşen gönderimler (katalog için trigram index'leri).
+ */
 function matchesName(pattern: string): SQL {
-  return sql`(exists (
+  return sql`(${submitterNameNorm} like ${pattern} or exists (
     select 1 from ${submissionArtists}
     inner join ${artists} on ${artists.id} = ${submissionArtists.artistId}
     where ${submissionArtists.submissionId} = ${submissions.id} and ${artists.nameNorm} like ${pattern}
@@ -364,6 +382,8 @@ export async function listSubmissionsPage(db: Db, now: Date, filters: Submission
     db.select({
       id: submissions.id,
       createdAt: submissions.createdAt,
+      firstName: submissions.firstName,
+      lastName: submissions.lastName,
       facultyId: submissions.facultyId,
       facultyShortName: faculties.shortName,
       departmentId: submissions.departmentId,

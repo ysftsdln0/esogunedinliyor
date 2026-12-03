@@ -225,7 +225,7 @@ describe("deleteSubmission", () => {
 describe("listSubmissions", () => {
   const ITEM_KEYS = [
     "classYear", "createdAt", "departmentId", "departmentShortName", "entryMethod", "facultyId", "facultyShortName",
-    "flagged", "id", "minutes", "topArtists", "topGenre", "topTracks",
+    "firstName", "flagged", "id", "lastName", "minutes", "topArtists", "topGenre", "topTracks",
   ];
 
   async function seedCatalog() {
@@ -235,9 +235,10 @@ describe("listSubmissions", () => {
       topArtists: ["Sezen Aksu", "Tarkan"],
       topTracks: [{ title: "Gülümse", artist: "Sezen Aksu" }],
       entryMethod: "manual", ocrCorrections: 0,
+      firstName: "Şükriye", lastName: "Öztürk-İnce",
     }, new Date(now - HOUR));
     const middle = await seed({
-      facultyId: "hukuk", departmentId: "hukuk", classYear: null,
+      facultyId: "hukuk", departmentId: "hukuk", classYear: null, firstName: "Ümit",
       topArtists: ["Duman", "Manga"],
       topTracks: [{ title: "Kuzu Kuzu", artist: "Tarkan" }],
     }, new Date(now - 3 * DAY));
@@ -265,6 +266,7 @@ describe("listSubmissions", () => {
     expect(page.items[0]).toEqual({
       id: newest.id,
       createdAt: newest.createdAt.toISOString(),
+      firstName: "Şükriye", lastName: "Öztürk-İnce",
       facultyId: "tip", facultyShortName: "Tıp",
       departmentId: "tip", departmentShortName: "Tıp",
       classYear: "1", minutes: expect.any(Number), topGenre: "Türkçe Pop",
@@ -272,7 +274,11 @@ describe("listSubmissions", () => {
       topArtists: ["Sezen Aksu", "Tarkan"],
       topTracks: [{ title: "Gülümse", artist: "Sezen Aksu" }],
     });
-    expect(page.items[1]).toMatchObject({ flagged: true, entryMethod: "ocr", classYear: null, topTracks: [{ title: "Kuzu Kuzu", artist: "Tarkan" }] });
+    expect(page.items[1]).toMatchObject({
+      flagged: true, entryMethod: "ocr", classYear: null, topTracks: [{ title: "Kuzu Kuzu", artist: "Tarkan" }],
+      firstName: "Ümit", lastName: null,
+    });
+    expect(page.items[2]).toMatchObject({ firstName: null, lastName: null });
     for (const item of page.items) expect(Object.keys(item).sort()).toEqual(ITEM_KEYS);
 
     const serialized = JSON.stringify(page);
@@ -314,6 +320,37 @@ describe("listSubmissions", () => {
     expect(await ids("%a%x")).toEqual([]);
     expect(await ids("bulunmayan sanatçı")).toEqual([]);
     expect(await list({ query: "tarkan", facultyId: "hukuk" })).toMatchObject({ total: 1, items: [{ id: middle.id }] });
+  });
+
+  it("searches the optional submitter name ignoring case, Turkish letters and punctuation", async () => {
+    const { newest, middle } = await seedCatalog();
+    await login();
+    const ids = async (query: string) => (await list({ query })).items.map(({ id }) => id);
+
+    expect(await ids("Şükriye")).toEqual([newest.id]);
+    expect(await ids("sukriye ozturk")).toEqual([newest.id]);
+    expect(await ids("ÖZTÜRK-İNCE")).toEqual([newest.id]);
+    expect(await ids("ozturk ince")).toEqual([newest.id]);
+    expect(await ids("ümit")).toEqual([middle.id]);
+    expect(await ids("UMIT")).toEqual([middle.id]);
+    expect(await ids("Ümit Şükriye")).toEqual([]);
+    expect(await list({ query: "ümit", facultyId: "tip" })).toMatchObject({ total: 0 });
+  });
+
+  it("returns names only to a signed-in admin and never in the dashboard or deletion event", async () => {
+    const { newest } = await seedCatalog();
+    const denied = await actions.listSubmissions({});
+    expect(denied).toMatchObject({ ok: false, error: { code: "unauthorized" } });
+    expect(JSON.stringify(denied)).not.toMatch(/Şükriye|Öztürk|Ümit/);
+
+    await login();
+    // Panel özeti (son gönderimler dahil) isim taşımaz; isim yalnızca gönderim listesinde.
+    expect(JSON.stringify(await getDashboard(db, new Date()))).not.toMatch(/Şükriye|Öztürk|Ümit/);
+
+    expect(await actions.deleteSubmission({ submissionId: newest.id, confirm: true })).toMatchObject({ ok: true });
+    expect(await db.select({ id: submissions.id }).from(submissions).where(eq(submissions.firstName, "Şükriye"))).toEqual([]);
+    expect(await list({ query: "şükriye" })).toMatchObject({ total: 0, items: [] });
+    expect(JSON.stringify(await db.select().from(events))).not.toMatch(/Şükriye|Öztürk|Ümit/);
   });
 
   it("pages through results with stable totals", async () => {

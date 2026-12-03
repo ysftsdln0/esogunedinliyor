@@ -55,10 +55,21 @@ function toInput(filters: Filters, page: number): ListSubmissionsInput {
   };
 }
 
+/** "Ad Soyad"; ikisi de boşsa `null` (arayüzde "—"). */
+export function submitterFullName(item: Pick<SubmissionListItem, "firstName" | "lastName">): string | null {
+  const parts = [item.firstName, item.lastName].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+function submitterName(item: SubmissionListItem): string {
+  return submitterFullName(item) ?? "—";
+}
+
 export function toDeleteTarget(item: SubmissionListItem): DeleteTarget {
   return {
     id: item.id,
     createdAt: item.createdAt,
+    name: submitterFullName(item),
     facultyShortName: item.facultyShortName,
     departmentShortName: item.departmentShortName,
     classYear: item.classYear,
@@ -177,7 +188,7 @@ export function SubmissionsPanel({
 
       <form role="search" aria-label="Gönderim ara" onSubmit={handleSubmit} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <label className={`${labelClass} sm:col-span-2 lg:col-span-2`}>
-          <span>Sanatçı, şarkı veya /sen/ linki</span>
+          <span>Ad, sanatçı, şarkı veya /sen/ linki</span>
           <input
             type="search"
             name="query"
@@ -185,7 +196,7 @@ export function SubmissionsPanel({
             maxLength={MAX_SUBMISSION_QUERY_LENGTH}
             autoComplete="off"
             spellCheck={false}
-            placeholder="ör. Sezen Aksu ya da https://…/sen/…"
+            placeholder="ör. Ayşe Yılmaz, Sezen Aksu ya da https://…/sen/…"
             onChange={(event) => setDraft((prev) => ({ ...prev, query: event.target.value }))}
             className={inputClass}
           />
@@ -314,6 +325,7 @@ export function SubmissionsPanel({
                 <thead>
                   <tr className="border-b border-neutral-200 text-xs text-neutral-500">
                     <th className="pb-2 pr-3 font-medium">Tarih</th>
+                    <th className="pb-2 pr-3 font-medium">Ad soyad</th>
                     <th className="pb-2 pr-3 font-medium">Fakülte</th>
                     <th className="pb-2 pr-3 font-medium">Bölüm</th>
                     <th className="pb-2 pr-3 font-medium">Sınıf</th>
@@ -333,6 +345,9 @@ export function SubmissionsPanel({
                         <tr data-list-submission-id={item.id} className={item.flagged ? "bg-amber-50/60" : undefined}>
                           <td className="whitespace-nowrap py-2.5 pr-3 text-xs text-neutral-600 tabular-nums">
                             {timeFormatter.format(new Date(item.createdAt))}
+                          </td>
+                          <td data-testid="submission-name" className="max-w-[180px] truncate py-2.5 pr-3 text-neutral-900">
+                            {submitterName(item)}
                           </td>
                           <td className="whitespace-nowrap py-2.5 pr-3 font-medium text-neutral-900">{item.facultyShortName}</td>
                           <td className="whitespace-nowrap py-2.5 pr-3 text-neutral-700">{item.departmentShortName ?? "—"}</td>
@@ -374,7 +389,7 @@ export function SubmissionsPanel({
                         </tr>
                         {open && (
                           <tr id={detailsId} className="bg-neutral-50/70">
-                            <td colSpan={9} className="px-3 py-3">
+                            <td colSpan={10} className="px-3 py-3">
                               <div className="grid gap-4 sm:grid-cols-2">
                                 <div>
                                   <p className="text-xs font-medium text-neutral-500">Top 5 sanatçı</p>
