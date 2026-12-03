@@ -159,7 +159,7 @@ async function rematchTrack(
 ): Promise<Outcome> {
   const raw = await catalog.searchTrack(row.title, row.artistName);
   if (raw.status === "unavailable") return "error";
-  const lookup = acceptTrack(row.titleNorm, row.artistNorm, raw);
+  const lookup = acceptTrack({ titleNorm: row.titleNorm, artist: row.artistName, artistNorm: row.artistNorm }, raw);
   if (lookup.status !== "found") {
     await markChecked(db, tracks, row.id, now);
     return "not_found";

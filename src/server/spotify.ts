@@ -15,8 +15,10 @@ export interface CatalogArtist {
 export interface CatalogTrack {
   spotifyId: string;
   title: string;
-  /** Spotify'daki birincil (ilk) sanatçı; eşleşme kontrolü için. */
+  /** Spotify'daki birincil (ilk) sanatçı; eşleşme kontrolü için (`artists[0]`). */
   primaryArtist: string | null;
+  /** Spotify'ın sırasıyla tüm sanatçılar (Wrapped'ın künye satırıyla karşılaştırılır). */
+  artists: string[];
   imageUrl: string | null;
 }
 
@@ -206,6 +208,7 @@ export function createSpotifyCatalog(
             spotifyId: item.id,
             title: item.name,
             primaryArtist: item.artists[0]?.name ?? null,
+            artists: item.artists.map(({ name }) => name),
             imageUrl: safeArtworkUrl(item.album?.images ?? []),
           },
         };
@@ -244,7 +247,13 @@ export const mockCatalog: MusicCatalog = {
     const spotifyId = mockId("track", `${title}\0${artist}`);
     return {
       status: "found",
-      item: { spotifyId, title: title.trim(), primaryArtist: artist.trim(), imageUrl: mockImageUrl(spotifyId) },
+      item: {
+        spotifyId,
+        title: title.trim(),
+        primaryArtist: artist.trim(),
+        artists: [artist.trim()],
+        imageUrl: mockImageUrl(spotifyId),
+      },
     };
   },
 };
