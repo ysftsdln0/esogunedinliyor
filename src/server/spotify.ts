@@ -139,11 +139,30 @@ export interface CatalogRetryOptions {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
-/** `Retry-After` saniye veya HTTP tarihi olabilir; okunamazsa `null`. */
+const HTTP_DAY = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const HTTP_LONG_DAY = "(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)";
+const HTTP_MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
+const HTTP_TIME = "\\d{2}:\\d{2}:\\d{2}";
+/**
+ * HTTP tarihi (RFC 9110 §5.6.7): IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`)
+ * veya eski RFC 850 biçimi (`Sunday, 06-Nov-94 08:49:37 GMT`). asctime biçimi
+ * saat dilimi taşımadığından kabul edilmez.
+ */
+const HTTP_DATE = new RegExp(
+  `^(?:${HTTP_DAY}, \\d{2} ${HTTP_MONTH} \\d{4} ${HTTP_TIME} GMT|${HTTP_LONG_DAY}, \\d{2}-${HTTP_MONTH}-\\d{2} ${HTTP_TIME} GMT)$`,
+  "u",
+);
+
+/**
+ * `Retry-After`: negatif olmayan tam sayı saniye veya HTTP tarihi. Başka her
+ * değer (`1.5`, `-1`, serbest tarih metni) okunamaz sayılır: `null` (engel
+ * varsayılan süreyle uygulanır).
+ */
 export function retryAfterMs(header: string | null, nowMs: number): number | null {
   if (!header) return null;
   const value = header.trim();
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  if (/^\d+$/u.test(value)) return Number(value) * 1000;
+  if (!HTTP_DATE.test(value)) return null;
   const date = Date.parse(value);
   return Number.isNaN(date) ? null : Math.max(0, date - nowMs);
 }
