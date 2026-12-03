@@ -379,7 +379,9 @@ export async function planCanonical(
         return catalog.searchTracks(search);
       }, { title, titleNorm, artist, artistNorm: artistPlan.norm });
       if (lookup.status !== "found") {
-        misses.push({ kind: "track", reason: rejected ? "mismatch" : lookup.status });
+        // Yedek arama erişilemediyse aday reddedilmiş olsa da `unavailable`: sonuç kesin değil.
+        const reason = lookup.status === "unavailable" ? "unavailable" : rejected ? "mismatch" : "not_found";
+        misses.push({ kind: "track", reason });
       }
       return { title, titleNorm, artist: artistPlan, lookup };
     })),

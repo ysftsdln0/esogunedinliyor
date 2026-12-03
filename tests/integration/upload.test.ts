@@ -195,6 +195,24 @@ describe("submit happy path", () => {
     expect(misses.map(({ meta }) => meta)).toEqual([{ kind: "track", reason: "mismatch" }]);
   });
 
+  it("logs an unavailable miss when the fielded candidate is rejected and the text search is unavailable", async () => {
+    const catalog: MusicCatalog = {
+      async searchArtist(name) {
+        return { status: "found", item: { spotifyId: "artist-yerel", name, imageUrl: "https://i.scdn.co/image/artist" } };
+      },
+      async searchTracks({ kind }) {
+        return kind === "fielded"
+          ? { status: "found", item: [{ spotifyId: "track-remix", title: "Demo - Remix", primaryArtist: "Yerel Grup", artists: ["Yerel Grup"], imageUrl: "https://i.scdn.co/image/remix" }] }
+          : { status: "unavailable" };
+      },
+    };
+    await submitOk({ topArtists: ["Yerel Grup"], topTracks: [{ title: "Demo", artist: "Yerel Grup" }] }, 0, { catalog });
+    const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId }).from(tracks);
+    expect(rows).toEqual([{ title: "Demo", spotifyId: null }]);
+    const misses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
+    expect(misses.map(({ meta }) => meta)).toEqual([{ kind: "track", reason: "unavailable" }]);
+  });
+
   it("attaches Spotify tracks for a Wrapped credit line and a dash-suffixed Spotify title, with covers", async () => {
     const { personal } = await submitOk({ topTracks: WRAPPED_CREDIT_TRACKS }, 0, { catalog: spotifyCreditCatalog });
     const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId }).from(tracks);
