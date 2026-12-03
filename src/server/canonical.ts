@@ -8,7 +8,7 @@ import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog } from ".
 
 /** Yerel katalogda aynı kayıt sayılmak için trigram benzerliği (spec: ≥ 0.85). */
 export const LOCAL_MATCH_THRESHOLD = 0.85;
-/** Spotify'ın döndürdüğü ilk sonucun kabulü için girilen adla en düşük benzerlik. */
+/** Spotify sonucunun kabulü için girilen adla en düşük benzerlik. */
 export const CATALOG_ACCEPT_THRESHOLD = 0.6;
 
 type ReadDb = Pick<Db, "select" | "transaction">;
@@ -100,15 +100,25 @@ export function acceptArtist(norm: string, lookup: CatalogLookup<CatalogArtist>)
   return trigramSimilarity(norm, normalizeName(lookup.item.name)) >= CATALOG_ACCEPT_THRESHOLD ? lookup : { status: "not_found" };
 }
 
-/** Kullanıcının girdiği şarkı satırı: normalize başlık, ham sanatçı metni ve normalize hâli. */
+/** Kullanıcının girdiği şarkı satırı: ham ve normalize başlık, ham sanatçı metni ve normalize hâli. */
 export interface TrackQuery {
+  /** Ham başlık (sondaki `...`/`…` normalize edilince kaybolur; kısaltma kuralı için gerekir). */
+  title: string;
   titleNorm: string;
-  /** Ham sanatçı metni (ayraçlar normalize edilince kaybolur; künye satırı için gerekir). */
+  /** Ham sanatçı metni (ayraçlar normalize edilince kaybolur; künye parçaları için gerekir). */
   artist: string;
   artistNorm: string;
 }
 
-const similar = (a: string, b: string) => trigramSimilarity(a, b) >= CATALOG_ACCEPT_THRESHOLD;
+/**
+ * Boşluğa duyarsız yakınlık: trigram benzerliği ile boşluklar atılmış hâllerin
+ * benzerliğinden büyüğü (`Aşkizi` ↔ `Aşk İzi`, `LilZey` ↔ `Lil Zey`).
+ */
+function close(a: string, b: string): number {
+  return Math.max(trigramSimilarity(a, b), trigramSimilarity(a.replaceAll(" ", ""), b.replaceAll(" ", "")));
+}
+
+const similar = (a: string, b: string) => close(a, b) >= CATALOG_ACCEPT_THRESHOLD;
 
 /**
  * Spotify adının çekirdeği: boşluklarla çevrili ilk tireden (`-`, `–`, `—`)
@@ -126,34 +136,63 @@ export function baseTrackTitle(title: string): string {
   }
 }
 
-/** Künye satırındaki ilk sanatçı: `,` `&` `;` `×` veya boşluklarla çevrili `x`/`X` öncesi, normalize. */
-export function leadArtistNorm(artist: string): string {
-  return normalizeName(artist.split(/[,&;×]|\s[xX]\s/u)[0] ?? "");
+/** Künye satırının sanatçıları: `,` `&` `;` `×` veya boşluklarla çevrili `x`/`X` ile ayrılır, normalize, boşlar atılır. */
+export function artistPartsNorm(artist: string): string[] {
+  return artist.split(/[,&;×]|\s[xX]\s/u).map(normalizeName).filter((part) => part !== "");
+}
+
+const TRAILING_ELLIPSIS = /\s*(?:\.{3,}|…)\s*$/u;
+
+/** Başlık sonunda üç (veya daha çok) nokta ya da `…` ile kısaltılmış mı. */
+export function hasTrailingEllipsis(title: string): boolean {
+  return TRAILING_ELLIPSIS.test(title);
+}
+
+/** Sondaki kısaltma işaretini (`...`, `…`) atar; Spotify'a bu hâli gider. */
+export function stripTrailingEllipsis(title: string): string {
+  return title.replace(TRAILING_ELLIPSIS, "").trim();
+}
+
+/** Kısaltılmış başlığın önek kuralı için en az uzunluk (boşluksuz karakter). */
+const MIN_ELLIPSIS_PREFIX = 6;
+
+/** Ham başlık `...`/`…` ile bitiyorsa: işaretsiz hâli (normalize) yeterince uzun ve Spotify adının başı mı. */
+function ellipsisPrefixMatches(rawTitle: string, spotifyTitleNorm: string): boolean {
+  if (!hasTrailingEllipsis(rawTitle)) return false;
+  const prefix = normalizeName(stripTrailingEllipsis(rawTitle));
+  return prefix.replaceAll(" ", "").length >= MIN_ELLIPSIS_PREFIX && spotifyTitleNorm.startsWith(prefix);
 }
 
 /**
  * Şarkı adı ve Spotify'daki sanatçılar, kullanıcının girdiğiyle yeterince
- * benzer değilse sonuç (spotify_id, kapak) kullanılmaz.
+ * yakın değilse aday (spotify_id, kapak) kullanılmaz. Her karşılaştırma boşluğa
+ * duyarsızdır (`close`).
  *
- * Başlık: Spotify adının tamamı veya çekirdeği (`baseTrackTitle`) eşleşmeli.
- * Sanatçı: birincil sanatçı bulunmalı ve şunlardan biri tutmalı: (a) girilen
- * ad birincil sanatçıya benzer, (b) girilen ad Wrapped'ın yazdığı gibi tüm
- * künyeye (`A, B, C`) benzer, (c) girilen künyenin ilk sanatçısı birincil
- * sanatçıya benzer. Yalnızca konuk sanatçının yazıldığı satır kabul edilmez.
+ * Başlık: Spotify adının tamamı veya çekirdeği (`baseTrackTitle`) yakın olmalı.
+ * Kullanıcının başlığı `...`/`…` ile bitiyorsa ayrıca: işaretsiz hâli (normalize,
+ * boşluksuz en az 6 karakter) Spotify adının (normalize) başı olmalı.
+ *
+ * Sanatçı: Spotify'da en az bir sanatçı olmalı ve kullanıcı tarafından biri
+ * (girilen metnin tamamı veya künyedeki herhangi bir sanatçı) Spotify tarafından
+ * birine (Wrapped'ın yazdığı gibi `A, B, C` künyesi veya künyedeki herhangi bir
+ * sanatçı) yakın olmalı. Birincil olmayan, künyede adı geçen sanatçı da kabul
+ * edilir: kullanıcılar gerçek verilerde yalnızca ikinci sanatçıyı yazabiliyor.
  */
-export function acceptTrack(query: TrackQuery, lookup: CatalogLookup<CatalogTrack>): CatalogLookup<CatalogTrack> {
-  if (lookup.status !== "found") return lookup;
-  const { title, primaryArtist, artists: credited } = lookup.item;
-  const { titleNorm, artistNorm } = query;
-  const titleMatches = similar(titleNorm, normalizeName(title))
-    || similar(titleNorm, normalizeName(baseTrackTitle(title)));
-  if (!titleMatches || primaryArtist === null) return { status: "not_found" };
-  const primaryNorm = normalizeName(primaryArtist);
-  const lead = leadArtistNorm(query.artist);
-  const artistMatches = similar(artistNorm, primaryNorm)
-    || (credited.length > 0 && similar(artistNorm, normalizeName(credited.join(", "))))
-    || (lead !== "" && lead !== artistNorm && similar(lead, primaryNorm));
-  return artistMatches ? lookup : { status: "not_found" };
+export function acceptTrack(query: TrackQuery, item: CatalogTrack): boolean {
+  const { title, primaryArtist, artists: credited } = item;
+  if (primaryArtist === null || credited.length === 0) return false;
+
+  const spotifyTitle = normalizeName(title);
+  const titleMatches = similar(query.titleNorm, spotifyTitle)
+    || similar(query.titleNorm, normalizeName(baseTrackTitle(title)))
+    || ellipsisPrefixMatches(query.title, spotifyTitle);
+  if (!titleMatches) return false;
+
+  const userArtists = [...new Set([normalizeName(query.artist), ...artistPartsNorm(query.artist)])]
+    .filter((name) => name !== "");
+  const spotifyArtists = [normalizeName(credited.join(", ")), ...credited.map(normalizeName)]
+    .filter((name) => name !== "");
+  return userArtists.some((user) => spotifyArtists.some((spotify) => similar(user, spotify)));
 }
 
 /**
@@ -201,7 +240,8 @@ export async function planCanonical(
       }
       lookups += 1;
       const raw = await catalog.searchTrack(title, artist);
-      const lookup = acceptTrack({ titleNorm, artist, artistNorm: artistPlan.norm }, raw);
+      const accepted = raw.status === "found" && acceptTrack({ title, titleNorm, artist, artistNorm: artistPlan.norm }, raw.item);
+      const lookup: CatalogLookup<CatalogTrack> = raw.status === "found" && !accepted ? { status: "not_found" } : raw;
       if (lookup.status !== "found") {
         misses.push({ kind: "track", reason: raw.status === "found" ? "mismatch" : lookup.status });
       }

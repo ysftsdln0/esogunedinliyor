@@ -4,7 +4,9 @@ import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_LIST_ITEMS, type CoverPreviewResult } from "../lib/upload-contract";
 import { ExpiringLru, TrySemaphore } from "./bounded";
-import { acceptArtist, acceptTrack, findLocalArtist, findLocalTrack, leadArtistNorm } from "./canonical";
+import {
+  acceptArtist, acceptTrack, artistPartsNorm, findLocalArtist, findLocalTrack, hasTrailingEllipsis,
+} from "./canonical";
 import { getKvkkController } from "./config";
 import {
   coverPath, createCoverQueue, findMissingCovers, runCoverJob,
@@ -209,12 +211,15 @@ interface TrackRequest {
 }
 
 /**
- * Aynı satır sayılma anahtarı. Künyenin ilk sanatçısı da anahtardadır: kabul
- * ham ayraçlara bağlıdır (`acceptTrack`), normalize ad aynı olsa bile farklı
- * ayrılan künyeler ayrı değerlendirilir.
+ * Aynı satır sayılma anahtarı. Kabul (`acceptTrack`) ham metne de bağlıdır:
+ * künyenin sanatçıları (ayraçlar) ve başlığın `...`/`…` ile kısaltılıp
+ * kısaltılmadığı da anahtardadır; normalize ad aynı olsa bile bunlar farklı
+ * satırlar ayrı değerlendirilir.
  */
 function trackKey(title: string, artist: string): string {
-  return `${normalizeName(title)}\u0000${normalizeName(artist)}\u0000${leadArtistNorm(artist)}`;
+  const parts = artistPartsNorm(artist).join("\u0001");
+  const ellipsis = hasTrailingEllipsis(title) ? "1" : "0";
+  return `${normalizeName(title)}\u0000${normalizeName(artist)}\u0000${parts}\u0000${ellipsis}`;
 }
 
 /** Farklı adlar (normalize); hız sınırında bunların sayısı düşer. */
@@ -302,7 +307,9 @@ async function resolveCovers(
       }),
       ...[...requests.tracks].filter(([key]) => !trackSources.has(key)).map(async ([key, track]) => {
         const work = lookups.track(track.titleNorm, track.artistNorm, () => catalog.searchTrack(track.title, track.artist))
-          .then((raw) => acceptTrack(track, raw));
+          .then((raw): CatalogLookup<CatalogTrack> => (
+            raw.status === "found" && !acceptTrack(track, raw.item) ? { status: "not_found" } : raw
+          ));
         const result = await Promise.race([work, timeout]);
         trackSources.set(key, result !== TIMED_OUT && result.status === "found" && result.item.imageUrl
           ? { type: "preview", key: { kind: "track", spotifyId: result.item.spotifyId }, sourceUrl: result.item.imageUrl }
