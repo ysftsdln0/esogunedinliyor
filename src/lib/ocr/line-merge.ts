@@ -10,11 +10,15 @@ import type { FieldConfidence } from "./types";
  * 1. Eşit karakter korunur.
  * 2. Çubuk/i ailesi (I, l, 1, |, !, i, ı, İ) çelişkisi: nokta testi (gövdenin üstünde ayrı küçük
  *    bileşen) ve gövde yüksekliği belirler: noktalı+uzun = İ, noktalı+kısa = i, noktasız+kısa = ı.
- *    Noktasız uzun çubukta (I/l/1/|) varsayılan Paddle'dır, sonra büyük/küçük harf düzeni kuralı
- *    uygulanır; I ile l pikselde ayırt edilemediğinden bu karar düşük güvenlidir.
- * 3. Türkçe harf ile taban harfi (ş/s, ğ/g, ç/c, ö/o, ü/u ve büyükleri) çelişkisi: işaretli harf
- *    alınır; işaret pikselde (ayrı üst bileşen ya da taban çizgisinin altına sarkan çengel)
- *    doğrulanırsa yüksek güven korunur.
+ *    Yükseklik, gövdenin yerel taban çizgisinden ölçülür ve komşuların x-yüksekliği/büyük harf
+ *    yüksekliğiyle karşılaştırılır; arada kalan boy karar vermez. Boy belirlenemeyen noktalı gövdede
+ *    harf büyük/küçük harf düzeninden seçilir ama değer düşük güvenlidir. Noktasız uzun çubukta
+ *    (I/l/1/|) varsayılan Paddle'dır, sonra büyük/küçük harf düzeni kuralı uygulanır; I ile l
+ *    pikselde ayırt edilemediğinden bu karar düşük güvenlidir.
+ * 3. Türkçe harf ile taban harfi (ş/s, ğ/g, ç/c, ö/o, ü/u ve büyükleri) çelişkisi: işaret pikselde
+ *    (ayrı üst bileşen ya da yerel taban çizgisinin altına sarkan çengel) görülürse işaretli harf,
+ *    yokluğu kesinse (iki motorun konumu aynı gövdede, gövde kendi boy sınıfında, işaret bölgesi
+ *    kırpmada) taban harfi yüksek güvenle alınır. Diğer her durumda değer düşük güvenlidir.
  * 4. Diğer çelişkiler: Türkçe harf içeren tarafın, yoksa Paddle'ın okuması alınır; düşük güven.
  * 5. Boşluk: motorlardan biri boşluk okuduysa ve o x konumundaki mürekkep aralığı kelime
  *    boyundaysa (≥ 0,22 × satır yüksekliği ve ≥ 1,8 × medyan harf arası) tutulur.
@@ -157,13 +161,27 @@ function alignGlyphs(a: readonly string[], b: readonly string[]): AlignOp[] {
 // Piksel kanıtı yardımcıları
 // ---------------------------------------------------------------------------
 
+/**
+ * Boy sınıfı eşikleri. Boylar, her bileşenin kendi x konumundaki yerel taban çizgisinden ölçülür
+ * (eğik fotoğrafta taban çizgisi satır boyunca kayar; tek bir medyan taban kullanılmaz):
+ * - x-yüksekliği: komşu harf gövdelerinin en kısa boy kümesinin (en kısanın 1,15 katına kadar)
+ *   medyanı; büyük harf/çıkıntı yüksekliği: x-yüksekliğinin en az 1,2 katı olan boyların medyanı;
+ * - kısa gövde: boy ≤ 1,15 × x-yüksekliği ve ≤ 0,85 × büyük harf yüksekliği;
+ * - uzun gövde: boy ≥ 0,9 × büyük harf yüksekliği ve ≥ 1,2 × x-yüksekliği;
+ * - arada kalan ya da tek boy sınıflı satır: karar yok (`null`, değer düşük güvenli).
+ */
+export const X_HEIGHT_CLUSTER_RATIO = 1.15;
+export const CAP_MIN_X_RATIO = 1.2;
+export const SHORT_MAX_X_RATIO = 1.15;
+export const SHORT_MAX_CAP_RATIO = 0.85;
+export const TALL_MIN_CAP_RATIO = 0.9;
+export const TALL_MIN_X_RATIO = 1.2;
+/** Taban çizgisi eğimi sınırı (≈ 8,5°) */
+const MAX_BASELINE_SLOPE = 0.15;
+
 interface TextMetrics {
-  /** Harf gövdelerinin en üstü (büyük harf/çıkıntı çizgisi) */
-  capTop: number;
-  /** Küçük harf gövdelerinin üstü */
-  xTop: number;
-  /** Taban çizgisi */
-  baseline: number;
+  /** x konumundaki yerel taban çizgisi */
+  baselineAt: (x: number) => number;
   bodies: InkComponent[];
 }
 
@@ -171,6 +189,10 @@ function median(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[sorted.length >> 1];
+}
+
+function centerX(c: { x0: number; x1: number }): number {
+  return (c.x0 + c.x1) / 2;
 }
 
 function lineHeightOf(evidence: LineEvidence): number {
@@ -190,16 +212,36 @@ function textComponents(evidence: LineEvidence): InkComponent[] {
   );
 }
 
+/**
+ * Gövdelerin alt kenarlarından sağlam (Theil–Sen) doğru uydurması: eğim, yatayda yeterince uzak
+ * gövde çiftlerinin eğimlerinin medyanıdır. Alt uzantılı harfler (g, p, y, çengel) tabanın altına
+ * indiğinden kesişim, tabana oturan gövdelerin medyanından alınır.
+ */
+function fitBaseline(bodies: readonly InkComponent[], lineH: number): (x: number) => number {
+  const points = bodies.map((c) => ({ x: centerX(c), y: c.y1 }));
+  const slopes: number[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    for (let j = i + 1; j < points.length; j += 1) {
+      const dx = points[j].x - points[i].x;
+      if (Math.abs(dx) >= lineH * 0.5) slopes.push((points[j].y - points[i].y) / dx);
+    }
+  }
+  const slope =
+    slopes.length > 0 ? Math.max(-MAX_BASELINE_SLOPE, Math.min(MAX_BASELINE_SLOPE, median(slopes))) : 0;
+  const residuals = points.map((p) => p.y - slope * p.x);
+  const first = median(residuals);
+  const onBase = residuals.filter((r) => r <= first + lineH * 0.12);
+  const intercept = onBase.length > 0 ? median(onBase) : first;
+  return (x: number) => intercept + slope * x;
+}
+
 function textMetrics(evidence: LineEvidence): TextMetrics | null {
   const comps = textComponents(evidence);
   if (comps.length === 0) return null;
   const maxH = Math.max(...comps.map((c) => c.y1 - c.y0));
   const bodies = comps.filter((c) => c.y1 - c.y0 >= maxH * 0.4);
   if (bodies.length === 0) return null;
-  const baseline = median(bodies.map((c) => c.y1));
-  const capTop = Math.min(...bodies.map((c) => c.y0));
-  const xTop = median(bodies.map((c) => c.y0));
-  return { capTop, xTop: Math.max(capTop, xTop), baseline, bodies };
+  return { baselineAt: fitBaseline(bodies, lineHeightOf(evidence)), bodies };
 }
 
 function overlapX(c: { x0: number; x1: number }, x0: number, x1: number): number {
@@ -208,20 +250,67 @@ function overlapX(c: { x0: number; x1: number }, x0: number, x1: number): number
 
 export type CaseHint = "upper" | "lower" | null;
 
-type DotResult = { dot: boolean; tall: boolean | null } | null;
-
 /** Bileşenin harf gövdesi tepesi (boğazla bağlı nokta hariç) */
 function bodyTop(c: InkComponent): number {
   return c.neckY ?? c.y0;
 }
 
+/** Gövdenin kendi x konumundaki yerel taban çizgisinden yüksekliği */
+function heightAboveBase(metrics: TextMetrics, c: InkComponent, top: number = bodyTop(c)): number {
+  return metrics.baselineAt(centerX(c)) - top;
+}
+
+interface HeightClasses {
+  xHeight: number;
+  /** Büyük harf/çıkıntı yüksekliği; komşularda yalnız tek boy sınıfı varsa `null` */
+  capHeight: number | null;
+}
+
+/** Komşu gövde boylarından x-yüksekliği ve büyük harf yüksekliği */
+function heightClasses(heights: readonly number[]): HeightClasses | null {
+  const positive = heights.filter((h) => h > 0);
+  if (positive.length === 0) return null;
+  const minH = Math.min(...positive);
+  const xHeight = median(positive.filter((h) => h <= minH * X_HEIGHT_CLUSTER_RATIO));
+  const upper = positive.filter((h) => h >= xHeight * CAP_MIN_X_RATIO);
+  return { xHeight, capHeight: upper.length > 0 ? median(upper) : null };
+}
+
+/** Gövde boyu sınıfı: `false` x-yüksekliğinde (kısa), `true` büyük harf boyunda, `null` belirsiz */
+export function stemHeightClass(height: number, classes: HeightClasses): boolean | null {
+  if (classes.capHeight === null) return null;
+  if (height <= classes.xHeight * SHORT_MAX_X_RATIO && height <= classes.capHeight * SHORT_MAX_CAP_RATIO) {
+    return false;
+  }
+  if (height >= classes.capHeight * TALL_MIN_CAP_RATIO && height >= classes.xHeight * TALL_MIN_X_RATIO) {
+    return true;
+  }
+  return null;
+}
+
+/** Konumdaki gövdenin komşuları (±3 satır yüksekliği) ve boy sınıfları */
+function neighbourClasses(
+  metrics: TextMetrics,
+  body: InkComponent,
+  lineH: number,
+): { classes: HeightClasses; heights: number[] } | null {
+  const cx = centerX(body);
+  const neighbours = metrics.bodies.filter((c) => c !== body && Math.abs(centerX(c) - cx) <= lineH * 3);
+  if (neighbours.length === 0) return null;
+  const heights = neighbours.map((c) => heightAboveBase(metrics, c));
+  const classes = heightClasses(heights);
+  return classes ? { classes, heights } : null;
+}
+
+type DotResult = { dot: boolean; tall: boolean | null } | null;
+
 /**
  * Nokta testi. `cx` karakterin merkez x'idir. Gövde: bu x'e en yakın harf gövdesi bileşeni.
  * - Nokta: gövdenin üstünde, yatayda onunla örtüşen ayrı küçük bileşen ya da gövdenin üst
  *   kısmındaki ince boğaz (nokta kenar yumuşatmasıyla gövdeye bağlanmış).
- * - Uzun: gövdenin taban çizgisi üstündeki boyu, yakındaki (±3 satır yüksekliği) en uzun harf
- *   gövdesinin %85'ine ulaşıyor. Yakında iki ayrı boy sınıfı (x-yüksekliği ve büyük harf) yoksa
- *   `tall` = `null` (karar kelimenin diğer harflerinin büyük/küçük durumuna bırakılır).
+ * - Uzun/kısa: gövdenin yerel taban çizgisinden boyu, komşu gövdelerin (±3 satır yüksekliği)
+ *   x-yüksekliği ve büyük harf yüksekliğiyle karşılaştırılır (`stemHeightClass`). Yakında iki ayrı
+ *   boy sınıfı yoksa ya da boy iki sınıfın arasındaysa `tall` = `null`.
  */
 export function dotTest(evidence: LineEvidence, cx: number): DotResult {
   const result = dotTestAt(evidence, cx);
@@ -239,20 +328,14 @@ function dotTestAt(
   const halfW = Math.max(2, lineH * 0.12);
   const near = metrics.bodies
     .filter((c) => overlapX(c, cx - halfW, cx + halfW) > 0)
-    .sort((a, b) => Math.abs((a.x0 + a.x1) / 2 - cx) - Math.abs((b.x0 + b.x1) / 2 - cx));
+    .sort((a, b) => Math.abs(centerX(a) - cx) - Math.abs(centerX(b) - cx));
   const stem = near[0];
   if (!stem) return null;
   // Gövde çubuk biçiminde değilse (bitişik harf öbeği, geniş harf) bu konumda karar verilemez
   if (stem.x1 - stem.x0 > (stem.y1 - bodyTop(stem)) * 0.6) return null;
-  const neighbours = metrics.bodies.filter(
-    (c) => c !== stem && Math.abs((c.x0 + c.x1) / 2 - cx) <= lineH * 3,
-  );
-  if (neighbours.length === 0) return null;
-  const localBase = median(neighbours.map((c) => c.y1));
-  const heights = neighbours.map((c) => localBase - bodyTop(c));
-  const maxH = Math.max(...heights);
-  const minH = Math.min(...heights);
-  const span = Math.max(1, maxH);
+  const scale = neighbourClasses(metrics, stem, lineH);
+  if (!scale) return null;
+  const span = Math.max(1, scale.classes.capHeight ?? Math.max(...scale.heights));
   const top = bodyTop(stem);
 
   const separateDot = evidence.components.some(
@@ -265,30 +348,47 @@ function dotTestAt(
       overlapX(c, Math.max(stem.x0, cx - halfW * 1.5), Math.min(stem.x1, cx + halfW * 1.5)) > 0,
   );
   const dot = separateDot || stem.neckY !== null;
-  const twoClasses = maxH >= minH * 1.25;
-  const tall = twoClasses ? localBase - top >= maxH * 0.85 : null;
+  const tall = stemHeightClass(heightAboveBase(metrics, stem, top), scale.classes);
   return { dot, tall, stem };
 }
 
 /**
- * Türkçe işaret testi: ğ/ö/ü için gövdenin üstünde ayrı küçük bileşen, ç/ş için taban çizgisinin
- * altına sarkan çengel (gövdeye bitişik ya da ayrı). `null`: karar verilemedi.
+ * Türkçe işaret testi sonucu.
+ * - `present`: işaret pikselde var (`true`), yok (`false`) ya da test yapılamadı (`null`).
+ * - `certain`: "yok" kararı kesin mi? Yalnız gövde kendi boy sınıfındaysa (işaret gövdeye kaynamış
+ *   olamaz), işaretin düşeceği bölge kırpmanın içindeyse ve gövde taban çizgisine oturuyorsa kesindir.
  */
-export function markTest(evidence: LineEvidence, base: string, x0: number, x1: number): boolean | null {
+export interface MarkResult {
+  present: boolean | null;
+  certain: boolean;
+  body: InkComponent | null;
+}
+
+/**
+ * Türkçe işaret testi: ğ/ö/ü için gövdenin üstünde ayrı küçük bileşen, ç/ş için yerel taban
+ * çizgisinin altına sarkan çengel (gövdeye bitişik ya da ayrı).
+ */
+export function markTest(evidence: LineEvidence, base: string, x0: number, x1: number): MarkResult {
+  const none: MarkResult = { present: null, certain: false, body: null };
   const metrics = textMetrics(evidence);
-  if (!metrics) return null;
+  if (!metrics) return none;
+  const lineH = lineHeightOf(evidence);
   const cx = (x0 + x1) / 2;
   const halfW = Math.max(2, (x1 - x0) / 2);
   const bodies = metrics.bodies
     .filter((c) => overlapX(c, cx - halfW, cx + halfW) > 0)
-    .sort((a, b) => Math.abs((a.x0 + a.x1) / 2 - cx) - Math.abs((b.x0 + b.x1) / 2 - cx));
+    .sort((a, b) => Math.abs(centerX(a) - cx) - Math.abs(centerX(b) - cx));
   const body = bodies[0];
-  if (!body) return null;
+  if (!body) return none;
   const bodyH = Math.max(1, body.y1 - body.y0);
-  const span = Math.max(1, metrics.baseline - metrics.capTop);
+  const scale = neighbourClasses(metrics, body, lineH);
+  const span = Math.max(1, scale ? (scale.classes.capHeight ?? Math.max(...scale.heights)) : bodyH);
+  const baseline = metrics.baselineAt(centerX(body));
   const lower = base.toLowerCase();
+  const isUpper = base !== lower;
+
   if (lower === "c" || lower === "s") {
-    if (body.y1 > metrics.baseline + span * 0.12) return true;
+    if (body.y1 > baseline + span * 0.12) return { present: true, certain: true, body };
     const below = textComponents(evidence).some(
       (c) =>
         c !== body &&
@@ -296,10 +396,16 @@ export function markTest(evidence: LineEvidence, base: string, x0: number, x1: n
         c.y0 - body.y1 <= bodyH * 0.5 &&
         overlapX(c, body.x0, body.x1) > 0,
     );
-    return below;
+    if (below) return { present: true, certain: true, body };
+    const certain =
+      scale !== null &&
+      body.y1 <= baseline + span * 0.08 &&
+      evidence.height - body.y1 >= span * 0.2;
+    return { present: false, certain, body };
   }
+
   const allComps = evidence.components.filter((c) => c.area >= 2);
-  return allComps.some(
+  const above = allComps.some(
     (c) =>
       c !== body &&
       c.y1 <= body.y0 + 1 &&
@@ -307,6 +413,19 @@ export function markTest(evidence: LineEvidence, base: string, x0: number, x1: n
       c.y1 - c.y0 <= bodyH * 0.6 &&
       overlapX(c, body.x0, body.x1) > 0,
   );
+  if (above) return { present: true, certain: true, body };
+  // İşaret gövdeye kaynamışsa gövde kendi boy sınıfından uzun görünür; o zaman "yok" kesin değildir
+  let certain = false;
+  if (scale !== null) {
+    const h = heightAboveBase(metrics, body, body.y0);
+    const { xHeight, capHeight } = scale.classes;
+    const fitsClass = isUpper
+      ? h <= (capHeight ?? Math.max(...scale.heights)) * 1.1
+      : capHeight !== null && h <= xHeight * SHORT_MAX_X_RATIO && h <= capHeight * SHORT_MAX_CAP_RATIO;
+    const room = body.y0 >= Math.max(2, span * 0.2);
+    certain = fitsClass && room;
+  }
+  return { present: false, certain, body };
 }
 
 interface InkGaps {
@@ -503,19 +622,22 @@ const MARK_OF: Readonly<Record<string, string>> = Object.fromEntries(
 function verifyAt(ch: string, glyph: GlyphBox, evidence: LineEvidence): string | null {
   const marked = MARK_OF[ch];
   if (marked !== undefined) {
-    return markTest(evidence, ch, glyph.x0, glyph.x1) === true ? marked : ch;
+    return markTest(evidence, ch, glyph.x0, glyph.x1).present === true ? marked : ch;
   }
   const base = TURKISH_MARKED[ch];
   if (base !== undefined) {
-    return markTest(evidence, base, glyph.x0, glyph.x1) === false ? null : ch;
+    // İşaret bulunamadıysa (kesin olsun olmasın) uzlaşılan işaretli harf güvenilmez
+    return markTest(evidence, base, glyph.x0, glyph.x1).present === false ? null : ch;
   }
   if (ch === "i" || ch === "ı" || ch === "I" || ch === "İ") {
     const test = dotTest(evidence, (glyph.x0 + glyph.x1) / 2);
     if (!test) return ch;
     if (ch === "i" && !test.dot && test.tall === false) return "ı";
-    if (ch === "ı" && test.dot && test.tall === false) return "i";
-    if (ch === "I" && test.dot && test.tall === true) return "İ";
     if (ch === "İ" && !test.dot) return null;
+    // Noktasız okunan harfin üstünde nokta var: boy belliyse noktalı karşılığı, değilse karar yok
+    if ((ch === "ı" || ch === "I") && test.dot) {
+      return test.tall === false ? "i" : test.tall === true ? "İ" : null;
+    }
   }
   return ch;
 }
@@ -526,6 +648,30 @@ function verifyAt(ch: string, glyph: GlyphBox, evidence: LineEvidence): string |
  * kayabilir). Dönüş: aynı harf (tutarlı), başka harf (pikselin gösterdiği harf) ya da `null`
  * (piksel çelişiyor ama doğru harf belirlenemiyor; harf korunur, değer düşük güvenlidir).
  */
+/**
+ * Çelişen işaret çiftinin (ö/o, ş/s…) piksel kararı. İki motorun glif konumunda ayrı ayrı bakılır:
+ * - `present`: işaret görüldü (tüm denenebilen konumlarda);
+ * - `absent`: işaret yok ve kesin: iki konum da aynı gövdeye düşüyor, gövde kendi boy sınıfında,
+ *   işaretin düşeceği bölge kırpmada;
+ * - `absent-uncertain`: işaret görülmedi ama kanıt kesin değil (taban harfi, düşük güven);
+ * - `unverified`: test yapılamadı ya da konumlar çelişti (işaretli harf, düşük güven).
+ */
+function markVerdict(
+  evidence: LineEvidence,
+  base: string,
+  glyphs: readonly (GlyphBox | null)[],
+): "present" | "absent" | "absent-uncertain" | "unverified" {
+  const results = glyphs
+    .filter((g): g is GlyphBox => g !== null)
+    .map((g) => markTest(evidence, base, g.x0, g.x1))
+    .filter((r) => r.present !== null);
+  if (results.length === 0) return "unverified";
+  if (results.every((r) => r.present === true)) return "present";
+  if (!results.every((r) => r.present === false)) return "unverified";
+  const sameBody = results.length === 2 && results[0].body === results[1].body;
+  return sameBody && results.every((r) => r.certain) ? "absent" : "absent-uncertain";
+}
+
 export function verifyAgreedChar(
   ch: string,
   glyphs: readonly (GlyphBox | null)[],
@@ -593,13 +739,22 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
         // İki motorun konumu farklı gövdelere düşüyorsa karakter kutuları kaymıştır (ör. Tesseract'ın
         // son harf kutusu komşu harfi kapsar): piksel kararı verilmez
         const test = atT && atP && atT.stem !== atP.stem ? null : (atT ?? atP);
-        const tall = test ? (test.tall ?? caseFromWord(ts.chars, ts.spaceAfter, op.t, ps.chars, op.p)) : null;
+        // Boy pikselden belirlenemezse büyük/küçük harf düzeni yalnız harfi seçer; tek başına
+        // yüksek güven vermez
+        const casing =
+          test && test.dot && test.tall === null
+            ? caseFromWord(ts.chars, ts.spaceAfter, op.t, ps.chars, op.p)
+            : null;
         let ch: string;
         let disputedBar = false;
-        if (test && test.dot && tall !== null) {
-          ch = tall ? "İ" : "i";
+        if (test && test.dot && test.tall !== null) {
+          ch = test.tall ? "İ" : "i";
           notes.push(`dot:${ct}/${cp}->${ch}`);
-        } else if (test && !test.dot && tall === false) {
+        } else if (test && test.dot && casing !== null) {
+          ch = casing ? "İ" : "i";
+          low = true;
+          notes.push(`dot-casing:${ct}/${cp}->${ch}`);
+        } else if (test && !test.dot && test.tall === false) {
           ch = "ı";
           notes.push(`nodot-short:${ct}/${cp}->ı`);
         } else {
@@ -618,15 +773,15 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
       if ((baseT !== undefined && baseT === cp) || (baseP !== undefined && baseP === ct)) {
         const marked = baseT !== undefined ? ct : cp;
         const base = baseT !== undefined ? cp : ct;
-        const ref = gt ?? gp;
-        const verdict = ref ? markTest(evidence, base, ref.x0, ref.x1) : null;
-        if (verdict === false) {
+        const verdict = markVerdict(evidence, base, [gt, gp]);
+        if (verdict === "absent" || verdict === "absent-uncertain") {
           out.push({ ch: base, ...box(gt, gp), tIndex: op.t, pIndex: op.p, disputedBar: false });
-          notes.push(`mark-absent:${ct}/${cp}->${base}`);
+          if (verdict === "absent-uncertain") low = true;
+          notes.push(`mark-${verdict}:${ct}/${cp}->${base}`);
         } else {
           out.push({ ch: marked, ...box(gt, gp), tIndex: op.t, pIndex: op.p, disputedBar: false });
-          if (verdict === null) low = true;
-          notes.push(`mark${verdict === null ? "-unverified" : ""}:${ct}/${cp}->${marked}`);
+          if (verdict === "unverified") low = true;
+          notes.push(`mark${verdict === "unverified" ? "-unverified" : ""}:${ct}/${cp}->${marked}`);
         }
         k += 1;
         continue;
