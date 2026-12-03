@@ -885,11 +885,32 @@ function agreedStemEvidence(
   const lineH = lineHeightOf(evidence);
   const halfW = Math.max(2, lineH * 0.12);
   const cx = (glyph.x0 + glyph.x1) / 2;
+  // Gövde: glif kutusuyla (ya da merkezin ±halfW çevresiyle) örtüşen ÇUBUK biçimli gövdelerin merkeze en
+  // yakını. Motorun kutusu harften geniş olabilir ve merkezi komşu harfe düşebilir ("jıv": "i" kutusunun
+  // merkezi "v" üstünde); o konumda test atlanırsa "iki konumda da çelişki" kuralı hiç sağlanmaz
+  const isBar = (c: InkComponent) => c.x1 - c.x0 <= (c.y1 - bodyTop(c)) * AGREED_STEM_WIDTH_RATIO;
   const stem = metrics.bodies
-    .filter((c) => overlapX(c, cx - halfW, cx + halfW) > 0)
+    .filter(
+      (c) => isBar(c) && (overlapX(c, cx - halfW, cx + halfW) > 0 || overlapX(c, glyph.x0, glyph.x1) > 0),
+    )
     .sort((a, b) => Math.abs(centerX(a) - cx) - Math.abs(centerX(b) - cx))[0];
-  if (!stem) return null;
-  if (stem.x1 - stem.x0 > (stem.y1 - bodyTop(stem)) * AGREED_STEM_WIDTH_RATIO) return null;
+  if (!stem) {
+    // Çubuk gövde yok: harf komşusuyla kaynaşmış olabilir ("ıv" sıkı harf aralığında tek bileşen). Kaynaşmış
+    // gövdede noktanın biçimi sınanamaz ama glifin üstündeki pencere yine görülür: nokta boyunda mürekkep
+    // yoksa nokta kesin yoktur, varsa noktasız harf kanıtlanamaz. Boy kararı verilmez.
+    const body = metrics.bodies
+      .filter((c) => overlapX(c, glyph.x0, glyph.x1) > 0)
+      .sort((a, b) => Math.abs(centerX(a) - cx) - Math.abs(centerX(b) - cx))[0];
+    if (!body) return null;
+    const x0 = Math.max(body.x0, glyph.x0);
+    const x1 = Math.min(body.x1, glyph.x1);
+    if (x1 <= x0) return null;
+    const fusedScale = neighbourClasses(metrics, body, lineH);
+    const fusedSpan = Math.max(1, fusedScale ? (fusedScale.classes.capHeight ?? Math.max(...fusedScale.heights)) : body.y1 - body.y0);
+    const region: StemRegion = { x0, x1, top: bodyTop(body), stroke: null, cut: body.y0 <= 0 };
+    const { dot, possible } = dotAbove(evidence, region, fusedSpan, false, body);
+    return { stem: body, dot, possibleDot: possible, tall: null };
+  }
   const top = bodyTop(stem);
   const scale = neighbourClasses(metrics, stem, lineH);
   const span = Math.max(1, scale ? (scale.classes.capHeight ?? Math.max(...scale.heights)) : stem.y1 - top);
