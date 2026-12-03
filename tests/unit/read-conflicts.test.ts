@@ -149,6 +149,7 @@ describe("optional section notes", () => {
 
   it("say the images disagree when an image read tracks or genre but the merge discarded it", () => {
     expect(tracksUnreadNote(conflicts)).toBe(TRACKS_CONFLICT_NOTE);
+    expect(TRACKS_CONFLICT_NOTE).toContain("birbirini tutmuyor ya da aynı şarkı iki sırada okundu");
     expect(genreUnreadNote(conflicts)).toBe(GENRE_CONFLICT_NOTE);
     for (const note of [TRACKS_CONFLICT_NOTE, GENRE_CONFLICT_NOTE]) {
       expect(note).toContain("yanlış");

@@ -111,7 +111,7 @@ describe("read run: conflict-only stop", () => {
       "tracks",
       page({ cardKinds: ["top_tracks"], topTracks: [{ title: "Gece Feneri", artist: null }] }),
       page({ cardKinds: ["top_tracks"], topTracks: [{ title: "Kumsal", artist: null }] }),
-      /Görsellerdeki şarkı listeleri birbirini tutmuyor\./,
+      /Görsellerdeki şarkı listeleri birbirini tutmuyor ya da aynı şarkı iki sırada okundu\./,
     ],
     ["genre", page({ topGenre: "Kumsal Pop" }), page({ topGenre: "Gece Caz" }), /Görsellerde farklı tür okundu\./],
   ];
@@ -139,6 +139,17 @@ describe("read run: conflict-only stop", () => {
     expect(panel).not.toContain("Tekrar dene");
     expect(panel).toContain("Farklı görsel seç");
     expect(panel).not.toContain(html(NOTHING_READ_ERROR));
+  });
+
+  it("says the track conflict may be one title read in two slots", async () => {
+    // Her görsel tek başına tutarlı; birleşince aynı şarkı iki sıraya düşer ve ikisi de boşalır.
+    const first = page({ cardKinds: ["top_tracks"], topTracks: [{ title: "Gece Feneri", artist: null }] });
+    const second = page({ cardKinds: ["top_tracks"], topTracks: [{ title: "", artist: null }, { title: "gece feneri", artist: null }] });
+    const { deps } = fakeReader({ "a.jpg": first, "b.jpg": second });
+    const { outcome } = await run([image("img-1", "a.jpg"), image("img-2", "b.jpg")], new Map(), deps);
+    expect(outcome.kind).toBe("conflict");
+    if (outcome.kind !== "conflict") return;
+    expect(outcome.message).toContain("Görsellerdeki şarkı listeleri birbirini tutmuyor ya da aynı şarkı iki sırada okundu.");
   });
 
   it("reaches step 3 without new reads after the wrong image is removed", async () => {
