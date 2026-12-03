@@ -213,21 +213,24 @@ function textComponents(evidence: LineEvidence): InkComponent[] {
 }
 
 /**
- * Gövdelerin alt kenarlarından sağlam (Theil–Sen) doğru uydurması: eğim, yatayda yeterince uzak
- * gövde çiftlerinin eğimlerinin medyanıdır. Alt uzantılı harfler (g, p, y, çengel) tabanın altına
- * indiğinden kesişim, tabana oturan gövdelerin medyanından alınır.
+ * Gövdelerin alt kenarlarından sağlam doğru uydurması (Siegel tekrarlı medyanı): her gövde için
+ * yatayda yeterince uzak diğer gövdelere olan eğimlerin medyanı, sonra bunların medyanı. Gövdelerin
+ * yarıya yakını sapkın olsa da (alt uzantılı harfler g, p, y, ç/ş çengeli; az harfli satır) eğim
+ * bozulmaz. Kesişim, tabana oturan gövdelerin medyanından alınır.
  */
 function fitBaseline(bodies: readonly InkComponent[], lineH: number): (x: number) => number {
   const points = bodies.map((c) => ({ x: centerX(c), y: c.y1 }));
-  const slopes: number[] = [];
+  const perPoint: number[] = [];
   for (let i = 0; i < points.length; i += 1) {
-    for (let j = i + 1; j < points.length; j += 1) {
+    const slopes: number[] = [];
+    for (let j = 0; j < points.length; j += 1) {
       const dx = points[j].x - points[i].x;
-      if (Math.abs(dx) >= lineH * 0.5) slopes.push((points[j].y - points[i].y) / dx);
+      if (j !== i && Math.abs(dx) >= lineH * 0.5) slopes.push((points[j].y - points[i].y) / dx);
     }
+    if (slopes.length > 0) perPoint.push(median(slopes));
   }
   const slope =
-    slopes.length > 0 ? Math.max(-MAX_BASELINE_SLOPE, Math.min(MAX_BASELINE_SLOPE, median(slopes))) : 0;
+    perPoint.length > 0 ? Math.max(-MAX_BASELINE_SLOPE, Math.min(MAX_BASELINE_SLOPE, median(perPoint))) : 0;
   const residuals = points.map((p) => p.y - slope * p.x);
   const first = median(residuals);
   const onBase = residuals.filter((r) => r <= first + lineH * 0.12);

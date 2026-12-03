@@ -214,6 +214,20 @@ describe("mergeLineReadings", () => {
     expect(merged.notes.some((n) => n.startsWith("nodot-short"))).toBe(false);
   });
 
+  it("keeps a short line's baseline level when one body hangs below it (attached cedilla)", () => {
+    const specs = word("Şan", ["cap", "x", "x"], 0);
+    const { evidence: base, glyphs } = layout(specs);
+    // Çengel gövdeye bitişik: "Ş" gövdesi tabanın 7 px altına iner; üç gövdeden biri sapkın
+    const evidence: LineEvidence = {
+      ...base,
+      components: base.components.map((c, i) => (i === 0 ? { ...c, y1: 47 } : c)),
+    };
+    expect(markTest(evidence, "S", glyphs[0].x0, glyphs[0].x1)).toMatchObject({ present: true });
+    expect(
+      mergeLineReadings({ tesseract: reading("Şan", glyphs), paddle: reading("Şan", glyphs), evidence }),
+    ).toMatchObject({ text: "Şan", confidence: "high" });
+  });
+
   it("leaves a stem between x-height and cap height undecided (low), never 'ı' at high", () => {
     const specs = word("Kalp", ["cap", "x", "cap", "desc"], 0).map((s) => (s.ch === "l" ? { ...s, width: 3 } : s));
     const { evidence: base, glyphs } = layout(specs);
