@@ -53,6 +53,12 @@ export interface SpanCheck {
   touchesProbeEdge: boolean;
   /** Zincir tahmini (`soft`) bir sütun sınırını geçiyor: okuma sınırda kesilir, metin eksik kalır */
   crossesSoftBound: boolean;
+  /**
+   * Zincir, iki motorun okuduğu kırpmanın (kırpma çerçevesinde `0…evidence.width`) dışına taşıyor:
+   * yoklamanın gördüğü bir glif kırpmada kesilmiş ya da hiç okunmamış olabilir. Kesik glif motorların bir
+   * harfiyle örtüşüp "açıklanmış" görünebilir; bu yüzden zincirin TAMAMI kırpmada olmalıdır.
+   */
+  outsideCrop: boolean;
 }
 
 function lineHeightOf(evidence: LineEvidence): number {
@@ -86,6 +92,7 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
     unexplained: 0,
     touchesProbeEdge: false,
     crossesSoftBound: false,
+    outsideCrop: false,
   };
   if (!context || glyphs.length === 0) return incomplete;
   const glyphH = stableTextHeight(evidence);
@@ -130,12 +137,16 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
   const crossesSoftBound =
     (soft?.left !== null && soft?.left !== undefined && x0 < soft.left) ||
     (soft?.right !== null && soft?.right !== undefined && x1 > soft.right);
+  // Zincirin tamamı iki motorun okuduğu kırpmada olmalı: kırpmanın kestiği glif yoklamada bütündür ve
+  // motorların bir harfiyle örtüşebilir ("um"un kesik "m"si "n" okunur); bu, açıklanmış sayılamaz
+  const outsideCrop = x0 < 0 || x1 > evidence.width;
   return {
-    complete: unexplained === 0 && !touchesProbeEdge && !crossesSoftBound,
+    complete: unexplained === 0 && !touchesProbeEdge && !crossesSoftBound && !outsideCrop,
     extent: { x0, x1 },
     unexplained,
     touchesProbeEdge,
     crossesSoftBound,
+    outsideCrop,
   };
 }
 
