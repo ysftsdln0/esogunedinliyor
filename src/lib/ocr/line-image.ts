@@ -55,6 +55,15 @@ export interface LineEvidence {
 export interface InkContext {
   x0: number;
   x1: number;
+  /**
+   * Bölgenin düşey aralığı (kırpma çerçevesinde; y negatif olabilir). Yoklama satır bandının üstüne ve
+   * altına satır yüksekliğinin `PROBE_Y_RATIO` katı uzanır: satırdan uzun mürekkep (parantez, köşeli
+   * parantez, eğik çizgi, `$`, `{}`) ve i noktası kırpmanın düşey payında kesilmeden görülür. Bu aralığın
+   * üst ya da alt kenarına değen bileşenin gerçek boyu bilinmez. Eski kayıtlarda yoktur: kırpmanın düşey
+   * aralığı (`0…height`) sayılır.
+   */
+  y0?: number;
+  y1?: number;
   components: InkComponent[];
   /**
    * Bölgenin kenarı KANITLI bir sınırla (`hard`: aynı satırın sıra rakamı, yan sütunun aynı satırdaki
@@ -138,6 +147,17 @@ export const CROP_PAD_Y_RATIO = 0.2;
  */
 export const PROBE_X_RATIO = 1.5;
 export const PROBE_RIGHT_X_RATIO = 3.5;
+/**
+ * Yoklama bölgesinin düşey yarı yüksekliği: satır kutusunun ortasından iki yana satır yüksekliğinin bu
+ * katı. Yalnız x-yüksekliğindeki harfleri kapsayan satır kutusunda ("mor") parantez x-yüksekliğinin ~2,8
+ * katıdır; açıklık denetiminin uzun mürekkep sınırı (`span-check`, `TALL_INK_MAX_RATIO`) bu bölgeye sığar.
+ */
+export const PROBE_Y_RATIO = 2.4;
+/**
+ * Kayda giren yoklama bileşenleri: satır kutusunun üstünde ve altında satır yüksekliğinin bu katı
+ * içinde kalan mürekkebe değenler (komşu satırların metni kayda girmez; i noktası ve uzun mürekkep girer)
+ */
+const PROBE_KEEP_Y_RATIO = 1.2;
 
 /**
  * Kanıt glifi denetimi payları: glif kümesi kutunun alana bakan kenarına en çok
@@ -385,19 +405,39 @@ export function prepareLineCrop(
     leftSide.verdict !== null || rightSide.verdict !== null
       ? { glyphCheck: { left: leftSide.verdict, right: rightSide.verdict } }
       : {};
-  let context: InkContext = { x0: 0, x1: 0, components: [] };
-  if (probeR - probeL >= 1) {
+  // Düşeyde yoklama satır bandının iki yanına `PROBE_Y_RATIO` satır yüksekliği uzanır (kırpmanın payı
+  // satırdan uzun mürekkebi keser; kesik parantez kapak kenarı gibi görünür)
+  const midY = (box.y0 + box.y1) / 2;
+  const probeT = clampInt(Math.min(T, midY - lineH * PROBE_Y_RATIO), 0, image.height);
+  const probeB = clampInt(Math.max(B, midY + lineH * PROBE_Y_RATIO), 0, image.height);
+  const ph = probeB - probeT;
+  let context: InkContext = { x0: 0, x1: 0, y0: 0, y1: h, components: [] };
+  if (probeR - probeL >= 1 && ph >= 1) {
     const pw = probeR - probeL;
-    const probeInk = new Uint8Array(pw * h);
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < pw; x += 1) probeInk[y * pw + x] = inkAtSource(probeL + x, y + T);
+    const probeInk = new Uint8Array(pw * ph);
+    for (let y = 0; y < ph; y += 1) {
+      for (let x = 0; x < pw; x += 1) probeInk[y * pw + x] = inkAtSource(probeL + x, y + probeT);
     }
-    const probeEvidence = computeLineEvidence({ width: pw, height: h, data: probeInk }, lineBox);
+    const probeEvidence = computeLineEvidence({ width: pw, height: ph, data: probeInk }, lineBox);
     const dx = probeL - L;
+    const dy = probeT - T;
+    const keepY0 = lineBox.y0 - lineH * PROBE_KEEP_Y_RATIO;
+    const keepY1 = lineBox.y1 + lineH * PROBE_KEEP_Y_RATIO;
     context = {
       x0: dx,
       x1: dx + pw,
-      components: probeEvidence.components.map((c) => ({ ...c, x0: c.x0 + dx, x1: c.x1 + dx })),
+      y0: dy,
+      y1: dy + ph,
+      components: probeEvidence.components
+        .map((c) => ({
+          ...c,
+          x0: c.x0 + dx,
+          x1: c.x1 + dx,
+          y0: c.y0 + dy,
+          y1: c.y1 + dy,
+          neckY: c.neckY === null ? null : c.neckY + dy,
+        }))
+        .filter((c) => c.y1 > keepY0 && c.y0 < keepY1),
       bounded,
       ...(soft.left !== null || soft.right !== null ? { soft } : {}),
       ...glyphCheck,

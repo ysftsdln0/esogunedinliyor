@@ -490,12 +490,21 @@ export interface GapMeasure {
  * `null`.
  */
 export function stableTextHeight(evidence: LineEvidence): number | null {
-  const metrics = textMetrics(evidence);
-  if (!metrics) return null;
-  const classes = heightClasses(metrics.bodies.map((c) => heightAboveBase(metrics, c)));
+  const classes = lineHeightClasses(evidence);
   if (!classes) return null;
   const height = classes.capHeight ?? classes.xHeight;
   return height > 0 ? height : null;
+}
+
+/**
+ * Satırın tüm gövdelerinden boy sınıfları (x-yüksekliği ve büyük harf boyu; tek boy sınıflı satırda
+ * `capHeight` = `null`). Ölçülemezse `null`.
+ */
+export function lineHeightClasses(evidence: LineEvidence): { xHeight: number; capHeight: number | null } | null {
+  const metrics = textMetrics(evidence);
+  if (!metrics) return null;
+  const classes = heightClasses(metrics.bodies.map((c) => heightAboveBase(metrics, c)));
+  return classes && classes.xHeight > 0 ? classes : null;
 }
 
 export function measureGap(evidence: LineEvidence, leftCenter: number, rightCenter: number): GapMeasure {
