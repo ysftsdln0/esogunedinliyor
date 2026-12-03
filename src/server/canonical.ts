@@ -129,24 +129,26 @@ function spacelessKey(norm: string): string {
   return norm.replaceAll(" ", "").replace(LEADING_ZEROS, "");
 }
 
-/** Başlıktaki tek sayı belirteci: kanonik değeri ve Roma rakamından mı geldiği. */
+/** Başlıktaki tek sayı belirteci: kanonik değeri, Roma rakamından mı geldiği ve başlıktaki yeri. */
 interface NumberToken {
   value: string;
   roman: boolean;
+  index: number;
 }
 
 /**
- * Normalize başlığın sayı belirteçleri, sıralı: rakam dizileri binlik ayraçsız
- * (`10 000` → `10000`) ve baştaki sıfırlar atılmış (`03` → `3`) hâlde; bağımsız
- * Roma rakamları (`ROMAN_NUMERAL`) değerine çevrilir (`ii` → `2`).
+ * Normalize başlığın sayı belirteçleri, başlıktaki sırasıyla: rakam dizileri
+ * binlik ayraçsız (`10 000` → `10000`) ve baştaki sıfırlar atılmış (`03` → `3`)
+ * hâlde; bağımsız Roma rakamları (`ROMAN_NUMERAL`) değerine çevrilir (`ii` → `2`).
+ * Sıra korunur: `bolum ii 3` → `["2", "3"]`, `bolum iii 2` → `["3", "2"]` (farklı).
  * `yalnizlik 2` → `["2"]`, `yalnizlik2` → `["2"]`; `sikintili1sey` → `[]` (sözcüğün parçası).
  */
 function numberTokens(norm: string): NumberToken[] {
   const grouped = canonicalNumbers(norm);
-  const digits = (grouped.match(DIGIT_RUN) ?? []).map((value) => ({ value, roman: false }));
-  const romans = grouped.split(" ").filter((word) => ROMAN_NUMERAL.test(word))
-    .map((word) => ({ value: String(romanValue(word)), roman: true }));
-  return [...digits, ...romans].sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
+  const digits = [...grouped.matchAll(DIGIT_RUN)].map((match) => ({ value: match[0], roman: false, index: match.index }));
+  const romans = [...grouped.matchAll(/\S+/gu)].filter((match) => ROMAN_NUMERAL.test(match[0]))
+    .map((match) => ({ value: String(romanValue(match[0])), roman: true, index: match.index }));
+  return [...digits, ...romans].sort((a, b) => a.index - b.index);
 }
 
 const tokenValues = (tokens: readonly NumberToken[]) => tokens.map(({ value }) => value).join(" ");

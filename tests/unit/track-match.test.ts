@@ -166,6 +166,14 @@ describe("acceptTrack", () => {
       expect(same("Hikaye XX", "Hikaye XXX")).toBe(false);
     });
 
+    it("keeps each number in its place instead of pooling romans and digits", () => {
+      expect(same("Bölüm II 3", "Bölüm III 2")).toBe(false);
+      expect(same("Bölüm 2 3", "Bölüm 3 2")).toBe(false);
+      expect(same("Bölüm II 3", "Bölüm 2 3")).toBe(true);
+      expect(same("Bölüm II 3", "Bölüm II 3")).toBe(true);
+      expect(accepts("Bölüm II 3", "Artist", track("Bölüm III 2", ["Artist"]))).toBe(false);
+    });
+
     it("ignores spacing, case and diacritics", () => {
       expect(same("Yalnızlık Senfonisi Bölüm 1", "YALNIZLIK SENFONISI BOLUM1")).toBe(true);
       expect(same("Hikaye II", "hikaye ii")).toBe(true);
