@@ -259,9 +259,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     // Açılış öncesi katılım panelinde 0 dk / 0 yıl yerine bekleme metni görünmeli.
     // Hero telefonunun vitrin modu da aynı kartı gösterebildiği için panele odaklan.
-    await expect(page.getByTestId("campus-pulse").getByText("ESOGÜ’lü katıldı")).toBeVisible();
+    // Panel akış (Suspense) ile gelir: iskelet aynı metni taşır (`aria-hidden`, ekran okuyucu
+    // okumaz) ve akış bitene kadar gerçek panel gizli kopyasıyla yan yana durur. Önce iskeletin
+    // kalkmasını bekle, sonra gerçek paragrafa bak; yoksa metin iki öğeyle eşleşir.
+    const pulse = page.getByTestId("campus-pulse");
+    await expect(pulse.getByTestId("participation-skeleton")).toHaveCount(0);
+    await expect(pulse.getByText("ESOGÜ’lü katıldı")).toBeVisible();
     await expect(
-      page.getByText("Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak."),
+      pulse.getByText("Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak."),
     ).toBeVisible();
     await expect(page.getByText("Toplam 0 dakika")).toHaveCount(0);
 
