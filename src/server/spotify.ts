@@ -372,7 +372,7 @@ export function getRematchCatalog(): MusicCatalog | null {
 
 /**
  * Önizleme ve gönderimin katalog tekili: Spotify engeli (`blockedUntil`) süreç
- * genelinde paylaşılır.
+ * genelinde paylaşılır. İkisi de bunu `cachedCatalog` ile ortak önbellekten kullanır.
  */
 export function getMusicCatalog(): MusicCatalog {
   if (isMockExternalEnabled()) return mockCatalog;

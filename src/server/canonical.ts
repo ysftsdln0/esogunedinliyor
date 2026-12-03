@@ -1,6 +1,7 @@
 import "server-only";
 
 import { and, eq, sql } from "drizzle-orm";
+import { cachedCatalog, type CatalogLookupCache } from "./catalog-cache";
 import type { Db } from "./db";
 import { normalizeName } from "./normalize";
 import { artists, tracks } from "./schema";
@@ -90,7 +91,10 @@ export interface TrackPlan {
 export interface CanonicalPlan {
   artists: ArtistPlan[];
   tracks: TrackPlan[];
-  /** Spotify'a yapılan arama sayısı (şarkıda yedek serbest metin araması dahil). */
+  /**
+   * Spotify'a gerçekten giden arama sayısı (şarkıda yedek serbest metin araması
+   * dahil; önbellekten dönenler hariç).
+   */
   lookups: number;
   misses: { kind: "artist" | "track"; reason: "not_found" | "unavailable" | "mismatch" }[];
 }
@@ -333,15 +337,25 @@ export async function findCatalogTrack(search: TrackSearcher, query: TrackQuery)
 
 /**
  * Transaction dışında, Spotify'a yalnızca yerelde eşleşmeyen adlar için gider.
- * Böylece ağ beklemesi sırasında veritabanı kilidi tutulmaz.
+ * Böylece ağ beklemesi sırasında veritabanı kilidi tutulmaz. `lookupCache`
+ * verilirse aramalar önce o önbelleğe bakar (kontrol ekranı önizlemesiyle ortak);
+ * `lookups` yalnızca `catalog`'a gerçekten giden aramaları sayar.
  */
 export async function planCanonical(
   db: ReadDb,
-  catalog: MusicCatalog,
+  source: MusicCatalog,
   input: { topArtists: readonly string[]; topTracks: readonly { title: string; artist: string }[] },
+  options: { lookupCache?: CatalogLookupCache } = {},
 ): Promise<CanonicalPlan> {
   const misses: CanonicalPlan["misses"] = [];
   let lookups = 0;
+  // Sayaç önbelleğin altında: önbellekte veya uçuşta olan aramalar sayılmaz.
+  const counted: MusicCatalog = {
+    searchArtist: (name) => { lookups += 1; return source.searchArtist(name); },
+    searchTracks: (search) => { lookups += 1; return source.searchTracks(search); },
+    blockedUntil: () => source.blockedUntil(),
+  };
+  const catalog = options.lookupCache ? cachedCatalog(counted, options.lookupCache) : counted;
   const artistPlans = new Map<string, Promise<ArtistPlan>>();
 
   const planArtist = (name: string): Promise<ArtistPlan> => {
@@ -351,7 +365,6 @@ export async function planCanonical(
     const plan = (async () => {
       const localId = await findLocalArtist(db, norm);
       if (localId) return { name, norm, lookup: null };
-      lookups += 1;
       const raw = await catalog.searchArtist(name);
       const lookup = acceptArtist(norm, raw);
       if (lookup.status !== "found") {
@@ -374,10 +387,7 @@ export async function planCanonical(
           return { title, titleNorm, artist: artistPlan, lookup: null };
         }
       }
-      const { lookup, rejected } = await findCatalogTrack((search) => {
-        lookups += 1;
-        return catalog.searchTracks(search);
-      }, { title, titleNorm, artist, artistNorm: artistPlan.norm });
+      const { lookup, rejected } = await findCatalogTrack((search) => catalog.searchTracks(search), { title, titleNorm, artist, artistNorm: artistPlan.norm });
       if (lookup.status !== "found") {
         // Yedek arama erişilemediyse aday reddedilmiş olsa da `unavailable`: sonuç kesin değil.
         const reason = lookup.status === "unavailable" ? "unavailable" : rejected ? "mismatch" : "not_found";

@@ -1,16 +1,15 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { TrySemaphore } from "../../src/server/bounded";
-import {
-  CATALOG_LOOKUP_TTL_MS, COVER_PREVIEW_BUDGET_MS, CatalogLookupCache, previewCoversCore, type CoverPreviewContext,
-} from "../../src/server/cover-preview";
+import { CATALOG_LOOKUP_TTL_MS, CatalogLookupCache } from "../../src/server/catalog-cache";
+import { COVER_PREVIEW_BUDGET_MS, previewCoversCore, type CoverPreviewContext } from "../../src/server/cover-preview";
 import {
   coverResponse, createCoverQueue, mockCoverFetcher, type CoverQueue,
 } from "../../src/server/covers";
 import { COVER_PREVIEW_BURST, TokenBucketLimiter } from "../../src/server/memory-rate-limit";
 import { previewCoverResponse } from "../../src/server/preview-covers";
 import { rateLimitKey } from "../../src/server/rate-limit";
-import { artists, coverImages, coverPreviews, rateLimits, submissions, tracks } from "../../src/server/schema";
+import { artists, coverImages, coverPreviews, events, rateLimits, submissions, tracks } from "../../src/server/schema";
 import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
 import { computeCampusStats } from "../../src/server/stats";
 import { submitWrappedCore } from "../../src/server/upload";
@@ -380,6 +379,40 @@ describe("catalog lookup LRU", () => {
     await vi.waitFor(() => expect(lookupCache.size).toBe(1));
     expect((await previewCoversCore(previewContext({ catalog: slow }), input)).artists[0]).toMatch(PREVIEW_PATH);
     expect(slow.searchArtist).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cover preview and submission share the Spotify lookup cache", () => {
+  it("does not search again on submit for names the review screen already searched", async () => {
+    const catalog = spyCatalog();
+    const reviewed = await previewCoversCore(previewContext({ catalog }), sampleInput);
+    expect(reviewed.artists).toEqual([expect.stringMatching(PREVIEW_PATH), expect.stringMatching(PREVIEW_PATH)]);
+    expect(catalog.searchArtist.mock.calls.map(([name]) => name).sort()).toEqual(["Sezen Aksu", "Tarkan"]);
+    expect(catalog.searchTracks).toHaveBeenCalledTimes(1);
+
+    const outcome = await submitWrappedCore(submitContext(db, { catalog, lookupCache }), submitInput());
+    expect(outcome.result.ok).toBe(true);
+
+    // Her ad bir kez aranır: önizlemedeki iki sanatçı ve `Gülümse` gönderimde önbellekten gelir.
+    expect(catalog.searchArtist.mock.calls.map(([name]) => name).sort())
+      .toEqual(["Duman", "Manga", "Mor ve Ötesi", "Sezen Aksu", "Tarkan"]);
+    expect(catalog.searchTracks.mock.calls.map(([search]) => search.title).sort()).toEqual(["Gülümse", "Kuzu Kuzu"]);
+    // `lookups` yalnızca Spotify'a giden aramalar: 3 sanatçı + `Kuzu Kuzu` (önbellek isabetleri hariç).
+    const [submitEvent] = await db.select().from(events).where(eq(events.type, "submit_ok"));
+    expect(submitEvent.meta).toMatchObject({ spotifyLookups: 4, spotifyMisses: 0 });
+    // Gönderim yine Spotify sonucunu yazar (önbellekten gelen ham sonuç).
+    expect((await db.select().from(artists)).every(({ spotifyId }) => spotifyId?.startsWith("mockartist"))).toBe(true);
+  });
+
+  it("feeds the review screen with names a submission already searched", async () => {
+    const catalog = spyCatalog();
+    expect((await submitWrappedCore(submitContext(db, { catalog, lookupCache }), submitInput())).result.ok).toBe(true);
+    expect(catalog.searchArtist).toHaveBeenCalledTimes(5);
+    // Gönderimin yarattığı yerel satırlar değil, önbellek: yerel satırlar silinse de Spotify'a gidilmez.
+    await resetUploadTables(db);
+    await previewCoversCore(previewContext({ catalog }), sampleInput);
+    expect(catalog.searchArtist).toHaveBeenCalledTimes(5);
+    expect(catalog.searchTracks).toHaveBeenCalledTimes(2);
   });
 });
 

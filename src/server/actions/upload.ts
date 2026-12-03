@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { actionError, type SubmitResult } from "../../lib/upload-contract";
 import { getBotCheckVerifier } from "../bot-check";
 import { ConfigError, getNow } from "../config";
+import { getCatalogLookupCache } from "../catalog-cache";
 import { CARD_COOKIE, cardCookieOptions } from "../cookies";
 import { getCoverFetcher } from "../covers";
 import { getDb } from "../db";
@@ -30,6 +31,8 @@ export async function submitWrapped(input: unknown): Promise<SubmitResult> {
       ip: guard.ip,
       botCheck: getBotCheckVerifier(db),
       catalog: getMusicCatalog(),
+      // Kontrol ekranı önizlemesiyle aynı önbellek: orada aranan adlar yeniden aranmaz.
+      lookupCache: getCatalogLookupCache(),
       covers: getCoverFetcher(),
       // Bütçede bitmeyen kapak indirmeleri yanıttan sonra tamamlanır.
       waitUntil: (work) => after(() => work),
