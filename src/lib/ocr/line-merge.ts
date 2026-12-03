@@ -23,6 +23,10 @@ import type { FieldConfidence } from "./types";
  * 5. Boşluk: motorlardan biri boşluk okuduysa ve o x konumundaki mürekkep aralığı kelime
  *    boyundaysa (≥ 0,22 × satır yüksekliği ve ≥ 1,8 × medyan harf arası) tutulur.
  * 6. "..." / "…" ile biten (kesilmiş) değer aynen bırakılır ve düşük güvenlidir.
+ * 7. Çubuk glifleri (I, l, 1, |) iki motor uzlaşsa da pikselde ayırt edilemez (`barGlyphRisk`): yalnız
+ *    çubuklardan oluşan en az iki karakterli belirteç ("II", "lll") ve kelime içinde düzensiz büyük/küçük
+ *    harfli çubuk (küçük harften sonra "I", tümü büyük harfli kelimede "l") düşük güvenlidir. Tek başına
+ *    "I" belirteci (zamir) kurala girmez.
  */
 
 export interface GlyphBox {
@@ -534,6 +538,35 @@ function isLower(ch: string): boolean {
   return ch !== ch.toUpperCase() && ch === ch.toLowerCase();
 }
 
+/** Yalnız çubuk gliflerinden (I, l, 1, |) oluşan belirteç */
+const BAR_ONLY_TOKEN = /^[Il1|]{2,}$/u;
+
+/**
+ * Uzlaşılan değerde bile güvenilmeyen çubuk glifi (bkz. kural 7): çubukların I/l/1/| ayrımı pikselde
+ * yapılamaz, iki motor aynı yanlış çubuğu okuyabilir ("Il" → "II", "KIRAN" → "KlRAN"). Dönüş: gerekçe ya
+ * da `null`.
+ * - (a) en az iki karakterli, yalnız çubuklardan oluşan belirteç;
+ * - (b) kelime içinde düzensiz harf büyüklüğü: küçük harften hemen sonra büyük "I" ya da diğer
+ *   harflerinin tümü büyük olan kelimede küçük "l".
+ */
+export function barGlyphRisk(text: string): string | null {
+  for (const token of text.trim().split(/\s+/u)) {
+    if (token.length === 0) continue;
+    if (BAR_ONLY_TOKEN.test(token)) return `bar-token:${token}`;
+    const chars = [...token];
+    const others = chars.filter((c) => /\p{L}/u.test(c) && !BAR_GLYPHS.has(c));
+    const allCaps = others.length > 0 && others.every(isUpper);
+    for (let i = 0; i < chars.length; i += 1) {
+      const prev = chars[i - 1];
+      if (chars[i] === "I" && prev !== undefined && isLower(prev) && !BAR_GLYPHS.has(prev)) {
+        return `bar-case:${token}`;
+      }
+      if (chars[i] === "l" && allCaps) return `bar-case:${token}`;
+    }
+  }
+  return null;
+}
+
 /**
  * Çubuk glifi (I/l) için büyük/küçük harf düzeni kuralı:
  * - kelime içinde küçük harften sonra → "l";
@@ -931,6 +964,11 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
   if (text.length === 0) return { text: "", confidence: "low", notes: [...notes, "empty"] };
   if (isTruncated(text)) {
     notes.push("truncated");
+    low = true;
+  }
+  const barRisk = barGlyphRisk(text);
+  if (barRisk !== null) {
+    notes.push(barRisk);
     low = true;
   }
   return { text, confidence: low ? "low" : "high", notes };
