@@ -14,10 +14,11 @@ const isDev = process.env.NODE_ENV === "development";
  *
  * Bot doğrulaması kendi sunucumuzda çalışan ALTCHA'dır; widget betiği paketle aynı
  * origin'den gelir, proof-of-work `blob:` worker'larında çözülür, meydan okuma bir
- * Server Action ile alınır. `'wasm-unsafe-eval'` (yalnızca WebAssembly derlemesi,
- * `eval` değil) ALTCHA için tutulur: widget paketi WebAssembly kullanan argon2id /
- * scrypt worker'ları içerir ve bizim PBKDF2 yapılandırmamızda hiç WASM
- * derlemediği doğrulanmadı; kaldırmak bot doğrulamasını bozabilir.
+ * Server Action ile alınır. Meydan okuma `PBKDF2/SHA-256`'dır ve tarayıcıda WebCrypto
+ * (`crypto.subtle`) ile çözülür; WebAssembly derlenmez. Bu yüzden `script-src`
+ * `'wasm-unsafe-eval'` içermez (bot doğrulamasını çözüp gönderen e2e testleri bunu
+ * doğrular). Algoritma argon2id / scrypt gibi WASM kullanan bir türe çevrilirse
+ * yeniden eklenmesi gerekir.
  *
  * Kapak görselleri Spotify'dan değil, aynı origin'deki `/kapak/<id>` (kontrol ekranı
  * önizlemesinde `/kapak/onizleme/<id>`) yolundan gelir (sunucu indirip saklar); `html-to-image` paylaşım görseli için onları da aynı
@@ -25,7 +26,7 @@ const isDev = process.env.NODE_ENV === "development";
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
