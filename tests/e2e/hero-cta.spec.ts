@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const VIEWPORTS = [
   { name: "dar mobil", width: 320, height: 740, mobile: true },
