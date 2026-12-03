@@ -184,6 +184,37 @@ describe("spotify catalog block after 429", () => {
     expect(searches).toBe(1);
   });
 
+  it("does not fetch a new token for a 401 retry once another search was blocked", async () => {
+    let releaseFirst = () => {};
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let tokens = 0;
+    let searches = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isTokenRequest(input)) {
+        tokens += 1;
+        return Response.json({ access_token: `tok-${tokens}`, expires_in: 3600 });
+      }
+      searches += 1;
+      if (searches === 1) {
+        await firstGate;
+        return new Response(null, { status: 401 });
+      }
+      return quota("14480");
+    });
+    const catalog = createSpotifyCatalog(CREDENTIALS, { fetchImpl, now });
+
+    const first = catalog.searchArtist("Tarkan");
+    await vi.waitFor(() => expect(searches).toBe(1));
+    // İkinci arama 429 alır; ilk aramanın 401'i engel başladıktan sonra gelir.
+    expect(await catalog.searchArtist("Sezen Aksu")).toEqual({ status: "unavailable" });
+    expect(catalog.blockedUntil()).toBe(T0 + 14_480_000);
+    releaseFirst();
+    expect(await first).toEqual({ status: "unavailable" });
+    // 401 sonrası yeniden deneme engelde token istemez, arama da yapmaz.
+    expect(tokens).toBe(1);
+    expect(searches).toBe(2);
+  });
+
   it("reports null for the mock and unavailable catalogs", () => {
     expect(mockCatalog.blockedUntil()).toBeNull();
     expect(unavailableCatalog.blockedUntil()).toBeNull();
