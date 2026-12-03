@@ -1438,14 +1438,30 @@ function pairTitleArtistRows(
     return best;
   };
 
+  // Kapak sütunu örtüşmesi: satırdan kelime atıldıysa ya da metin, sıra sütununa veya solundaki bir
+  // kırıntıya (kapak kenarı) bir satır yüksekliğinden yakın başlıyorsa yerleşim belirsizdir
+  const nearCoverColumn = (run: WordRun): boolean => {
+    if (run.trimmed > 0) return true;
+    const h = bboxHeight(run.box);
+    if (run.box.x0 - gutterX1 <= h) return true;
+    return rawLines.some(
+      (other) =>
+        other.bbox.x1 <= run.box.x0 &&
+        run.box.x0 - other.bbox.x1 <= h &&
+        other.bbox.x0 > gutterX1 &&
+        verticalOverlap(other.bbox, run.box) > 0,
+    );
+  };
+
   const store = (
     rank: number,
     pair: { title: WordRun; artist: WordRun },
-    structuralLow: boolean,
+    rankUncertain: boolean,
   ): void => {
     const title = cleanDisplayText(pair.title.text, OCR_LIMITS.maxNameLength);
     const artist = cleanDisplayText(pair.artist.text, OCR_LIMITS.maxNameLength);
     const minConf = Math.min(pair.title.confidence, pair.artist.confidence);
+    const structuralLow = rankUncertain || nearCoverColumn(pair.title) || nearCoverColumn(pair.artist);
     trackByRank.set(rank, {
       title,
       artist: artist.length > 0 ? artist : null,
