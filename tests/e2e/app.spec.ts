@@ -1724,6 +1724,52 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByTestId("stale-deploy-notice")).toHaveCount(0);
   });
 
+  test("/panel eski sekmede otomatik yenileme uyarı gösterir, odağı taşımaz ve istek göndermeyi bırakır", async ({
+    page,
+  }) => {
+    // Ayrı IP: bu girişin hız sınırı kovası diğer panel testleriyle paylaşılmaz.
+    await page.setExtraHTTPHeaders({ "x-real-ip": "203.0.113.90" });
+    // 30 sn'lik otomatik yenileme sahte saatle ilerletilir.
+    await page.clock.install();
+    await page.goto("/panel/giris");
+    await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Giriş yap" }).click();
+    await expect(page).toHaveURL(/\/panel$/);
+    await expect(page.locator('section[aria-labelledby="submissions-heading"] [aria-busy="false"]')).toBeVisible();
+
+    let staleCalls = 0;
+    await page.route("**/panel", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.headers()["next-action"]) {
+        await route.fallback();
+        return;
+      }
+      staleCalls += 1;
+      await route.fulfill({
+        status: 409,
+        headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" },
+        body: "Server Action unavailable.",
+      });
+    });
+
+    const searchBox = page.getByLabel("Ad, sanatçı, şarkı veya /sen/ linki");
+    await searchBox.focus();
+    await page.clock.runFor(30_000);
+
+    const notice = page.getByTestId("stale-deploy-notice");
+    await expect(notice).toHaveText(/Site güncellendi\. Devam etmek için sayfayı yenile\./);
+    // Yönetici bir şey yapmadı: odak yazdığı alanda kalır.
+    await expect(searchBox).toBeFocused();
+    expect(staleCalls).toBe(1);
+
+    // Sonraki dört yenileme zamanı geçer: hiçbir action isteği daha gitmez.
+    await page.clock.runFor(120_000);
+    // Tarayıcının (varsa) yeni isteği göndermesi için gerçek zamanda kısa bekleme.
+    await page.waitForTimeout(1_000);
+    expect(staleCalls).toBe(1);
+    await expect(searchBox).toBeFocused();
+  });
+
   test("/panel gönderimi /sen linkiyle bulur, onay diyaloğuyla kalıcı siler ve kart 404 olur", async ({
     browser,
     page,
