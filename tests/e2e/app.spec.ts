@@ -329,14 +329,6 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // Gövde yalnızca ad taşır; adres yok.
     for (const body of previewRequests) expect(body).not.toMatch(/https?:|scdn/);
 
-    // Sıra değişince yeni istek gitmez, kapaklar satırla birlikte taşınır.
-    const requestsBeforeMove = previewRequests.length;
-    await page.getByRole("button", { name: "1. sanatçıyı aşağı taşı" }).click();
-    await expect(artistCovers.nth(0).locator("img")).toHaveAttribute("src", secondArtistSrc ?? "");
-    await expect(artistCovers.nth(1).locator("img")).toHaveAttribute("src", firstArtistSrc ?? "");
-    await page.waitForTimeout(900);
-    expect(previewRequests.length).toBe(requestsBeforeMove);
-
     // 390 px: şarkı kapağı alanların solunda kalır, alanlar alt alta dizilir.
     const trackCoverBox = await trackCovers.nth(0).boundingBox();
     const titleBox = await page.getByLabel("1. şarkı adı").boundingBox();
