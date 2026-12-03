@@ -1399,6 +1399,28 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle okuma sürerken “← Geri” yarım kalan görselleri \"Okunuyor…\"da bırakmaz", async ({ browser }) => {
+    const context = await uploadContext(browser, "203.0.113.97");
+    const page = await context.newPage();
+    await routeImageReads(page, async () => {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 5_000));
+      return { page: { topArtists: ["Kuzey Rüzgarı"] } };
+    });
+
+    await selectWrappedImages(page, "tip", "tip", ["tr-top-artists.png", "tr-top-songs.png", "tr-minutes-genre.png"]);
+
+    const thumbs = page.getByRole("list", { name: "Seçilen ekran görüntüleri" }).getByRole("listitem");
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(3);
+    await page.getByRole("button", { name: "← Geri" }).click();
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    await expect(thumbs).toHaveCount(3);
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(0);
+    await expect(thumbs.filter({ hasText: "Bekliyor" })).toHaveCount(3);
+
+    await context.close();
+  });
+
   test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
     browser,
   }) => {

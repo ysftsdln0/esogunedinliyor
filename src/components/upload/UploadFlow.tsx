@@ -348,10 +348,12 @@ export function UploadFlow({
     clearFieldError([field]);
   }
 
+  /** Süren okumayı durdurur (iptal, geri, yeni okuma); yarım kalan rozetler "Bekliyor"a döner. */
   function abortOngoingOcr() {
     if (ocrAbortRef.current) {
       ocrAbortRef.current.abort();
       ocrAbortRef.current = null;
+      setImages(resetReadingImages);
     }
   }
 
@@ -535,7 +537,6 @@ export function UploadFlow({
 
   function handleCancelOcr() {
     abortOngoingOcr();
-    setImages(resetReadingImages);
     setOcrCancelled(true);
     setOcrRunning(false);
     setOcrProgress(null);
