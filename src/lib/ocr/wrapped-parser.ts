@@ -1937,7 +1937,7 @@ function parseGenreSection(
  * ör. "1 Kuzey Rüzgarı   1 Gece Feneri" veya "1. North Harbor 1. Midnight Platform"
  * Yalnızca iki taraf aynı sıra numarasına sahipse ve bölme noktası tekil/güvenilirse böler.
  */
-function splitMergedTwoColumnRankedLine(line: OcrLine): [OcrLine, OcrLine] | null {
+function splitMergedTwoColumnRankedLine(line: OcrLine): [SplitPart, SplitPart] | null {
   const text = line.text.trim();
   const initialLeft = parseRankPrefix(text, { allowBareNoisyRank1: true });
   if (!initialLeft) return null;
@@ -1975,21 +1975,58 @@ function splitMergedTwoColumnRankedLine(line: OcrLine): [OcrLine, OcrLine] | nul
   }
 
   const { index, rightStart } = splitPoints[0];
-  const leftText = text.slice(0, index).trim();
-  const rightText = text.slice(rightStart).trim();
+  return splitLineParts(line, text, index, rightStart);
+}
 
+/** Bölünmüş satırın parçası: kelime kutularından kurulamadıysa (`certain: false`) yerleşim belirsizdir */
+interface SplitPart extends OcrLine {
+  certain: boolean;
+}
+
+/**
+ * Birleşmiş satırı metin konumunda ikiye böler. Her parçanın kutusu, o parçanın metnine düşen sayfa
+ * geçişi kelime kutularının (ve sembollerinin) birleşimidir; sağ parça kendi kelimelerini taşır (ilk
+ * sembolü sol parçanın satır başına kanıtıdır). Kelime kutuları yoksa, metinle eşleşmiyorsa ya da bir
+ * kelime bölme noktasını aşıyorsa satır kutusu ortadan bölünür ve iki parça da belirsizdir
+ * (`certain: false` → `layoutLow`).
+ */
+function splitLineParts(line: OcrLine, text: string, leftEnd: number, rightStart: number): [SplitPart, SplitPart] {
+  const leftText = text.slice(0, leftEnd).trim();
+  const rightText = text.slice(rightStart).trim();
+  const words = line.words ?? [];
+  const leftWords: OcrWord[] = [];
+  const rightWords: OcrWord[] = [];
+  let certain = words.length > 0;
+  let cursor = 0;
+  for (const word of words) {
+    const wordText = word.text.trim();
+    if (wordText.length === 0) continue;
+    const start = text.indexOf(wordText, cursor);
+    if (start < 0) {
+      certain = false;
+      break;
+    }
+    const end = start + wordText.length;
+    cursor = end;
+    if (end <= leftEnd) leftWords.push(word);
+    else if (start >= rightStart) rightWords.push(word);
+    else {
+      certain = false;
+      break;
+    }
+  }
+  if (certain && leftWords.length > 0 && rightWords.length > 0) {
+    const union = (part: readonly OcrWord[]): OcrBbox =>
+      part.slice(1).reduce((acc, word) => unionBbox(acc, word.bbox), { ...part[0].bbox });
+    return [
+      { text: leftText, confidence: line.confidence, bbox: union(leftWords), words: leftWords, certain: true },
+      { text: rightText, confidence: line.confidence, bbox: union(rightWords), words: rightWords, certain: true },
+    ];
+  }
   const midX = Math.round((line.bbox.x0 + line.bbox.x1) / 2);
   return [
-    {
-      text: leftText,
-      confidence: line.confidence,
-      bbox: { ...line.bbox, x1: midX },
-    },
-    {
-      text: rightText,
-      confidence: line.confidence,
-      bbox: { ...line.bbox, x0: midX },
-    },
+    { text: leftText, confidence: line.confidence, bbox: { ...line.bbox, x1: midX }, certain: false },
+    { text: rightText, confidence: line.confidence, bbox: { ...line.bbox, x0: midX }, certain: false },
   ];
 }
 
@@ -2012,19 +2049,15 @@ function splitMergedMinutesGenreLine(
   line: OcrLine,
   leftKind: SectionKind,
   rightKind: SectionKind,
-): [OcrLine, OcrLine] | null {
+): [SplitPart, SplitPart] | null {
   const text = line.text.trim();
-  const midX = Math.round((line.bbox.x0 + line.bbox.x1) / 2);
 
   if (leftKind === "minutes" && rightKind === "top_genre") {
     const m = /^([0-9OolI|]{1,3}[., \u00A0][0-9OolI|]{3}|[0-9OolI|]{2,6})\s+(.+)$/.exec(text);
     if (m) {
       const parsed = parseMinutesToken(m[1]);
       if (parsed && !isBareYearLikeToken(m[1], parsed.value) && isPlausibleSplitGenre(m[2])) {
-        return [
-          { text: m[1].trim(), confidence: line.confidence, bbox: { ...line.bbox, x1: midX } },
-          { text: m[2].trim(), confidence: line.confidence, bbox: { ...line.bbox, x0: midX } },
-        ];
+        return splitLineParts(line, text, m[1].length, text.length - m[2].length);
       }
     }
   } else if (leftKind === "top_genre" && rightKind === "minutes") {
@@ -2032,10 +2065,7 @@ function splitMergedMinutesGenreLine(
     if (m) {
       const parsed = parseMinutesToken(m[2]);
       if (parsed && !isBareYearLikeToken(m[2], parsed.value) && isPlausibleSplitGenre(m[1])) {
-        return [
-          { text: m[1].trim(), confidence: line.confidence, bbox: { ...line.bbox, x1: midX } },
-          { text: m[2].trim(), confidence: line.confidence, bbox: { ...line.bbox, x0: midX } },
-        ];
+        return splitLineParts(line, text, m[1].length, text.length - m[2].length);
       }
     }
   }
@@ -2141,13 +2171,30 @@ function rowNeighbourEdge(box: OcrBbox, neighbour: RowNeighbour): { edge: number
   return { edge, inconsistent };
 }
 
+/** Alanın kutusu, kelime kutularından bölünemeyen birleşmiş satırla aynı satırda mı? */
+function onUncertainRow(box: OcrBbox, rows: readonly OcrBbox[]): boolean {
+  return rows.some((row) => {
+    const overlapY = Math.min(box.y1, row.y1) - Math.max(box.y0, row.y0);
+    const overlapX = Math.min(box.x1, row.x1) - Math.max(box.x0, row.x0);
+    return overlapX > 0 && overlapY >= Math.min(bboxHeight(box), bboxHeight(row)) * SAME_ROW_OVERLAP_RATIO;
+  });
+}
+
 /**
- * Sol sütun alanının sağ sınırını aynı satırın komşu kanıtıyla değiştirir: kanıt varsa sınır kanıtlı
- * (`hard`) olur; tutarsız yerleşimde alan `layoutLow` olur ve sınır tahmini kalır; kanıt yoksa
- * değişmez.
+ * Alan kaynağına satır başına kanıtı uygular:
+ * - kelime kutularından bölünemeyen birleşmiş satırdaki alan `layoutLow` olur;
+ * - sol sütun alanının sağ sınırı aynı satırın komşu kanıtıyla değişir: kanıt varsa sınır kanıtlı
+ *   (`hard`) olur; tutarsız yerleşimde alan `layoutLow` olur ve sınır tahmini kalır; kanıt yoksa
+ *   değişmez.
  */
-function withRowEvidence(source: FieldSource | null, neighbour: RowNeighbour | undefined): FieldSource | null {
-  if (source === null || neighbour === undefined) return source;
+function withRowEvidence(
+  source: FieldSource | null,
+  neighbour: RowNeighbour | undefined,
+  uncertainRows: readonly OcrBbox[] = [],
+): FieldSource | null {
+  if (source === null) return source;
+  if (onUncertainRow(source.box, uncertainRows)) return { ...source, layoutLow: true };
+  if (neighbour === undefined) return source;
   const evidence = rowNeighbourEdge(source.box, neighbour);
   if (evidence === null) return source;
   if (evidence.inconsistent) return { ...source, layoutLow: true };
@@ -2444,6 +2491,8 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
   const sectionColumn = new Map<SectionKind, ColumnBounds>();
   // Sol sütun bölümünün komşusu: satır başına kanıtlı sağ sınır buradan çıkar
   const rowNeighbours = new Map<SectionKind, RowNeighbour>();
+  // Kelime kutularından bölünemeyen birleşmiş satırlar: bu satırdaki alanlar `layoutLow`
+  const uncertainRows: OcrBbox[] = [];
   for (const a of anchors) {
     if (!sectionAnchor.has(a.kind)) {
       sectionAnchor.set(a.kind, a);
@@ -2494,6 +2543,15 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
         const rightColumnLines: OcrLine[] = [];
         // Sağ sütunun tüm satırları (bölünmüş satırın sağ parçası dahil): satır başına kanıt
         const neighbourLines: OcrLine[] = [];
+        // Bölünmüş satır parçaları: kutuları sütun kenarıyla kırpılır
+        const splitParts: { part: SplitPart; side: "left" | "right" }[] = [];
+        const takeSplit = (line: OcrLine, split: [SplitPart, SplitPart]): void => {
+          leftTarget?.push(split[0]);
+          rightTarget?.push(split[1]);
+          neighbourLines.push(split[1]);
+          splitParts.push({ part: split[0], side: "left" }, { part: split[1], side: "right" });
+          if (!split[0].certain || !split[1].certain) uncertainRows.push(line.bbox);
+        };
 
         for (const line of bandLines) {
           const crossMargin = Math.max(10, Math.round(bboxHeight(line.bbox) * 0.35));
@@ -2509,9 +2567,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
             if (isListPair) {
               const split = splitMergedTwoColumnRankedLine(line);
               if (split) {
-                leftTarget?.push(split[0]);
-                rightTarget?.push(split[1]);
-                neighbourLines.push(split[1]);
+                takeSplit(line, split);
                 continue;
               }
             }
@@ -2522,9 +2578,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
             if (isMinutesGenrePair) {
               const split = splitMergedMinutesGenreLine(line, leftAnchor.kind, rightAnchor.kind);
               if (split) {
-                leftTarget?.push(split[0]);
-                rightTarget?.push(split[1]);
-                neighbourLines.push(split[1]);
+                takeSplit(line, split);
                 continue;
               }
             }
@@ -2563,6 +2617,12 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
           sectionColumn.set(leftAnchor.kind, { left: null, right: edge });
           sectionColumn.set(rightAnchor.kind, { left: edge, right: null });
           rowNeighbours.set(leftAnchor.kind, { kind: rightAnchor.kind, lines: neighbourLines });
+          // Bölünmüş parçanın kutusu kendi sütununun kenarını geçmez (ortadan bölmede kutu yan sütuna
+          // taşabilir); kırpılan metin yoklamada görünür ve alanı eksik yapar
+          for (const { part, side } of splitParts) {
+            if (side === "left" && part.bbox.x1 > edge && part.bbox.x0 < edge) part.bbox = { ...part.bbox, x1: Math.floor(edge) };
+            if (side === "right" && part.bbox.x0 < edge && part.bbox.x1 > edge) part.bbox = { ...part.bbox, x0: Math.ceil(edge) };
+          }
         }
       }
     }
@@ -2593,7 +2653,8 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
     parsedMinutes && parsedMinutes.source
       ? withRowEvidence(
           { ...parsedMinutes.source, bounds: columnSoftBounds(minutesColumn) },
-          rowNeighbours.get("minutes")
+          rowNeighbours.get("minutes"),
+          uncertainRows,
         )
       : null;
   const minutes: DetailedMinutes | null =
@@ -2614,7 +2675,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
         sectionColumn.get("top_genre") ?? NO_COLUMN,
       )
     : null;
-  const genreSource = parsedGenre ? withRowEvidence(parsedGenre.source, rowNeighbours.get("top_genre")) : null;
+  const genreSource = parsedGenre ? withRowEvidence(parsedGenre.source, rowNeighbours.get("top_genre"), uncertainRows) : null;
   const topGenre = parsedGenre
     ? gateGenre({
         ...parsedGenre,
@@ -2627,15 +2688,15 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
   const artistNeighbour = rowNeighbours.get("top_artists");
   const topArtists = gateArtists(
     artistsParsed.items.map((item) => {
-      const source = withRowEvidence(item.source, artistNeighbour);
+      const source = withRowEvidence(item.source, artistNeighbour, uncertainRows);
       return { ...item, source, confidence: lowIfStructural(item.confidence, source) };
     }),
   );
   const trackNeighbour = rowNeighbours.get("top_tracks");
   const topTracks = gateTracks(
     tracksParsed.items.map((item) => {
-      const titleSource = withRowEvidence(item.titleSource, trackNeighbour);
-      const artistSource = withRowEvidence(item.artistSource, trackNeighbour);
+      const titleSource = withRowEvidence(item.titleSource, trackNeighbour, uncertainRows);
+      const artistSource = withRowEvidence(item.artistSource, trackNeighbour, uncertainRows);
       return {
         ...item,
         titleSource,

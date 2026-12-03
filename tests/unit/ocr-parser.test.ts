@@ -222,7 +222,7 @@ describe("parseWrappedOcr", () => {
     expect(draft.unreadableImages).toEqual([]);
   });
 
-  it("parses two-column summary card even when Tesseract merges columns onto single lines", () => {
+  it("parses two-column summary card even when Tesseract merges columns onto single lines (no word boxes: never HIGH)", () => {
     const mergedSummary: OcrPage = {
       width: 1080,
       height: 1920,
@@ -239,10 +239,12 @@ describe("parseWrappedOcr", () => {
     expect(draft.recognizedCards).toEqual(["summary"]);
     expect(draft.topArtists.map((a) => a.value)).toEqual(["North Harbor", "Paper Lanterns"]);
     expect(draft.topTracks.map((t) => t.title)).toEqual(["Midnight Platform", "Amber Coastline"]);
-    expect(draft.minutes).toEqual({ value: 34820, confidence: "high" });
-    expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "high" });
+    // Satırların kelime kutusu yok: parça kutuları ortadan bölünür, yerleşim belirsizdir (`layoutLow`)
+    expect(draft.topArtists.map((a) => a.confidence)).toEqual(["low", "low"]);
+    expect(draft.topTracks.map((t) => t.confidence)).toEqual(["low", "low"]);
+    expect(draft.minutes).toEqual({ value: 34820, confidence: "low" });
+    expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "low" });
   });
-
   it("refuses confident minutes when competing bare numbers include larger 2026 and 100", () => {
     const page: OcrPage = {
       lines: [
