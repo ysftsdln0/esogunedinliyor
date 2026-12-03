@@ -33,7 +33,7 @@ import {
   type UploadFormValues,
 } from "@/lib/upload-form";
 import { defaultDepartmentId, isOtherDepartment, sortDepartments } from "@/lib/departments";
-import { MAX_GENRE_LENGTH, MAX_MINUTES, MAX_NAME_LENGTH, type FacultyOption } from "@/lib/upload-contract";
+import { MAX_GENRE_LENGTH, MAX_IMAGES, MAX_MINUTES, MAX_NAME_LENGTH, type FacultyOption } from "@/lib/upload-contract";
 import { submitSchema } from "@/server/upload";
 
 const department = (id: string, name: string) => ({ id, name, shortName: name });
@@ -1235,6 +1235,17 @@ describe("unread sections stay closed", () => {
       expect(message).toContain("yeniden okut");
       expect(message).not.toMatch(/\byaz\b|\belle\b|\bgir\b/i);
     }
+  });
+
+  it("tells the student to remove a blurry or wrong image, or one of five, since adding a card alone may not help", () => {
+    for (const message of [ARTISTS_UNREAD_ERROR, TRACKS_UNREAD_NOTE, MINUTES_UNREAD_ERROR, GENRE_UNREAD_NOTE, REQUIRED_UNREAD_ERROR]) {
+      expect(message).toContain("bulanık ya da yanlış bir görsel varsa onu");
+      expect(message).toContain(`${MAX_IMAGES} görsel seçiliyse gereksiz birini önce çıkar`);
+    }
+  });
+
+  it("names both cards that carry the top genre", () => {
+    expect(GENRE_UNREAD_NOTE).toContain("özet ya da top tür kartının");
   });
 
   it("counts an untouched submit with unread tracks as 0 corrections, even with blank track slots in the draft", () => {

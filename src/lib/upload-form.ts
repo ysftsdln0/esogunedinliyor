@@ -7,6 +7,7 @@ import {
   CLASS_YEARS,
   MAX_GENRE_LENGTH,
   MAX_BOT_CHECK_PAYLOAD_LENGTH,
+  MAX_IMAGES,
   MAX_LIST_ITEMS,
   MAX_MINUTES,
   MAX_NAME_LENGTH,
@@ -214,21 +215,29 @@ export function hasAnyReadValue(draft: OcrDraft | null): boolean {
   return sections.artists || sections.tracks || sections.minutes || sections.genre;
 }
 
+/**
+ * Kart eklemek yetmeyen durumlar için ortak yan cümle: birleştirme görsellerin
+ * uzlaşmasını ister ve okunmuş sayfa önbellekte kalır, bu yüzden yanlış okunan ya da
+ * bulanık görsel çıkarılmadıkça yeni görsel sonucu değiştirmez; `MAX_IMAGES` görsel
+ * seçiliyse “Görsel ekle” de kapalıdır.
+ */
+const REMOVE_IMAGE_CLAUSE = `bulanık ya da yanlış bir görsel varsa onu, ${MAX_IMAGES} görsel seçiliyse gereksiz birini önce çıkar`;
+
 /** Sanatçı bölümü okunmadığında gösterilen ve gönderimi engelleyen mesaj. */
 export const ARTISTS_UNREAD_ERROR =
-  "Sanatçılar okunamadı. Özet ya da Top 5 sanatçı kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+  `Sanatçılar okunamadı. Özet ya da Top 5 sanatçı kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut; ${REMOVE_IMAGE_CLAUSE}.`;
 /** Şarkı bölümü okunmadığında gösterilen not; gönderimi engellemez. */
 export const TRACKS_UNREAD_NOTE =
-  "Şarkılar okunamadı; şarkısız da gönderebilirsin. Eklemek için özet ya da Top 5 şarkı kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+  `Şarkılar okunamadı; şarkısız da gönderebilirsin. Eklemek için özet ya da Top 5 şarkı kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut; ${REMOVE_IMAGE_CLAUSE}.`;
 /** Dakika okunmadığında gösterilen ve gönderimi engelleyen mesaj. */
 export const MINUTES_UNREAD_ERROR =
-  "Dakika okunamadı. Özet ya da dinleme dakikası kartının daha net bir ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+  `Dakika okunamadı. Özet ya da dinleme dakikası kartının daha net bir ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut; ${REMOVE_IMAGE_CLAUSE}.`;
 /** Top tür okunmadığında gösterilen not; gönderimi engellemez. */
 export const GENRE_UNREAD_NOTE =
-  "Tür okunamadı; türsüz de gönderebilirsin. Eklemek için özet kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+  `Tür okunamadı; türsüz de gönderebilirsin. Eklemek için özet ya da top tür kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut; ${REMOVE_IMAGE_CLAUSE}.`;
 /** Zorunlu bir bölüm (sanatçı ya da dakika) okunmadığında form düzeyi hata. */
 export const REQUIRED_UNREAD_ERROR =
-  "Zorunlu bilgiler görsellerden okunamadı, bu yüzden gönderemezsin. Eksik kartın ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+  `Zorunlu bilgiler görsellerden okunamadı, bu yüzden gönderemezsin. Eksik kartın ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut; ${REMOVE_IMAGE_CLAUSE}.`;
 
 /**
  * Görseller sanatçı okuduğu hâlde bölüm boş kaldıysa (listeler çelişti ya da aynı ad
