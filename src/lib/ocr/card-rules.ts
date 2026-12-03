@@ -141,21 +141,34 @@ function longestSingleCharRun(text: string): number {
   return best;
 }
 
-/** Sıra rakamı biçimli belirteç: tek başına 1–5, isteğe bağlı "#" öneki ve "." / ")" soneki */
-const RANK_LIKE_TOKEN = /^#?[1-5][.)]?$/u;
+/**
+ * Sıra rakamı biçimli belirteç: isteğe bağlı açılış ("(", "[", "|") ve "#" öneki, 1–5 rakamı,
+ * isteğe bağlı kapanış/ayraç (".", ")", ":", "]", "-") ve ardından belirtecin sonu ya da HARF.
+ * Eşleşenler: "3", "#3", "3.", "3)", "(3)", "3:", "3-Ef", "2HAYALE", "2hayale", "3EF", "3.ef", "|3Ef",
+ * "(3)Ef", "#3ef". Yan sütunun sıra rakamı, birleşmiş satırda komşu adla bitişik okunabilir.
+ * Bilinen bedel: "2Pac", "4x4", "1st", "3D" gibi belirteçler ilk konumda değilse alan düşük güvenlidir.
+ */
+export const RANK_LIKE_TOKEN = /^[(\[|]?#?[1-5][.):\]\-]?(?:\p{L}|$)/u;
+/** Tek başına simge belirteci ("•", "♪", "★"): rozet ya da yan sütunun işareti */
+export const LONE_SYMBOL_TOKEN = /^[\p{S}•·∙]+$/u;
+/** Son konumda izinli tek başına rakam ("Maroon 5") */
+const BARE_RANK_DIGIT = /^[1-5]$/u;
 
 /**
- * Değerin İÇİNDE, iki kelimenin arasında tek başına duran sıra biçimli belirteç ("… Orange 2 Gece …")
- * iki sütunlu kartta yan sütunun satırıyla birleşmiş bir satırın izidir. Değer yeniden yazılmaz;
- * yalnız yüksek güven verilmez. Kenardaki rakam ("Maroon 5") bu kurala girmez.
+ * Değerin içinde, İLK belirteçten sonra ve önünde harf varken duran sıra biçimli belirteç ya da
+ * tek başına simge (`… Orange 2 Gece …`, `KUZEY 3EF`, `KUZEY • EF`): iki sütunlu kartta yan sütunun
+ * satırıyla birleşmiş bir satırın izidir. Değer yeniden yazılmaz; yalnız yüksek güven verilmez.
+ * Son konumda tek başına 1–5 rakamı ("Maroon 5") bu kurala girmez; "2HAYALE", "(3)" gibi diğer biçimler
+ * son konumda da girer. İlk belirteç (sıra öneki) ayrıştırıcının işidir.
  */
 export function hasInteriorRankToken(text: string): boolean {
   const parts = tokens(text.trim());
-  for (let i = 1; i < parts.length - 1; i += 1) {
-    if (!RANK_LIKE_TOKEN.test(parts[i])) continue;
-    const before = parts.slice(0, i).some((token) => /\p{L}/u.test(token));
-    const after = parts.slice(i + 1).some((token) => /\p{L}/u.test(token));
-    if (before && after) return true;
+  for (let i = 1; i < parts.length; i += 1) {
+    const token = parts[i];
+    const rankLike = RANK_LIKE_TOKEN.test(token);
+    if (!rankLike && !LONE_SYMBOL_TOKEN.test(token)) continue;
+    if (rankLike && i === parts.length - 1 && BARE_RANK_DIGIT.test(token)) continue;
+    if (parts.slice(0, i).some((before) => /\p{L}/u.test(before))) return true;
   }
   return false;
 }

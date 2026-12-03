@@ -1,4 +1,4 @@
-import { hasInteriorRankToken } from "./card-rules";
+import { hasInteriorRankToken, RANK_LIKE_TOKEN } from "./card-rules";
 import { isRankDigitConfirmed, type RankDigitReading } from "./line-engines";
 import type { HorizontalBounds } from "./line-image";
 import { mergeLineReadings, type LineReading, type MergedLine } from "./line-merge";
@@ -100,10 +100,14 @@ export function sameEntity(pageValue: string, cropValue: string): boolean {
 
 /**
  * Kırpma komşu sütuna taşmış mı? Okumanın başında ya da sonunda sayfa değerinde olmayan rakam/simge
- * belirteci (ör. sıra rakamı "4 Gül…") varsa kırpma güvenilmez.
+ * belirteci (ör. sıra rakamı "4 Gül…") varsa kırpma güvenilmez. Okumanın ilk belirteci sıra biçimliyse
+ * (`RANK_LIKE_TOKEN`; ör. "2HAYALE": kırpma satırın sıra rakamını da gördü) ve sayfa değerinin ilk
+ * belirteci değilse de güvenilmez: sıra önekini ayrıştırıcı ayırır, kırpma okuması geri ekleyemez.
  */
 export function hasForeignEdgeToken(pageValue: string, cropValue: string): boolean {
   const tokens = cropValue.trim().split(/\s+/u);
+  const pageFirst = pageValue.trim().split(/\s+/u)[0] ?? "";
+  if (RANK_LIKE_TOKEN.test(tokens[0] ?? "") && !RANK_LIKE_TOKEN.test(pageFirst)) return true;
   if (tokens.length < 2) return false;
   const page = pageValue.trim();
   const isForeign = (token: string): boolean => /^[\p{N}\p{P}\p{S}]+$/u.test(token) && !page.includes(token);
@@ -112,9 +116,11 @@ export function hasForeignEdgeToken(pageValue: string, cropValue: string): boole
 
 /**
  * Genişletilmiş okumanın dar okumaya EKLEDİĞİ belirteçlerde (konumu ne olursa olsun) salt rakam,
- * sıra biçimli belirteç ("3", "3.", "#3", "3Ef") ya da tek başına simge var mı? Genişletme yan sütunun
- * sıra rakamını ya da bir rozeti yutmuş olabilir; sözcük içindeki rakam kenarda olmadığından
- * `hasForeignEdgeToken` bunu görmez.
+ * noktalama ya da simge (`[\p{N}\p{P}\p{S}]+`) ya da sıra biçimli belirteç (`RANK_LIKE_TOKEN`, harf
+ * büyüklüğü fark etmez: "3", "#3", "3Ef", "2hayale", "3.ef", "3-Ef", "|3Ef", "(3)Ef") var mı?
+ * Genişletme yan sütunun sıra rakamını ya da bir rozeti yutmuş olabilir; sözcük içindeki rakam
+ * kenarda olmadığından `hasForeignEdgeToken` bunu görmez. Rakamsız düz kelime eklemek serbesttir:
+ * genişletmenin amacı düşmüş bir kelimeyi ("Nu Genea"nın "Nu"su) geri almaktır.
  */
 export function addsRankOrSymbolToken(narrow: string, wide: string): boolean {
   const remaining = narrow.trim().split(/\s+/u).filter((token) => token.length > 0);
@@ -125,7 +131,7 @@ export function addsRankOrSymbolToken(narrow: string, wide: string): boolean {
       remaining.splice(at, 1);
       continue;
     }
-    if (/^[\p{N}\p{P}\p{S}]+$/u.test(token) || /^#?[1-5][.)]?\p{Lu}/u.test(token)) return true;
+    if (/^[\p{N}\p{P}\p{S}]+$/u.test(token) || RANK_LIKE_TOKEN.test(token)) return true;
   }
   return false;
 }
