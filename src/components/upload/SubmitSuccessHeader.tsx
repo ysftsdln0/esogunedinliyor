@@ -10,6 +10,8 @@ type SubmitSuccessHeaderProps = {
   headingRef: RefObject<HTMLHeadingElement | null>;
   /** Kısa kutlama oynuyor mu? Bitince (ya da atlanınca) kart görünür. */
   celebrating: boolean;
+  /** Kutlamayı atlama düğmesi; üst bileşen düğme kalkarken odağı başlığa taşır. */
+  skipButtonRef: RefObject<HTMLButtonElement | null>;
   onSkip: () => void;
 };
 
@@ -18,7 +20,12 @@ type SubmitSuccessHeaderProps = {
  * konfeti düşer; hareket azaltılmışsa kutlama hiç başlamaz (üst bileşen karar verir),
  * işaret durağan görünür. Başlık iki durumda da aynı öğedir, odak kaybolmaz.
  */
-export function SubmitSuccessHeader({ headingRef, celebrating, onSkip }: SubmitSuccessHeaderProps) {
+export function SubmitSuccessHeader({
+  headingRef,
+  celebrating,
+  skipButtonRef,
+  onSkip,
+}: SubmitSuccessHeaderProps) {
   return (
     <div
       data-testid="submit-success"
@@ -59,7 +66,7 @@ export function SubmitSuccessHeader({ headingRef, celebrating, onSkip }: SubmitS
 
       {celebrating && (
         <div className="relative z-20 flex justify-end">
-          <button type="button" onClick={onSkip} className={`${ui.smallSecondaryButton} h-11!`}>
+          <button ref={skipButtonRef} type="button" onClick={onSkip} className={`${ui.smallSecondaryButton} h-11!`}>
             Kartımı hemen göster
           </button>
         </div>

@@ -188,6 +188,7 @@ export function UploadFlow({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replaceOnPickRef = useRef(false);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const celebrationSkipRef = useRef<HTMLButtonElement>(null);
   const prevStepRef = useRef<Step>(1);
   const idCounterRef = useRef(0);
   const imagesRef = useRef<SelectedImageItem[]>([]);
@@ -226,11 +227,23 @@ export function UploadFlow({
     if (redirectingTo) scrollPageToTop();
   }, [redirectingTo]);
 
+  /**
+   * Kutlamayı bitirir. "Kartımı hemen göster" düğmesi kutlamayla birlikte kalkar;
+   * odak o düğmedeyse `<body>`'ye düşmesin diye başlığa taşınır.
+   */
+  const endCelebration = useCallback(() => {
+    const skipButton = celebrationSkipRef.current;
+    if (skipButton !== null && document.activeElement === skipButton) {
+      stepHeadingRef.current?.focus({ preventScroll: true });
+    }
+    setCelebrating(false);
+  }, []);
+
   useEffect(() => {
     if (!celebrating) return;
-    const timer = window.setTimeout(() => setCelebrating(false), CELEBRATION_MS);
+    const timer = window.setTimeout(endCelebration, CELEBRATION_MS);
     return () => window.clearTimeout(timer);
-  }, [celebrating]);
+  }, [celebrating, endCelebration]);
 
   useEffect(
     () => () => {
@@ -758,7 +771,8 @@ export function UploadFlow({
       <SubmitSuccessHeader
         headingRef={stepHeadingRef}
         celebrating={celebrating}
-        onSkip={() => setCelebrating(false)}
+        skipButtonRef={celebrationSkipRef}
+        onSkip={endCelebration}
       />
 
       {!celebrating && (

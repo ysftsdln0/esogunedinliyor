@@ -42,6 +42,19 @@ function uploadContext(browser: Browser, ip: string) {
   return browser.newContext({ extraHTTPHeaders: { "x-real-ip": ip } });
 }
 
+/**
+ * Elle girişle tek sanatçılık, benzersiz bir Wrapped doldurup gönderim düğmesini
+ * döner (kopya içerik reddine takılmamak için içerik her testte farklı olmalı).
+ */
+async function fillMinimalManualWrapped(page: Page, artist: string, minutes: string) {
+  await goToManualEntry(page, "fen", "kimya");
+  await page.getByLabel("1. sanatçı", { exact: true }).fill(artist);
+  await page.locator("#review-minutes").fill(minutes);
+  await page.locator("#kvkk-consent").check();
+  await expectBotCheckVerified(page);
+  return page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
+}
+
 /** Adım 1: fakülte ve bölüm seçer. Tek bölümlü fakültede bölüm kendiliğinden seçilmiş olmalı. */
 async function chooseFacultyAndDepartment(page: Page, facultyId: string, departmentId: string) {
   await page.locator("#faculty-select").selectOption(facultyId);
@@ -765,6 +778,46 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     );
     // Düzeltme: eklenen sanatçı (1) + açılıp düzeltilen şarkı adı (1).
     expect(submitBody).toContain('"ocrCorrections":2');
+
+    await context.close();
+  });
+
+  test("/yukle başarı kutlaması kartı bekletir; atlanınca kart hemen gelir ve odak başlıkta kalır", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.76");
+    const page = await context.newPage();
+    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Atla", "2718");
+    await submitButton.click();
+
+    const success = page.getByTestId("submit-success");
+    const card = page.getByTestId("submitted-card");
+    const heading = page.getByRole("heading", { name: "Wrapped’ın eklendi" });
+    await expect(success).toHaveAttribute("data-celebrating", "true");
+    await expect(card).toHaveCount(0);
+
+    // Atla: kutlama süresi (1,3 sn) dolmadan kart gelir; odak kalkan düğmeyle kaybolmaz.
+    const skip = page.getByRole("button", { name: "Kartımı hemen göster" });
+    await skip.click();
+    await expect(card).toBeVisible({ timeout: 500 });
+    await expect(success).not.toHaveAttribute("data-celebrating", "true");
+    await expect(skip).toHaveCount(0);
+    await expect(heading).toBeFocused();
+
+    await context.close();
+  });
+
+  test("/yukle kutlama süresi dolarken odak atla düğmesindeyse başlığa taşınır", async ({ browser }) => {
+    const context = await uploadContext(browser, "203.0.113.77");
+    const page = await context.newPage();
+    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Süre", "1618");
+    await submitButton.click();
+
+    await expect(page.getByTestId("submit-success")).toHaveAttribute("data-celebrating", "true");
+    await page.getByRole("button", { name: "Kartımı hemen göster" }).focus();
+    await expect(page.getByTestId("submitted-card")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
 
     await context.close();
   });
