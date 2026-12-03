@@ -43,13 +43,16 @@ export function boxKey(box: OcrBbox): string {
 
 /**
  * Satır okuması anahtarı: kutu ve (varsa) yatay sınırlar. Tahmini (`soft`) sınır "~" önekiyle yazılır:
- * yoklama geometrisi kanıtlı sınırınkinden farklıdır.
+ * yoklama geometrisi kanıtlı sınırınkinden farklıdır. Kanıtlı sınırın kanıt glifi "@" ile eklenir:
+ * yoklamanın bittiği mürekkep kenarı glifin piksel denetiminden çıkar.
  */
 export function lineKey(box: OcrBbox, bounds: HorizontalBounds | null): string {
   if (!bounds || (bounds.left === null && bounds.right === null)) return boxKey(box);
-  const edge = (v: number | null, kind: HorizontalBounds["leftKind"]) =>
-    v === null ? "" : `${kind === "soft" ? "~" : ""}${Math.round(v)}`;
-  return `${boxKey(box)}|${edge(bounds.left, bounds.leftKind)},${edge(bounds.right, bounds.rightKind)}`;
+  const edge = (v: number | null, kind: HorizontalBounds["leftKind"], glyph: OcrBbox | null | undefined) =>
+    v === null
+      ? ""
+      : `${kind === "soft" ? "~" : ""}${Math.round(v)}${kind === "hard" && glyph ? `@${boxKey(glyph)}` : ""}`;
+  return `${boxKey(box)}|${edge(bounds.left, bounds.leftKind, bounds.leftGlyph)},${edge(bounds.right, bounds.rightKind, bounds.rightGlyph)}`;
 }
 
 /**

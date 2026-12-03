@@ -1,4 +1,4 @@
-import type { InkComponent, LineEvidence } from "./line-image";
+import { isTextLikeComponent, type InkComponent, type LineEvidence } from "./line-image";
 import { stableTextHeight, type GlyphBox, type LineReading } from "./line-merge";
 import type { OcrBbox } from "./types";
 
@@ -37,10 +37,6 @@ import type { OcrBbox } from "./types";
 export const SPAN_CHAIN_GAP_RATIO = 1.0;
 /** Harf boyu ölçülemezse zincir aralığı: satır kutusu yüksekliğine oranla */
 export const SPAN_CHAIN_GAP_LINE_RATIO = 0.8;
-/** Satırın bir harfi satır kutusundan (çıkıntı + alt uzantı) belirgin uzun olamaz */
-const SPAN_MAX_HEIGHT_RATIO = 1.25;
-/** Gürültü eşiği: bileşen alanı ≥ satır yüksekliği² / 150 */
-const SPAN_MIN_AREA_DIVISOR = 150;
 
 export interface SpanCheck {
   /** Kırpma metnin tamamını kapsıyor ve tüm mürekkep açıklanıyor */
@@ -66,12 +62,7 @@ function lineHeightOf(evidence: LineEvidence): number {
 }
 
 function isTextLike(c: InkComponent, evidence: LineEvidence): boolean {
-  const lineH = lineHeightOf(evidence);
-  const h = c.y1 - c.y0;
-  if (c.area < Math.max(2, (lineH * lineH) / SPAN_MIN_AREA_DIVISOR)) return false;
-  if (h > lineH * SPAN_MAX_HEIGHT_RATIO) return false;
-  const overlap = Math.min(c.y1, evidence.lineBox.y1) - Math.max(c.y0, evidence.lineBox.y0);
-  return overlap >= Math.max(1, h * 0.5);
+  return isTextLikeComponent(c, evidence.lineBox);
 }
 
 function overlapsAny(c: InkComponent, glyphs: readonly GlyphBox[]): boolean {

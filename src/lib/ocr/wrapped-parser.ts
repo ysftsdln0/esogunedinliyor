@@ -105,17 +105,20 @@ function fieldSource(
   box: OcrBbox,
   reasons: LowReasons,
   pageConfidence: number,
-  rankLeft: number | null = null,
+  rankLeft: LeftRankBound | null = null,
   column: ColumnBounds = NO_COLUMN,
 ): FieldSource {
-  // Satırın kendi sıra rakamı kanıttır (`hard`); yoksa ya da tahmini sütun kenarının solunda kalıyorsa
-  // (tutarsız) tahmini kenar kullanılır
-  const rankIsHard = rankLeft !== null && (column.left === null || rankLeft >= column.left);
+  // Satırın kendi sıra rakamı, sütun denetimini geçtiyse kanıttır (`hard`; kanıt glifiyle, piksel
+  // denetimi kırpmada). Denetimi geçmeyen rakam tahmini sınırdır; rakam yoksa ya da tahmini sütun
+  // kenarının solunda kalıyorsa (tutarsız) tahmini kenar kullanılır
+  const rankUsable = rankLeft !== null && (column.left === null || rankLeft.x >= column.left);
+  const rankIsHard = rankUsable && rankLeft.hard && rankLeft.glyph !== null;
   const bounds: HorizontalBounds = {
-    left: rankIsHard ? rankLeft : column.left,
+    left: rankUsable ? rankLeft.x : column.left,
     right: column.right,
     leftKind: rankIsHard ? "hard" : "soft",
     rightKind: "soft",
+    ...(rankIsHard ? { leftGlyph: rankLeft.glyph } : {}),
   };
   return {
     box,
@@ -175,6 +178,8 @@ interface MergedOcrLine extends OcrLine {
   rankBox?: OcrBbox;
   /** Temiz sıra rakamının kutusu (sıra sütunu konumunu belirlemek için) */
   gutterBbox?: OcrBbox;
+  /** Ayrı okunan sıra parçasındaki rakamın sayfa geçişi sembol kutusu (kanıt glifi) */
+  rankGlyph?: OcrBbox;
   /** Sıra rakamı okunamadı; sıra, sütundaki önceki girişten çıkarılacak */
   inferredRank?: boolean;
 }
@@ -196,27 +201,107 @@ interface RankedEntry {
   /** Sıra rakamı okunamadı, satır aralığından çıkarıldı */
   inferred: boolean;
   /** Sıra sütununun sağ kenarı (değer metni bunun solunda olamaz); bilinmiyorsa `null` */
-  leftBound: number | null;
+  leftBound: LeftRankBound | null;
+}
+
+/**
+ * Satırın kendi sıra rakamından çıkan sol sınır. `glyph`: rakamın TEK sayfa geçişi sembol kutusu (kanıt
+ * glifi; yoksa `null`). `hard`: rakam sütun denetimini geçti (`validateRankColumn`): sütunun diğer en az
+ * iki rakamıyla aynı kenara hizalı ve onlardan belirgin geniş değil. Sınır yalnız `hard` ve glifliyse
+ * kanıtlıdır; glif ayrıca kırpmada pikselle doğrulanır (`checkBoundGlyph`).
+ */
+interface LeftRankBound {
+  x: number;
+  glyph: OcrBbox | null;
+  hard: boolean;
+}
+
+/** Sıra rakamı sembolü (1–5) */
+const RANK_DIGIT_SYMBOL = /^[1-5]$/u;
+
+/**
+ * Kelimelerdeki sıra rakamı sembolünün kutusu: `limit`ten önce biten en sağdaki 1–5 sembolü. Sembol
+ * kutusu yoksa tek karakterli rakam kelimesinin kutusu kullanılır.
+ */
+function rankDigitGlyph(words: readonly OcrWord[], limit: number): OcrBbox | null {
+  let best: OcrBbox | null = null;
+  for (const word of words) {
+    const symbols = word.symbols ?? [];
+    const parts =
+      symbols.length > 0
+        ? symbols.map((symbol) => ({ text: symbol.text, x0: symbol.x0, x1: symbol.x1 }))
+        : [{ text: word.text.trim(), x0: word.bbox.x0, x1: word.bbox.x1 }];
+    for (const part of parts) {
+      if (!RANK_DIGIT_SYMBOL.test(part.text) || part.x1 > limit + 1) continue;
+      if (best === null || part.x1 > best.x1) best = { x0: part.x0, y0: word.bbox.y0, x1: part.x1, y1: word.bbox.y1 };
+    }
+  }
+  return best;
 }
 
 /**
  * Sıra parçasının sağ kenarı: ayrı okunmuş sıra kutusu, değerin solunda kalan satır kutusu ya da aynı
  * satırdaki önek sembollerinin sağ kenarı. Kenar yumuşatması değere sayılmasın diye küçük pay
- * eklenir; pay değer kutusunu geçmez.
+ * eklenir; pay değer kutusunu geçmez. Kanıt glifi rakamın sembol kutusudur; sütun denetimi sonra
+ * yapılır (`validateRankColumn`).
  */
-function rankLeftBound(line: OcrLine, valueBox: OcrBbox, rankBox: OcrBbox | null): number | null {
+function rankLeftBound(
+  line: OcrLine,
+  valueBox: OcrBbox,
+  rankBox: OcrBbox | null,
+  rankGlyph: OcrBbox | null = null,
+): LeftRankBound | null {
   const margin = Math.max(1, Math.round(bboxHeight(valueBox) * 0.1));
   const cap = (x: number) => Math.min(x + margin, valueBox.x0);
-  if (rankBox !== null && rankBox.x1 <= valueBox.x0) return cap(rankBox.x1);
-  if (line.bbox.x1 <= valueBox.x0) return cap(line.bbox.x1);
+  if (rankBox !== null && rankBox.x1 <= valueBox.x0) return { x: cap(rankBox.x1), glyph: rankGlyph, hard: false };
+  const words = line.words ?? [];
+  if (line.bbox.x1 <= valueBox.x0) {
+    return { x: cap(line.bbox.x1), glyph: rankDigitGlyph(words, valueBox.x0), hard: false };
+  }
   let edge: number | null = null;
-  for (const word of line.words ?? []) {
+  for (const word of words) {
     const parts = word.symbols && word.symbols.length > 0 ? word.symbols : [word.bbox];
     for (const part of parts) {
       if (part.x1 <= valueBox.x0 + 1 && (edge === null || part.x1 > edge)) edge = part.x1;
     }
   }
-  return edge === null ? null : cap(edge);
+  return edge === null ? null : { x: cap(edge), glyph: rankDigitGlyph(words, valueBox.x0), hard: false };
+}
+
+/** Sıra rakamı sütun denetimi: hizalama payı max(2 px, 0,08 × satır yüksekliği) */
+const RANK_ALIGN_MIN_PX = 2;
+const RANK_ALIGN_RATIO = 0.08;
+/** Rakam kutusu sütunun diğer rakamlarının medyan genişliğinin bu katından geniş olamaz */
+const RANK_WIDTH_RATIO = 1.3;
+/** Hizayı ve genişliği kuran en az diğer rakam sayısı */
+const RANK_MIN_OTHERS = 2;
+
+/**
+ * Sıra rakamı glifinin sütun denetimi. Spotify sıra rakamlarını SOLA hizalar (gerçek derlemde ölçüldü:
+ * sol kenarlar ≤ 3 px saçılır, sağ kenarlar orantılı rakamlarda 12 px'e kadar). Glifin sol kenarı
+ * sütunun DİĞER rakamlarının sol kenarlarının medyanından en çok max(2 px, 0,08 × satır yüksekliği)
+ * sapabilir; genişliği diğerlerinin medyan genişliğinin 1,3 katını geçemez. En az iki diğer rakam
+ * gerekir. Kırıntıyla ya da alanın ilk harfiyle kaynaşmış kutu ("2A") bu denetimi geçemez.
+ */
+function rankGlyphFitsColumn(glyph: OcrBbox, others: readonly OcrBbox[], lineH: number): boolean {
+  if (others.length < RANK_MIN_OTHERS) return false;
+  const tol = Math.max(RANK_ALIGN_MIN_PX, lineH * RANK_ALIGN_RATIO);
+  if (Math.abs(glyph.x0 - medianOf(others.map((g) => g.x0))) > tol) return false;
+  return glyph.x1 - glyph.x0 <= medianOf(others.map((g) => g.x1 - g.x0)) * RANK_WIDTH_RATIO;
+}
+
+/** Listedeki her girişin sol sıra sınırına sütun denetimini uygular (bkz. `rankGlyphFitsColumn`) */
+function validateRankColumn(entries: readonly RankedEntry[]): RankedEntry[] {
+  return entries.map((entry, index) => {
+    const bound = entry.leftBound;
+    if (bound === null || bound.glyph === null) return entry;
+    const others = entries
+      .filter((_, k) => k !== index)
+      .map((other) => other.leftBound?.glyph ?? null)
+      .filter((glyph): glyph is OcrBbox => glyph !== null);
+    const hard = rankGlyphFitsColumn(bound.glyph, others, bboxHeight(entry.bbox));
+    return { ...entry, leftBound: { ...bound, hard } };
+  });
 }
 
 const SECTION_PATTERNS: readonly { kind: SectionKind; regex: RegExp }[] = [
@@ -627,6 +712,10 @@ function mergeRankGutterLines(lines: readonly OcrLine[]): MergedOcrLine[] {
       gutterBbox: isCleanDigit ? current.bbox : undefined,
       valueBox: right.bbox,
       rankBox: current.bbox,
+      ...(() => {
+        const glyph = isCleanDigit ? rankDigitGlyph(current.words ?? [], current.bbox.x1) : null;
+        return glyph !== null ? { rankGlyph: glyph } : {};
+      })(),
       ...(right.words ? { words: right.words } : {}),
     });
   }
@@ -1156,7 +1245,7 @@ function parseRankedEntries(
       valueBox,
       rankBox: line.rankBox ?? null,
       inferred: false,
-      leftBound: rankLeftBound(line, valueBox, line.rankBox ?? null),
+      leftBound: rankLeftBound(line, valueBox, line.rankBox ?? null, line.rankGlyph ?? null),
     });
   }
 
@@ -1197,7 +1286,7 @@ function parseRankedEntries(
         valueBox,
         rankBox: line.rankBox ?? null,
         inferred: true,
-        leftBound: rankLeftBound(line, valueBox, line.rankBox ?? null),
+        leftBound: rankLeftBound(line, valueBox, line.rankBox ?? null, line.rankGlyph ?? null),
       });
     }
   }
@@ -1216,7 +1305,7 @@ function parseRankedEntries(
   const sorted = [...uniqueByRank.values()]
     .filter((entry) => entry.rank <= OCR_LIMITS.maxListItems)
     .sort((a, b) => a.rank - b.rank);
-  return { entries: sorted, mergedLines };
+  return { entries: validateRankColumn(sorted), mergedLines };
 }
 
 /**
@@ -1512,6 +1601,12 @@ function pairTitleArtistRows(
     return best;
   };
 
+  const columnBound = (box: OcrBbox, rankBound: LeftRankBound | null): LeftRankBound => ({
+    x: Math.min(gutterX1, box.x0),
+    glyph: rankBound?.glyph ?? null,
+    hard: rankBound?.hard === true,
+  });
+
   // Kapak sütunu örtüşmesi: satırdan kelime atıldıysa ya da metin, sıra sütununa veya solundaki bir
   // kırıntıya (kapak kenarı) bir satır yüksekliğinden yakın başlıyorsa yerleşim belirsizdir
   const nearCoverColumn = (run: WordRun): boolean => {
@@ -1531,6 +1626,7 @@ function pairTitleArtistRows(
     rank: number,
     pair: { title: WordRun; artist: WordRun },
     rankReasons: LowReasons,
+    rankBound: LeftRankBound | null,
   ): void => {
     const title = cleanDisplayText(pair.title.text, OCR_LIMITS.maxNameLength);
     const artist = cleanDisplayText(pair.artist.text, OCR_LIMITS.maxNameLength);
@@ -1544,15 +1640,17 @@ function pairTitleArtistRows(
       title,
       artist: artist.length > 0 ? artist : null,
       confidence: toFieldConfidence(minConf, reasons.rankInferred || reasons.layoutLow),
-      titleSource: fieldSource(pair.title.box, reasons, pair.title.confidence, Math.min(gutterX1, pair.title.box.x0)),
-      artistSource: fieldSource(pair.artist.box, reasons, pair.artist.confidence, Math.min(gutterX1, pair.artist.box.x0)),
+      // Sınır sıra sütununun medyan kenarıdır; kanıtlı olması için girişin kendi rakamı sütun
+      // denetimini geçmiş olmalı (glif kırpmada satır bandında pikselle doğrulanır)
+      titleSource: fieldSource(pair.title.box, reasons, pair.title.confidence, columnBound(pair.title.box, rankBound)),
+      artistSource: fieldSource(pair.artist.box, reasons, pair.artist.confidence, columnBound(pair.artist.box, rankBound)),
     });
   };
 
   for (const { entry, centerY } of anchors) {
     // Çift yoksa sıra satırından çıkarılan ayrıştırma (hizalı alt satır kuralı) geçerli kalır
     const best = findPair(centerY);
-    if (best) store(entry.rank, best, entryReasons(entry));
+    if (best) store(entry.rank, best, entryReasons(entry), entry.leftBound);
   }
 
   // Sıra rakamı hiç okunamayan satır: satır aralığından beklenen konumda hizalı bir başlık/sanatçı
@@ -1588,7 +1686,8 @@ function pairTitleArtistRows(
           Math.abs(bboxCenterY(a.bbox) - expectedY) - Math.abs(bboxCenterY(b.bbox) - expectedY),
       )[0];
     if (!gutter) continue;
-    store(rank, pair, { rankInferred: true, layoutLow: false });
+    // Rakamı okunamamış satırın kanıt glifi yoktur: sol sınır tahminidir
+    store(rank, pair, { rankInferred: true, layoutLow: false }, null);
     rankChecks.push({ list: "tracks", index: rank - 1, rank, box: gutter.bbox });
   }
   return rankChecks;
@@ -2089,18 +2188,20 @@ const NEIGHBOUR_RANK_TOKEN = /^#?[1-5][.)]?$/u;
 const NEIGHBOUR_GENRE_WORD = /^\p{L}[\p{L}&'’-]*\p{L}$/u;
 /** Sıra belirteci kutusu satır yüksekliğinin bu katından geniş olamaz (kırıntıyla kaynaşmış kutu) */
 const NEIGHBOUR_RANK_MAX_WIDTH_RATIO = 1.2;
-/** Sıra rakamları sola hizalıdır: satırın rakamı sütunun medyanından bu kadar (× satır yüksekliği) solda olamaz */
-const NEIGHBOUR_RANK_ALIGN_RATIO = 0.25;
 /** Aynı satır: düşey örtüşme, küçük yüksekliğin en az bu oranı */
 const SAME_ROW_OVERLAP_RATIO = 0.5;
 /** Kanıtlı sınırın komşu glifinden payı (kenar yumuşatması): en az px, satır yüksekliğine oranla */
 const ROW_EDGE_MIN_MARGIN = 2;
 const ROW_EDGE_MARGIN_RATIO = 0.04;
 
-/** Kelimenin soldaki ilk mürekkebi: ilk sembol ya da kelime kutusu (büyük olanı; tutucu) */
-function wordInkX0(word: OcrWord): number {
+/**
+ * Kelimenin ilk sembolünün kutusu (kanıt glifi): ilk sembol (sol kenarı kelime kutusundan önce
+ * başlamaz). Sembol kutusu yoksa yalnız tek karakterli kelimenin kutusu kullanılır; aksi halde `null`.
+ */
+function firstSymbolGlyph(word: OcrWord): OcrBbox | null {
   const first = word.symbols?.[0];
-  return first ? Math.max(word.bbox.x0, first.x0) : word.bbox.x0;
+  if (first) return { x0: Math.max(word.bbox.x0, first.x0), y0: word.bbox.y0, x1: first.x1, y1: word.bbox.y1 };
+  return [...word.text.trim()].length === 1 ? { ...word.bbox } : null;
 }
 
 function sortedWords(line: OcrLine): OcrWord[] {
@@ -2133,13 +2234,17 @@ function startsNeighbourColumn(words: readonly OcrWord[], kind: SectionKind, lin
 
 /**
  * Alanın satırındaki komşu sütun kanıtı. Komşu sütunun bu satırla düşeyde örtüşen (küçük yüksekliğin
- * ≥ %50'si) satırları bulunur; HER biri komşu sütunun başlaması gereken belirteçle başlamalıdır (liste
- * sütununda ayrıca rakam, sütunun diğer sıra rakamlarıyla sola hizalı olmalıdır). Kanıt varsa sınır, o
- * belirtecin ilk glifinin sol kenarı eksi küçük bir paydır (`hard`). Komşu satır yoksa ya da biri
- * kanıt değilse `null`: sınır tahmini kalır. Komşunun ilk glifi alanın kutusu bitmeden başlıyorsa
- * yerleşim tutarsızdır (`inconsistent`).
+ * ≥ %50'si) satırları bulunur; HER biri komşu sütunun başlaması gereken belirteçle başlamalı ve ilk
+ * sembolün kutusu (kanıt glifi) bulunmalıdır. Liste sütununda glif ayrıca sütun denetimini geçmelidir
+ * (`rankGlyphFitsColumn`: diğer en az iki satırın ilk glifiyle sola hizalı, onlardan belirgin geniş
+ * değil). Kanıt varsa sınır, glifin sol kenarı eksi küçük bir paydır (`hard`) ve glif kırpmada
+ * pikselle doğrulanır. Komşu satır yoksa ya da biri kanıt değilse `null`: sınır tahmini kalır. Komşunun
+ * ilk glifi alanın kutusu bitmeden başlıyorsa yerleşim tutarsızdır (`inconsistent`).
  */
-function rowNeighbourEdge(box: OcrBbox, neighbour: RowNeighbour): { edge: number; inconsistent: boolean } | null {
+function rowNeighbourEdge(
+  box: OcrBbox,
+  neighbour: RowNeighbour,
+): { edge: number; glyph: OcrBbox; inconsistent: boolean } | null {
   const boxH = bboxHeight(box);
   const sameRow = neighbour.lines.filter((line) => {
     const overlap = Math.min(box.y1, line.bbox.y1) - Math.max(box.y0, line.bbox.y0);
@@ -2147,28 +2252,33 @@ function rowNeighbourEdge(box: OcrBbox, neighbour: RowNeighbour): { edge: number
   });
   if (sameRow.length === 0) return null;
   const isList = neighbour.kind === "top_artists" || neighbour.kind === "top_tracks";
-  // Liste sütununun sıra rakamları sola hizalıdır: hizayı en az iki satırın rakamı kurar
-  const rankX0s = isList
-    ? neighbour.lines
-        .map((line) => ({ line, words: sortedWords(line) }))
-        .filter(({ line, words }) => startsNeighbourColumn(words, neighbour.kind, bboxHeight(line.bbox)))
-        .map(({ words }) => wordInkX0(words[0]))
+  // Liste sütununun sıra rakamları sola hizalıdır: hizayı ve genişliği diğer en az iki satırın ilk
+  // glifi kurar
+  const columnGlyphs = isList
+    ? neighbour.lines.flatMap((line) => {
+        const words = sortedWords(line);
+        if (!startsNeighbourColumn(words, neighbour.kind, bboxHeight(line.bbox))) return [];
+        const glyph = firstSymbolGlyph(words[0]);
+        return glyph ? [{ line, glyph }] : [];
+      })
     : [];
-  if (isList && rankX0s.length < 2) return null;
-  const rankColumnX0 = isList ? medianOf(rankX0s) : null;
-  let edge = Number.POSITIVE_INFINITY;
+  let best: { edge: number; glyph: OcrBbox } | null = null;
   let inconsistent = false;
   for (const line of sameRow) {
     const words = sortedWords(line);
     const lineH = bboxHeight(line.bbox);
     if (!startsNeighbourColumn(words, neighbour.kind, lineH)) return null;
-    const x0 = wordInkX0(words[0]);
-    if (rankColumnX0 !== null && x0 < rankColumnX0 - lineH * NEIGHBOUR_RANK_ALIGN_RATIO) return null;
+    const glyph = firstSymbolGlyph(words[0]);
+    if (glyph === null) return null;
+    if (isList) {
+      const others = columnGlyphs.filter((item) => item.line !== line).map((item) => item.glyph);
+      if (!rankGlyphFitsColumn(glyph, others, lineH)) return null;
+    }
     const margin = Math.max(ROW_EDGE_MIN_MARGIN, Math.round(lineH * ROW_EDGE_MARGIN_RATIO));
-    edge = Math.min(edge, x0 - margin);
-    if (x0 < box.x1) inconsistent = true;
+    if (best === null || glyph.x0 - margin < best.edge) best = { edge: glyph.x0 - margin, glyph };
+    if (glyph.x0 < box.x1) inconsistent = true;
   }
-  return { edge, inconsistent };
+  return best === null ? null : { ...best, inconsistent };
 }
 
 /** Alanın kutusu, kelime kutularından bölünemeyen birleşmiş satırla aynı satırda mı? */
@@ -2198,7 +2308,10 @@ function withRowEvidence(
   const evidence = rowNeighbourEdge(source.box, neighbour);
   if (evidence === null) return source;
   if (evidence.inconsistent) return { ...source, layoutLow: true };
-  return { ...source, bounds: { ...source.bounds, right: evidence.edge, rightKind: "hard" } };
+  return {
+    ...source,
+    bounds: { ...source.bounds, right: evidence.edge, rightKind: "hard", rightGlyph: evidence.glyph },
+  };
 }
 
 /** Kaynaklardan biri yerleşim gerekçesi taşıyorsa güven düşüktür */

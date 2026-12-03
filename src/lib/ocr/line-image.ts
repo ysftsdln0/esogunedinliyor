@@ -68,13 +68,23 @@ export interface InkContext {
    * genişletme sınırı geçemez). Eski kayıtlarda yoktur.
    */
   soft?: { left: number | null; right: number | null };
+  /**
+   * Kanıtlı sınırların kanıt gliflerinin piksel denetimi (`checkBoundGlyph`): `ok` ya da başarısızlık
+   * gerekçesi. Başarısız denetimde sınır bu okuma için tahmini (`soft`) sayılmıştır. Eski kayıtlarda yoktur.
+   */
+  glyphCheck?: { left: BoundGlyphVerdict | null; right: BoundGlyphVerdict | null };
 }
+
+/** Kanıt glifi denetiminin sonucu */
+export type BoundGlyphVerdict = "ok" | "no-glyph" | "no-ink" | "clusters" | "blank-column" | "edge";
 
 /**
  * Sınırın türü:
  * - `hard`: aynı satırın sayfa geçişi glif kutularından çıkan kanıt (satırın kendi sıra rakamı, yan
- *   sütunun aynı satırdaki ilk glifi). Metin orada biter: yoklama sınırda durur, sınıra değen mürekkep
- *   metni eksik yapar.
+ *   sütunun aynı satırdaki ilk glifi). Her kanıtlı sınır kanıt glifini (TEK sayfa geçişi sembol kutusu)
+ *   taşır; kırpma aşamasında glif pikselle doğrulanır (`checkBoundGlyph`). Doğrulanırsa metin orada
+ *   biter: yoklama glifin mürekkep kenarında durur, kenara değen mürekkep metni eksik yapar.
+ *   Doğrulanamazsa (ya da glif yoksa) sınır o okuma için tahmini sayılır.
  * - `soft`: satırlar arası tahmin (iki sütunlu kartta sütun kenarı, dakika/tür sütunu). Yalnız OKUNANI
  *   sınırlar (kırpma ve genişletme geçmez), YOKLANANI asla: yoklama sınırın ötesine açık kenar olarak
  *   uzanır.
@@ -93,6 +103,13 @@ export interface HorizontalBounds {
   right: number | null;
   leftKind: BoundKind;
   rightKind: BoundKind;
+  /**
+   * Kanıtlı sol sınırın kanıt glifi (satırın kendi sıra rakamının sayfa geçişi sembol kutusu). Sayfa
+   * geçişi kutusu tek başına kanıt değildir: glif kırpma aşamasında pikselle doğrulanır.
+   */
+  leftGlyph?: OcrBbox | null;
+  /** Kanıtlı sağ sınırın kanıt glifi (yan sütunun aynı satırdaki ilk sembolünün kutusu) */
+  rightGlyph?: OcrBbox | null;
 }
 
 /** Sınırsız alan */
@@ -119,6 +136,110 @@ export const CROP_PAD_Y_RATIO = 0.2;
  * yakın biten metin eksik sayılır.
  */
 export const PROBE_X_RATIO = 1.5;
+
+/**
+ * Kanıt glifi denetimi payları: glif kümesi kutunun alana bakan kenarına en çok
+ * max(2 px, 0,05 × satır yüksekliği) uzak olabilir.
+ */
+const GLYPH_EDGE_MIN_PX = 2;
+const GLYPH_EDGE_RATIO = 0.05;
+/** Aynı glifin parçaları (nokta, işaret, gövde) yatayda bu oranda (dar parçanın genişliğine) örtüşür */
+const GLYPH_PART_OVERLAP_RATIO = 0.5;
+/** Metin benzeri bileşen: satırdan belirgin uzun değil, gürültü eşiğinden büyük (bkz. span-check) */
+const TEXT_MAX_HEIGHT_RATIO = 1.25;
+const TEXT_MIN_AREA_DIVISOR = 150;
+
+/**
+ * Metin benzeri bileşen: satır bandıyla (yüksekliğinin en az yarısı kadar) örtüşen, satır kutusundan
+ * belirgin uzun olmayan (≤ 1,25 × satır yüksekliği; kapak/görsel kenarı değil), gürültü eşiğinden
+ * (satır yüksekliği² / 150) büyük mürekkep. Açıklık denetimi ve kanıt glifi denetimi aynı süzgeci
+ * kullanır.
+ */
+export function isTextLikeComponent(c: InkComponent, lineBox: OcrBbox): boolean {
+  const lineH = Math.max(1, lineBox.y1 - lineBox.y0);
+  const h = c.y1 - c.y0;
+  if (c.area < Math.max(2, (lineH * lineH) / TEXT_MIN_AREA_DIVISOR)) return false;
+  if (h > lineH * TEXT_MAX_HEIGHT_RATIO) return false;
+  const overlap = Math.min(c.y1, lineBox.y1) - Math.max(c.y0, lineBox.y0);
+  return overlap >= Math.max(1, h * 0.5);
+}
+
+/** Kanıt glifi denetiminin sonucu: doğrulanırsa sınırın konacağı mürekkep kenarı (kaynak koordinatı) */
+export interface BoundGlyphCheck {
+  verdict: BoundGlyphVerdict;
+  /** Sağ sınırda glifin ilk mürekkep sütunu, sol sınırda son mürekkep sütununun sağı; başarısızsa `null` */
+  edge: number | null;
+}
+
+/**
+ * Kanıtlı sınırın kanıt glifini pikselle doğrular. Sayfa geçişi kutusu tek başına kanıt değildir:
+ * kırıntı ya da alanın kuyruğunu da kapsayan (kaydırılmış/genişlemiş) kutu mürekkebi gizleyebilir.
+ * Kutunun içinde, alanın satır bandında (`band`, kaynak koordinatı):
+ * - metin benzeri mürekkep (gürültü süzgeciyle) TEK glif kümesi oluşturmalıdır (aynı glifin parçaları,
+ *   ör. i noktası, yatayda örtüşür; yan yana iki glif iki kümedir);
+ * - mürekkebi bölen tamamen boş bir sütun olmamalıdır (süzgeçten geçmeyen küçük bir kuyruk da sayılır);
+ * - küme kutunun alana bakan kenarına (`facing`: sağ sınırda glifin solu, sol sınırda sağı)
+ *   max(2 px, 0,05 × satır yüksekliği) içinde ulaşmalıdır.
+ * Doğrulanırsa sınır kutu kenarından değil glifin MÜREKKEP kenarından konur: yoklama o kenara kadar
+ * uzanır ve alanla glif arasındaki her mürekkebi görür.
+ */
+export function checkBoundGlyph(
+  inkAt: (x: number, y: number) => number,
+  imageWidth: number,
+  imageHeight: number,
+  glyph: OcrBbox,
+  band: OcrBbox,
+  facing: "left" | "right",
+): BoundGlyphCheck {
+  const fail = (verdict: BoundGlyphVerdict): BoundGlyphCheck => ({ verdict, edge: null });
+  const gx0 = clampInt(Math.floor(glyph.x0), 0, imageWidth);
+  const gx1 = clampInt(Math.ceil(glyph.x1), 0, imageWidth);
+  const by0 = clampInt(Math.floor(band.y0), 0, imageHeight);
+  const by1 = clampInt(Math.ceil(band.y1), 0, imageHeight);
+  const w = gx1 - gx0;
+  const h = by1 - by0;
+  if (w < 1 || h < 1) return fail("no-ink");
+  const data = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) data[y * w + x] = inkAt(gx0 + x, by0 + y);
+  }
+  const localBand: OcrBbox = { x0: 0, y0: 0, x1: w, y1: h };
+  const comps = computeLineEvidence({ width: w, height: h, data }, localBand).components.filter((c) =>
+    isTextLikeComponent(c, localBand),
+  );
+  if (comps.length === 0) return fail("no-ink");
+  // Aynı glifin parçaları: yatay örtüşme dar parçanın genişliğinin en az yarısı
+  const clusters: { x0: number; x1: number; parts: InkComponent[] }[] = [];
+  for (const c of [...comps].sort((a, b) => a.x0 - b.x0)) {
+    const host = clusters.find((cluster) =>
+      cluster.parts.some(
+        (p) => Math.min(p.x1, c.x1) - Math.max(p.x0, c.x0) >= Math.min(p.x1 - p.x0, c.x1 - c.x0) * GLYPH_PART_OVERLAP_RATIO,
+      ),
+    );
+    if (host) {
+      host.parts.push(c);
+      host.x0 = Math.min(host.x0, c.x0);
+      host.x1 = Math.max(host.x1, c.x1);
+    } else {
+      clusters.push({ x0: c.x0, x1: c.x1, parts: [c] });
+    }
+  }
+  if (clusters.length !== 1) return fail("clusters");
+  // Mürekkebi bölen boş sütun (süzgeçsiz: eşiği geçen her piksel mürekkeptir)
+  const inked: boolean[] = [];
+  for (let x = 0; x < w; x += 1) {
+    let any = false;
+    for (let y = 0; y < h && !any; y += 1) any = data[y * w + x] >= EVIDENCE_INK_THRESHOLD;
+    inked.push(any);
+  }
+  const firstInk = inked.indexOf(true);
+  const lastInk = inked.lastIndexOf(true);
+  for (let x = firstInk; x <= lastInk; x += 1) if (!inked[x]) return fail("blank-column");
+  const cluster = clusters[0];
+  const tol = Math.max(GLYPH_EDGE_MIN_PX, (band.y1 - band.y0) * GLYPH_EDGE_RATIO);
+  if (facing === "left" ? cluster.x0 > tol : w - cluster.x1 > tol) return fail("edge");
+  return { verdict: "ok", edge: facing === "left" ? gx0 + cluster.x0 : gx0 + cluster.x1 };
+}
 
 function clampInt(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
@@ -218,13 +339,34 @@ export function prepareLineCrop(
   const lineBox: OcrBbox = { x0: box.x0 - L, y0: box.y0 - T, x1: box.x1 - L, y1: box.y1 - T };
 
   // Yoklama bölgesi: aynı satır bandında, kutunun iki yanında satır yüksekliğinin PROBE_X_RATIO katı;
-  // mürekkep ölçüsü kırpmanın zemin ve metin rengiyle aynıdır. Kanıtlı (`hard`) sınır yoklamayı
-  // bitirir. Tahmini (`soft`) sınır yoklamayı BİTİRMEZ: bölge sınırın ötesine de PROBE_X_RATIO satır
-  // yüksekliği (bir zincir aralığından geniş) uzanır, kenarı açık kenardır.
-  const hardLeft = bounds !== null && bounds.left !== null && bounds.leftKind === "hard" ? bounds.left : null;
-  const hardRight = bounds !== null && bounds.right !== null && bounds.rightKind === "hard" ? bounds.right : null;
-  const softLeft = bounds !== null && bounds.left !== null && bounds.leftKind === "soft" ? bounds.left : null;
-  const softRight = bounds !== null && bounds.right !== null && bounds.rightKind === "soft" ? bounds.right : null;
+  // mürekkep ölçüsü kırpmanın zemin ve metin rengiyle aynıdır. Kanıtlı
+  // (`hard`) sınır, kanıt glifi pikselle doğrulanırsa (`checkBoundGlyph`) yoklamayı glifin mürekkep
+  // kenarında bitirir. Glifi olmayan ya da doğrulanamayan kanıtlı sınır bu okuma için tahminidir.
+  // Tahmini (`soft`) sınır yoklamayı BİTİRMEZ: bölge sınırın ötesine de uzanır, kenarı açık kenardır.
+  const inkAtSource = (x: number, y: number): number => {
+    const i = (y * image.width + x) * 4;
+    return inkAt(image.data[i], image.data[i + 1], image.data[i + 2]);
+  };
+  const glyphSide = (
+    bound: number | null | undefined,
+    kind: BoundKind | undefined,
+    glyph: OcrBbox | null | undefined,
+    facing: "left" | "right",
+  ): { hard: number | null; soft: number | null; verdict: BoundGlyphVerdict | null } => {
+    if (bound === null || bound === undefined) return { hard: null, soft: null, verdict: null };
+    if (kind !== "hard") return { hard: null, soft: bound, verdict: null };
+    if (glyph === null || glyph === undefined) return { hard: null, soft: bound, verdict: "no-glyph" };
+    const check = checkBoundGlyph(inkAtSource, image.width, image.height, glyph, box, facing);
+    return check.edge === null
+      ? { hard: null, soft: bound, verdict: check.verdict }
+      : { hard: check.edge, soft: null, verdict: check.verdict };
+  };
+  const leftSide = glyphSide(bounds?.left, bounds?.leftKind, bounds?.leftGlyph, "right");
+  const rightSide = glyphSide(bounds?.right, bounds?.rightKind, bounds?.rightGlyph, "left");
+  const hardLeft = leftSide.hard;
+  const hardRight = rightSide.hard;
+  const softLeft = leftSide.soft;
+  const softRight = rightSide.soft;
   const wantL = Math.min(box.x0, softLeft ?? box.x0) - lineH * PROBE_X_RATIO;
   const wantR = Math.max(box.x1, softRight ?? box.x1) + lineH * PROBE_X_RATIO;
   const probeL = clampInt(Math.max(hardLeft ?? 0, wantL), 0, image.width);
@@ -237,15 +379,16 @@ export function prepareLineCrop(
     left: softLeft === null ? null : softLeft - L,
     right: softRight === null ? null : softRight - L,
   };
+  const glyphCheck =
+    leftSide.verdict !== null || rightSide.verdict !== null
+      ? { glyphCheck: { left: leftSide.verdict, right: rightSide.verdict } }
+      : {};
   let context: InkContext = { x0: 0, x1: 0, components: [] };
   if (probeR - probeL >= 1) {
     const pw = probeR - probeL;
     const probeInk = new Uint8Array(pw * h);
     for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < pw; x += 1) {
-        const i = ((y + T) * image.width + probeL + x) * 4;
-        probeInk[y * pw + x] = inkAt(image.data[i], image.data[i + 1], image.data[i + 2]);
-      }
+      for (let x = 0; x < pw; x += 1) probeInk[y * pw + x] = inkAtSource(probeL + x, y + T);
     }
     const probeEvidence = computeLineEvidence({ width: pw, height: h, data: probeInk }, lineBox);
     const dx = probeL - L;
@@ -255,6 +398,7 @@ export function prepareLineCrop(
       components: probeEvidence.components.map((c) => ({ ...c, x0: c.x0 + dx, x1: c.x1 + dx })),
       bounded,
       ...(soft.left !== null || soft.right !== null ? { soft } : {}),
+      ...glyphCheck,
     };
   }
   const grayImage: GrayImage = { width: w, height: h, data: gray };
