@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StaleDeployNotice } from "@/components/StaleDeployNotice";
-import { BOT_CHECK_OUTDATED_MESSAGE, settleBotCheckStart } from "@/components/upload/bot-check-start";
+import { BOT_CHECK_OUTDATED_MESSAGE, startBotCheck } from "@/components/upload/bot-check-start";
 import { cachedLoader } from "@/lib/cached-import";
 import { STALE_DEPLOY_MESSAGE, UPLOAD_RELOAD_NOTE } from "@/lib/stale-deploy";
 import type { BotChallenge } from "@/lib/upload-contract";
@@ -43,7 +43,7 @@ function workerCount(): number {
  */
 const loadAltcha = cachedLoader(() => import("altcha").then(() => import("altcha/i18n/tr")));
 
-/** Yenileme gerektiren hata: tanınmayan action ya da yüklenemeyen widget modülü. */
+/** Yenileme gerektiren hata: tanınmayan action, yüklenemeyen widget modülü ya da zaman aşımı. */
 type ReloadReason = "stale" | "outdated";
 
 type BotCheckWidgetProps = {
@@ -120,12 +120,10 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       setErrorText(null);
       setReloadReason(null);
       setState("loading");
-      // `allSettled`: eski sekmede parça önce reddedilse de tanınmayan action bilgisi kaybolmaz.
-      void Promise.allSettled([loadAltcha(), requestBotChallenge()]).then(([moduleLoad, challenge]) => {
+      void startBotCheck(loadAltcha, requestBotChallenge).then((outcome) => {
         if (cancelled || runRef.current !== run) return;
         const retried = retryRequestedRef.current;
         retryRequestedRef.current = false;
-        const outcome = settleBotCheckStart(moduleLoad, challenge);
         if (outcome.kind === "ready") {
           mountWidget(outcome.challenge, run, start);
           return;
