@@ -411,9 +411,30 @@ export function ReviewStep({
     unreadCount > 0 ? `${unreadCount} sıra görsellerden okunamadı` : null,
     missingRequiredCount > 0 ? `${missingRequiredCount} zorunlu alan eksik` : null,
   ].filter((part): part is string => part !== null);
+  const canRemoveArtistRow = (artist: EditableArtist, index: number) =>
+    lockedArtistValue(lockDraft, artist.ocrSlot) === null &&
+    artists.length > 1 &&
+    !isUnreadGapRow(entryMethod, artists, index, artist.unread);
+  // Silme yalnız işaretli satırlardan en az biri gerçekten silinebiliyorsa önerilir.
+  const hasRemovableFlaggedRow =
+    artists.some(
+      (artist, index) =>
+        !artist.value.trim() &&
+        (artist.unread || !hasAnyNonBlankArtist) &&
+        canRemoveArtistRow(artist, index),
+    ) ||
+    tracks.some(
+      (t, index) =>
+        (isUnreadTrackBlank(t) ||
+          ((t.missingArtist || Boolean(t.title.trim())) && !t.artist.trim()) ||
+          (Boolean(t.artist.trim()) && !t.title.trim())) &&
+        canRemoveTrackRow(entryMethod, lockDraft, tracks, index),
+    );
   const attentionAction =
     unreadCount > 0 || missingRequiredCount > 0
-      ? "İşaretli boş alanları tamamla ya da gereksiz satırı sil; “Kontrol et” etiketli yerleri görselle karşılaştır."
+      ? hasRemovableFlaggedRow
+        ? "İşaretli boş alanları tamamla ya da gereksiz satırı sil; “Kontrol et” etiketli yerleri görselle karşılaştır."
+        : "İşaretli boş alanları tamamla; “Kontrol et” etiketli yerleri görselle karşılaştır."
       : "“Kontrol et” etiketli yerleri görselle karşılaştır.";
 
   return (
@@ -832,6 +853,7 @@ export function ReviewStep({
             const isLow = artist.confidence === "low" && !isBlank;
             const lockedValue = lockedArtistValue(lockDraft, artist.ocrSlot);
             const mustFill = isUnreadGapRow(entryMethod, artists, index, artist.unread);
+            const removable = canRemoveArtistRow(artist, index);
             const hintId = `artist-hint-${artist.id}`;
             const errorId = `artist-error-${artist.id}`;
 
@@ -899,7 +921,7 @@ export function ReviewStep({
                       )} w-auto! min-w-0 flex-1 px-3!`}
                     />
                     )}
-                    {lockedValue === null && artists.length > 1 && !mustFill && (
+                    {removable && (
                       <button
                         type="button"
                         disabled={submitting}
@@ -920,13 +942,15 @@ export function ReviewStep({
                   >
                     <FieldBadge
                       kind="unread"
-                      label={mustFill ? UNREAD_GAP_BADGE_LABEL : UNREAD_BADGE_LABEL}
+                      label={removable ? UNREAD_BADGE_LABEL : UNREAD_GAP_BADGE_LABEL}
                     />
                     <span className={rowError ? "font-semibold text-danger" : undefined}>
                       {rowError ??
                         (mustFill
                           ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz. Sonraki sıralar kaymasın diye bu satır silinemez."
-                          : "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz ya da satırı sil.")}
+                          : removable
+                            ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz ya da satırı sil."
+                            : "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz.")}
                     </span>
                   </div>
                 ) : rowError ? (
@@ -1193,7 +1217,9 @@ export function ReviewStep({
                           ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz. Sonraki sıralar kaymasın diye bu satır silinemez."
                           : "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz ya da satırı sil."
                         : needsArtist
-                          ? "Sanatçı okunamadı; doldur veya bu şarkıyı sil."
+                          ? removable
+                            ? "Sanatçı okunamadı; doldur veya bu şarkıyı sil."
+                            : "Sanatçı okunamadı; Wrapped kartından bakıp doldur."
                           : "Okuma kesin değil — görselle karşılaştır."}
                     </p>
                   )}

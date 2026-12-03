@@ -683,10 +683,18 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     // Okunmayan şarkı sanatçıları doldurulabilir ve "Sanatçı eksik" ile işaretli.
     await expect(page.getByTestId("missing-required-badge")).toHaveCount(5);
+    // Hiçbir işaretli satır silinemediği için ne uyarı bandı ne de satır ipucu silme önerir.
+    await expect(page.getByTestId("ocr-attention-banner")).toContainText("İşaretli boş alanları tamamla;");
+    await expect(page.getByTestId("ocr-attention-banner")).not.toContainText("satırı sil");
     for (const [index, name] of mockArtists.entries()) {
       const trackArtist = page.getByLabel(`${index + 1}. şarkının sanatçısı`);
       await expect(trackArtist).toBeEditable();
       await expect(trackArtist).toHaveValue("");
+      const hintId = await trackArtist.getAttribute("aria-describedby");
+      expect(hintId).toBeTruthy();
+      const hint = page.locator(`[id="${hintId}"]`);
+      await expect(hint).toHaveText("Sanatçı okunamadı; Wrapped kartından bakıp doldur.");
+      await expect(hint).not.toContainText("sil");
       await trackArtist.fill(name);
     }
     await expect(page.getByTestId("missing-required-badge")).toHaveCount(0);
@@ -897,6 +905,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     // Çakışan iki şarkı sırası okunamadı: boş, rozetli ve düzenlenebilir.
     await expect(page.getByTestId("unread-slot-badge")).toHaveCount(2);
+    // Sondaki okunamayan satırlar silinebilir: uyarı bandı silmeyi de önerir.
+    await expect(page.getByTestId("ocr-attention-banner")).toContainText("ya da gereksiz satırı sil");
     for (const rank of [1, 2]) {
       await expect(page.getByLabel(`${rank}. şarkı adı`)).toBeEditable();
       await expect(page.getByLabel(`${rank}. şarkı adı`)).toHaveValue("");

@@ -538,7 +538,8 @@ export function validateUploadForm(
     const cleaned = collapseSpaces(row.value);
     if (cleaned.length === 0) {
       fieldErrors[`topArtists.${uiIndex}`] ??= isUnreadArtistSlot(values.ocrDraft, row.ocrSlot)
-        ? isUnreadGapRow(values.entryMethod, values.artists, uiIndex, true)
+        ? values.artists.length === 1 ||
+          isUnreadGapRow(values.entryMethod, values.artists, uiIndex, true)
           ? UNREAD_GAP_ERROR
           : UNREAD_SLOT_ERROR
         : !hasAnyArtist && uiIndex === 0
