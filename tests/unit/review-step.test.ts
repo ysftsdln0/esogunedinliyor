@@ -324,6 +324,8 @@ describe("ReviewStep — stale tab after a deploy", () => {
     expect(markup).toContain('data-testid="stale-deploy-notice"');
     expect(markup).toContain("Site güncellendi. Devam etmek için sayfayı yenile.");
     expect(markup).toMatch(/<button type="button"[^>]*>Sayfayı yenile<\/button>/);
+    // Yenileyince seçilen görseller ve okuma sonuçları gider.
+    expect(markup).toContain("Yenileyince seçtiğin görselleri yeniden eklemen gerekecek.");
     expect(markup).not.toContain("bağlantı koptu");
     expectBlockedSubmit(markup, "review-stale-deploy");
   });

@@ -188,6 +188,8 @@ export function UploadFlow({
   const [errorFocusKey, setErrorFocusKey] = useState(0);
   // Sunucu gönderim action'ını tanımadı (sekme eski sürümden): yalnız sayfayı yenilemek düzeltir.
   const [staleDeploy, setStaleDeploy] = useState(false);
+  // Başarısız gönderim eski sekmeyi gösterince artar; odak "Sayfayı yenile"ye taşınır.
+  const [staleFocusKey, setStaleFocusKey] = useState(0);
 
   // Step 4 (Success)
   const [submitted, setSubmitted] = useState<{
@@ -200,6 +202,7 @@ export function UploadFlow({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replaceOnPickRef = useRef(false);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const staleButtonRef = useRef<HTMLButtonElement>(null);
   const celebrationSkipRef = useRef<HTMLButtonElement>(null);
   const prevStepRef = useRef<Step>(1);
   const idCounterRef = useRef(0);
@@ -244,6 +247,11 @@ export function UploadFlow({
   useLayoutEffect(() => {
     if (redirectingTo) scrollPageToTop();
   }, [redirectingTo]);
+
+  // Yalnız başarısız gönderimden sonra (3. adıma geri dönüşte değil) odak yenileme düğmesine gider.
+  useEffect(() => {
+    if (staleFocusKey > 0) staleButtonRef.current?.focus();
+  }, [staleFocusKey]);
 
   /**
    * Kutlamayı bitirir. "Kartımı hemen göster" düğmesi kutlamayla birlikte kalkar;
@@ -602,6 +610,7 @@ export function UploadFlow({
       if (isStaleDeployError(error)) {
         // Yeniden denemek aynı hatayı verir (yeni bot doğrulaması da action'dır).
         setStaleDeploy(true);
+        setStaleFocusKey((key) => key + 1);
         return;
       }
       setSubmitError({
@@ -961,6 +970,7 @@ export function UploadFlow({
           submitting={submitting}
           submitError={submitError}
           staleDeploy={staleDeploy}
+          staleButtonRef={staleButtonRef}
           errorFocusKey={errorFocusKey}
           onFacultyChange={(value) => {
             changeFaculty(value);

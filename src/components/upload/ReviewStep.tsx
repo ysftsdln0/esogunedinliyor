@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent, type Ref, type RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
@@ -10,6 +10,7 @@ import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import * as ui from "@/components/upload/ui";
 import { useCoverPreview } from "@/components/upload/useCoverPreview";
 import { formatNumber } from "@/lib/format";
+import { UPLOAD_RELOAD_NOTE } from "@/lib/stale-deploy";
 import type { FieldConfidence, OcrDraft, ReadConflicts } from "@/lib/wrapped-read/types";
 import { PERSON_NAME_FIELDS, type PersonNameField } from "@/lib/person-name";
 import {
@@ -102,6 +103,8 @@ interface ReviewStepProps {
   submitError: ActionError<SubmitErrorCode> | null;
   /** Gönderim action'ı sunucuda tanınmadı (site güncellendi): sayfa yenilenmeli. */
   staleDeploy: boolean;
+  /** Yenileme uyarısının düğmesi; başarısız gönderimden sonra odak buraya taşınır. */
+  staleButtonRef?: Ref<HTMLButtonElement>;
   /** Her doğrulama hatasında artar; ilk hatalı alana odaklanılır. */
   errorFocusKey: number;
   onFacultyChange: (value: string) => void;
@@ -357,6 +360,7 @@ export function ReviewStep({
   submitting,
   submitError,
   staleDeploy,
+  staleButtonRef,
   errorFocusKey,
   onFacultyChange,
   onDepartmentChange,
@@ -1266,9 +1270,12 @@ export function ReviewStep({
         <StaleDeployNotice
           id="review-stale-deploy"
           ref={staleNoticeRef}
+          buttonRef={staleButtonRef}
           tabIndex={-1}
           className={`${ui.noticeTone.danger} space-y-2.5 p-4! text-sm`}
           messageClassName="font-semibold"
+          detail={UPLOAD_RELOAD_NOTE}
+          detailClassName="text-xs font-medium text-cream/85"
           buttonClassName={ui.smallPrimaryButton}
         />
       )}

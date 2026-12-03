@@ -1290,6 +1290,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     const notice = page.getByTestId("stale-deploy-notice");
     await expect(notice).toHaveText(/Site güncellendi\. Devam etmek için sayfayı yenile\./);
+    await expect(notice).toContainText("Yenileyince seçtiğin görselleri yeniden eklemen gerekecek.");
+    // Başarısız gönderimden sonra odak yenileme düğmesine taşınır.
+    await expect(notice.getByRole("button", { name: "Sayfayı yenile" })).toBeFocused();
     await expect(page.getByText("Gönderim sırasında bağlantı koptu")).toHaveCount(0);
     await expect(submitButton).toHaveAttribute("aria-disabled", "true");
     await expect(submitButton).toHaveAttribute("aria-describedby", "review-stale-deploy");
