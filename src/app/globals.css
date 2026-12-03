@@ -675,3 +675,17 @@ html[data-intro="play"]
     display: none;
   }
 }
+
+/*
+ * iOS Safari, odaklanan form alanının yazısı 16px'ten küçükse sayfayı otomatik
+ * yakınlaştırır ve geri uzaklaştırmaz. Dokunmatik cihazlarda alanlar en az 16px.
+ * Katmansız kural Tailwind'in `@layer utilities` içindeki `text-sm` vb. sınıflarını
+ * geçersiz kılar; kullanıcı pinch-zoom'u açık kalır (maximum-scale kullanılmaz).
+ */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}
