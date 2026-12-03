@@ -7,7 +7,7 @@ import {
 } from "../../src/server/gemini";
 import {
   DAILY_BUDGET_SUBJECT, IMAGE_READ_CONCURRENCY, IMAGE_READ_DEADLINE_MS, IMAGE_READ_MAX_WAIT_MS, IMAGE_READ_MAX_WAITING,
-  readWrappedImageCore, type ImageReadContext,
+  readWrappedImageCore, sniffImageType, type ImageReadContext,
 } from "../../src/server/image-read";
 import { IMAGE_READ_BURST, TokenBucketLimiter } from "../../src/server/memory-rate-limit";
 import { rateLimitKey, rateLimitSubject } from "../../src/server/rate-limit";
@@ -143,6 +143,8 @@ describe("readWrappedImageCore", () => {
 
   it.each([
     ["unknown magic bytes", new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), "image/jpeg"],
+    ["0xFF start that is not FF D8 FF", new Uint8Array([0xff, 0x00, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]), "image/jpeg"],
+    ["FF D8 without the third FF", new Uint8Array([0xff, 0xd8, 0x00, 0xe0, 0, 0x10, 0x4a, 0x46]), "image/jpeg"],
     ["type mismatch", PNG, "image/jpeg"],
     ["unsupported type", JPEG, "image/gif"],
     ["empty body", new Uint8Array(0), "image/jpeg"],
@@ -192,6 +194,12 @@ describe("readWrappedImageCore", () => {
     const [row] = await db.select({ count: rateLimits.count }).from(rateLimits)
       .where(eq(rateLimits.key, rateLimitKey("image_read", rateLimitSubject(IP))));
     expect(row?.count).toBe(1);
+  });
+
+  it("sniffs JPEG only from the full FF D8 FF signature", () => {
+    expect(sniffImageType(JPEG)).toBe("image/jpeg");
+    expect(sniffImageType(new Uint8Array([0xff, 0xff, 0xff, 0xff]))).toBeNull();
+    expect(sniffImageType(new Uint8Array([0xff, 0xd8]))).toBeNull();
   });
 
   it("uses the launch capacity limits", () => {

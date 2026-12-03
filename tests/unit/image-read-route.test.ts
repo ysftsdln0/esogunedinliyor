@@ -90,6 +90,31 @@ describe("POST /api/gorsel-oku", () => {
     expect(mocks.readWrappedImageCore).not.toHaveBeenCalled();
   });
 
+  it("returns 413 for a declared content-length over the limit without reading the body", async () => {
+    let pulled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled = true;
+        controller.error(new Error("body must not be read"));
+      },
+    }, { highWaterMark: 0 });
+    const declared = {
+      headers: new Headers({
+        "content-type": "image/jpeg",
+        "content-length": String(MAX_READ_IMAGE_BYTES + 1),
+        origin: "http://localhost",
+      }),
+      body,
+      signal: new AbortController().signal,
+    } as unknown as NextRequest;
+    const response = await POST(declared);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ ok: false, error: { code: "invalid_image" } });
+    expect(pulled).toBe(false);
+    expect(body.locked).toBe(false);
+    expect(mocks.readWrappedImageCore).not.toHaveBeenCalled();
+  });
+
   it("reports a misconfigured reader as server_misconfigured", async () => {
     mocks.getWrappedImageReader.mockImplementation(() => { throw new FakeConfigError("gemini_config"); });
     const response = await POST(request(JPEG));
