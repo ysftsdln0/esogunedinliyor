@@ -1,4 +1,4 @@
-import { readLineBox, readRankDigit, type LineEngines } from "./line-engines";
+import { readLineBox, readRankDigit, type LineEngines, type RankDigitReading } from "./line-engines";
 import type { RgbaImage } from "./line-image";
 import type { LineReading } from "./line-merge";
 import { boxKey, lineKey, type LineReader } from "./refine";
@@ -42,7 +42,7 @@ export async function recognizePagePasses(passes: PagePasses): Promise<ChosenPag
 /** Kırpmaları canlı motorlarla okuyan okuyucu; aynı kutu bir kez okunur */
 export function createLiveLineReader(image: RgbaImage, engines: LineEngines): LineReader {
   const lines = new Map<string, Promise<LineReading | null>>();
-  const digits = new Map<string, Promise<number | null>>();
+  const digits = new Map<string, Promise<RankDigitReading | null>>();
   return {
     readLine(box, bounds) {
       const key = lineKey(box, bounds);
@@ -57,7 +57,7 @@ export function createLiveLineReader(image: RgbaImage, engines: LineEngines): Li
       const key = boxKey(box);
       let pending = digits.get(key);
       if (!pending) {
-        pending = readRankDigit(image, box, engines.tesseract);
+        pending = readRankDigit(image, box, engines);
         digits.set(key, pending);
       }
       return pending;

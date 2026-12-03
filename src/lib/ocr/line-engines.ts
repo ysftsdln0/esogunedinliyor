@@ -31,6 +31,29 @@ export const TESSERACT_RANK_DIGIT_PARAMS = {
   user_defined_dpi: "300",
 } as const;
 
+/**
+ * Aynı kırpmanın beyaz listesiz tek karakter okuması: beyaz liste her lekeyi bir rakama zorlar, bu
+ * okuma ise ancak gerçekten o rakam varsa aynı sonucu verir (bağımsız kanıt).
+ */
+export const TESSERACT_RANK_FREE_PARAMS = {
+  tessedit_pageseg_mode: "10",
+  user_defined_dpi: "300",
+} as const;
+
+/**
+ * Sıra sütunu kırpmasının üç okuması. Sıra yalnız beyaz listeli okuma o rakamı verir VE bağımsız
+ * okumalardan biri (Paddle ya da beyaz listesiz Tesseract) tam olarak aynı tek rakamı okursa
+ * doğrulanmış sayılır.
+ */
+export interface RankDigitReading {
+  /** Beyaz listeli (1–5) tek karakter okuması; güven < 60 ya da rakam değilse `null` */
+  constrained: number | null;
+  /** Beyaz listesiz tek karakter okumasının metni (kırpılmış) */
+  free: string | null;
+  /** Paddle okumasının metni (kırpılmış); Paddle yoksa `null` */
+  paddle: string | null;
+}
+
 interface TesseractBboxLike {
   x0: number;
   y0: number;
@@ -237,18 +260,43 @@ export async function readLineBox(
   };
 }
 
-/** Sıra rakamı kırpmasını tek karakter modunda, yalnız 1–5 beyaz listesiyle okur */
+/**
+ * Sıra rakamı kırpmasını üç kez okur: tek karakter modunda 1–5 beyaz listesiyle, beyaz listesiz ve
+ * (varsa) Paddle ile. Karar `isRankDigitConfirmed` ile verilir.
+ */
 export async function readRankDigit(
   image: RgbaImage,
   box: OcrBbox,
-  recognize: TesseractImageRecognizer,
-): Promise<number | null> {
+  engines: LineEngines,
+): Promise<RankDigitReading | null> {
   const crop = prepareLineCrop(image, box);
   if (!crop) return null;
   const scaled = scaleGrayForTesseract(crop);
-  const data = await recognize(encodeGrayPng(scaled.image), TESSERACT_RANK_DIGIT_PARAMS);
-  const text = data.text.trim();
-  if (!/^[1-5]$/.test(text)) return null;
-  if (!Number.isFinite(data.confidence) || data.confidence < 60) return null;
-  return Number.parseInt(text, 10);
+  const png = encodeGrayPng(scaled.image);
+  const constrainedData = await engines.tesseract(png, TESSERACT_RANK_DIGIT_PARAMS);
+  const freeData = await engines.tesseract(png, TESSERACT_RANK_FREE_PARAMS);
+  let paddle: string | null = null;
+  if (engines.paddle) {
+    try {
+      const input = buildPaddleInput(crop);
+      const out = await engines.paddle.run(input);
+      paddle = decodePaddleCtc(out, engines.paddle.charset, input.width, input.scale)?.text.trim() ?? null;
+    } catch {
+      paddle = null;
+    }
+  }
+  const text = constrainedData.text.trim();
+  const confident = Number.isFinite(constrainedData.confidence) && constrainedData.confidence >= 60;
+  return {
+    constrained: /^[1-5]$/.test(text) && confident ? Number.parseInt(text, 10) : null,
+    free: freeData.text.trim(),
+    paddle,
+  };
+}
+
+/** Sıra yalnız beyaz listeli okuma VE bağımsız bir okuma aynı tek rakamı verirse doğrulanır */
+export function isRankDigitConfirmed(reading: RankDigitReading | null, rank: number): boolean {
+  if (reading === null || reading.constrained !== rank) return false;
+  const digit = String(rank);
+  return reading.paddle === digit || reading.free === digit;
 }

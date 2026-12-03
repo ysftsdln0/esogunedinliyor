@@ -13,7 +13,12 @@ import {
   type OcrPage,
   type ParsedPage,
 } from "@/lib/ocr";
-import type { LineEngines, PaddleRecognizer, TesseractLineData } from "@/lib/ocr/line-engines";
+import type {
+  LineEngines,
+  PaddleRecognizer,
+  RankDigitReading,
+  TesseractLineData,
+} from "@/lib/ocr/line-engines";
 import type { RgbaImage } from "@/lib/ocr/line-image";
 import type { LineReading } from "@/lib/ocr/line-merge";
 import { parsePaddleCharset } from "@/lib/ocr/paddle-runtime";
@@ -76,7 +81,7 @@ export interface ImageRecording {
   file: string;
   passes: OcrPage[];
   lines: Record<string, LineReading | null>;
-  digits: Record<string, number | null>;
+  digits: Record<string, RankDigitReading | null>;
 }
 
 export interface ImageResult {

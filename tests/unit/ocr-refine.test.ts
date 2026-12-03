@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { OcrBbox, ParsedPage } from "@/lib/ocr";
 import type { FieldSource } from "@/lib/ocr/wrapped-parser";
 import type { LineEvidence } from "@/lib/ocr/line-image";
+import type { RankDigitReading } from "@/lib/ocr/line-engines";
 import type { EngineReading, LineReading } from "@/lib/ocr/line-merge";
 import {
   boxKey,
@@ -88,7 +89,10 @@ function both(t: string | null, p: string | null, truth?: string): LineReading {
   };
 }
 
-function reader(lines: Record<string, LineReading | null>, digits: Record<string, number | null> = {}): LineReader {
+function reader(
+  lines: Record<string, LineReading | null>,
+  digits: Record<string, RankDigitReading | null> = {},
+): LineReader {
   return {
     readLine: async (box) => lines[boxKey(box)] ?? null,
     readRankDigit: async (box) => digits[boxKey(box)] ?? null,
@@ -204,11 +208,42 @@ describe("refineParsedPage", () => {
       [boxKey(box(200))]: both("Mavi İstasyon", "Mavi İstasyon"),
       [boxKey(box(300))]: both("Gölge Atölyesi", "Gölge Atölyesi"),
     };
-    const refined = await refineParsedPage(
-      parsed,
-      reader(lines, { "60,200,90,230": 2, "60,300,90,330": 5 }),
-    );
-    expect(refined.topArtists.map((a) => a.confidence)).toEqual(["high", "high", "low"]);
+    const digit = (constrained: number | null, free: string | null, paddle: string | null): RankDigitReading => ({
+      constrained,
+      free,
+      paddle,
+    });
+    const confidences = async (two: RankDigitReading, three: RankDigitReading) =>
+      (await refineParsedPage(parsed, reader(lines, { "60,200,90,230": two, "60,300,90,330": three }))).topArtists.map(
+        (a) => a.confidence,
+      );
+    // Beyaz listeli okuma + Paddle aynı rakam; ikinci satırda beyaz listeli okuma başka rakam
+    expect(await confidences(digit(2, "=", "2"), digit(5, "5", "5"))).toEqual(["high", "high", "low"]);
+    // Beyaz listesiz okuma aynı rakamı verirse de bağımsız kanıt sayılır
+    expect(await confidences(digit(2, "2", null), digit(3, "3", "3"))).toEqual(["high", "high", "high"]);
+  });
+
+  it("does not confirm a rank from the whitelisted digit read alone", async () => {
+    const parsed = page({
+      topArtists: [
+        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), false) },
+        { value: "Mavi İstasyon", confidence: "low", source: src(box(200), true) },
+      ],
+      rankChecks: [{ list: "artists", index: 1, rank: 2, box: { x0: 60, y0: 200, x1: 90, y1: 230 } }],
+    });
+    const lines = {
+      [boxKey(box(100))]: both("Kuzey Rüzgarı", "Kuzey Rüzgarı"),
+      [boxKey(box(200))]: both("Mavi İstasyon", "Mavi İstasyon"),
+    };
+    for (const unconfirmed of [
+      { constrained: 2, free: "=", paddle: "»" },
+      { constrained: 2, free: "2.", paddle: null },
+      { constrained: 2, free: null, paddle: "23" },
+      { constrained: null, free: "2", paddle: "2" },
+    ] satisfies RankDigitReading[]) {
+      const refined = await refineParsedPage(parsed, reader(lines, { "60,200,90,230": unconfirmed }));
+      expect(refined.topArtists[1].confidence, JSON.stringify(unconfirmed)).toBe("low");
+    }
   });
 
   it("minutes need both engines to read the same single number as the page", async () => {

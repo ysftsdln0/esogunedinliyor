@@ -1,3 +1,4 @@
+import { isRankDigitConfirmed, type RankDigitReading } from "./line-engines";
 import type { HorizontalBounds } from "./line-image";
 import { mergeLineReadings, type LineReading, type MergedLine } from "./line-merge";
 import { checkTextSpan, extentToBox, probeBox, type SpanCheck } from "./span-check";
@@ -28,8 +29,8 @@ export interface LineReader {
    * geçemeyeceği yatay sınırlar (ör. sıra sütunu).
    */
   readLine(box: OcrBbox, bounds: HorizontalBounds | null): Promise<LineReading | null>;
-  /** Sıra sütunundaki tek rakamın (1–5) yeniden okuması; okunamazsa `null` */
-  readRankDigit(box: OcrBbox): Promise<number | null>;
+  /** Sıra sütunundaki tek rakamın (1–5) üç yeniden okuması; kırpılamazsa `null` */
+  readRankDigit(box: OcrBbox): Promise<RankDigitReading | null>;
 }
 
 /** Kutu anahtarı (kayıt/oynatma için kararlı) */
@@ -232,13 +233,13 @@ function liftStructural(source: FieldSource | null): FieldSource | null {
 export async function refineParsedPage(page: ParsedPage, reader: LineReader): Promise<ParsedPage> {
   if (page.cardKind === null) return page;
 
-  // Sıra rakamı çıkarımı yapılmış satırlar: rakam tek karakter modunda okunup doğrulanırsa
-  // yerleşim belirsizliği kalkar; aksi halde düşük güven sürer
+  // Sıra rakamı çıkarımı yapılmış satırlar: beyaz listeli tek karakter okuması ve bağımsız bir okuma
+  // (Paddle ya da beyaz listesiz Tesseract) aynı rakamı verirse yerleşim belirsizliği kalkar; aksi
+  // halde sıra çıkarım olarak kalır ve alan düşük güvenlidir
   const confirmedArtists = new Set<number>();
   const confirmedTracks = new Set<number>();
   for (const check of page.rankChecks) {
-    const digit = await reader.readRankDigit(check.box);
-    if (digit !== check.rank) continue;
+    if (!isRankDigitConfirmed(await reader.readRankDigit(check.box), check.rank)) continue;
     (check.list === "artists" ? confirmedArtists : confirmedTracks).add(check.index);
   }
 
