@@ -149,6 +149,57 @@ describe("prepareLineCrop probe region", () => {
     expect(tight?.evidence.context?.bounded).toEqual({ left: true, right: true });
     expect((tight?.evidence.context?.x1 ?? 0) + (tight?.region.x0 ?? 0)).toBe(230);
   });
+
+  it("a soft bound clips the crop but the probe runs past it with an open edge", () => {
+    // Değer kutusu x 100–200, satır y 40–70 (yükseklik 30); sağda x 214–234'te düşmüş kelime
+    const img = image(400, 120, [
+      { x0: 100, y0: 40, x1: 200, y1: 70 },
+      { x0: 214, y0: 40, x1: 234, y1: 70 },
+    ]);
+    const box = { x0: 100, y0: 40, x1: 200, y1: 70 };
+    const soft = prepareLineCrop(img, box, { left: null, right: 205, leftKind: "soft", rightKind: "soft" });
+    const region = soft?.region ?? { x0: 0, x1: 0 };
+    const context = soft?.evidence.context;
+    // Kırpma (okunan) sınırda durur
+    expect(region.x1).toBe(205);
+    // Yoklama (denetlenen) sınırın 1,5 satır yüksekliği ötesine uzanır; kenarı açık kenardır
+    expect((context?.x1 ?? 0) + region.x0).toBe(250);
+    expect(context?.bounded).toEqual({ left: false, right: false });
+    expect(context?.soft).toEqual({ left: null, right: 205 - region.x0 });
+    expect(context?.components.some((c) => c.x0 + region.x0 === 214)).toBe(true);
+    // Aynı sınır kanıtlıysa yoklama sınırda biter
+    const hard = prepareLineCrop(img, box, { left: null, right: 205, leftKind: "soft", rightKind: "hard" });
+    expect((hard?.evidence.context?.x1 ?? 0) + (hard?.region.x0 ?? 0)).toBe(205);
+    expect(hard?.evidence.context?.bounded).toEqual({ left: false, right: true });
+    expect(hard?.evidence.context?.soft).toBeUndefined();
+  });
+});
+
+describe("soft column bounds in the span check", () => {
+  /** `line` okuması, yoklama bölgesinde tahmini sağ sınırla (kırpma çerçevesinde) */
+  const withSoft = (base: LineReading, right: number): LineReading => {
+    const context = base.evidence.context;
+    if (!context) throw new Error("context");
+    return { ...base, evidence: { ...base.evidence, context: { ...context, soft: { left: null, right } } } };
+  };
+
+  it("a value chain crossing a soft bound is incomplete even when every component is explained", () => {
+    // "abcd" x 40–94, tamamı açıklanıyor; tahmini sınır x 90 son harfin içinde
+    const check = checkTextSpan(withSoft(line([]), 90));
+    expect(check).toMatchObject({ complete: false, unexplained: 0, crossesSoftBound: true });
+  });
+
+  it("ink beyond a soft bound within one chain gap of the value makes the field incomplete", () => {
+    // Tahmini sınır x 100 (değerden 6 px sonra); sınırın ötesinde 14 px aralıkla harf
+    const check = checkTextSpan(withSoft(line([letter(108)]), 100));
+    expect(check).toMatchObject({ complete: false, crossesSoftBound: true });
+  });
+
+  it("ink beyond a soft bound farther than one chain gap does not chain", () => {
+    // Harf boyu 30: aralık 34 zincire girmez
+    const check = checkTextSpan(withSoft(line([letter(94 + 34)]), 100));
+    expect(check).toMatchObject({ complete: true, crossesSoftBound: false });
+  });
 });
 
 describe("open and bounded probe edges", () => {

@@ -386,5 +386,103 @@
       "minutes": 23079,
       "topGenre": "Synth Folk"
     }
+  ],
+  "spanBoundLines": {
+    "file": "tr-span-soft-bound-lines.png",
+    "rows": [
+      "NOVA KIRAN TEPE",
+      "NOVA KIRANLIK",
+      "NOVA KIRAN",
+      "Deniz Aksoy Band",
+      "Deniz Aksoy"
+    ]
+  },
+  "tailGrids": [
+    {
+      "file": "en-summary-grid-tail-space.png",
+      "topArtists": [
+        "Liman Ayaz",
+        "NOVA KIRAN I",
+        "Ilgaz",
+        "Dalga Sevda",
+        "Okyanus"
+      ],
+      "tail": "NOVA KIRAN I",
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk",
+      "gap": 6
+    },
+    {
+      "file": "en-summary-grid-tail-letter.png",
+      "topArtists": [
+        "Liman Ayaz",
+        "NOVA KIRANI",
+        "Ilgaz",
+        "Dalga Sevda",
+        "Okyanus"
+      ],
+      "tail": "NOVA KIRANI",
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk",
+      "gap": 6
+    }
   ]
 }

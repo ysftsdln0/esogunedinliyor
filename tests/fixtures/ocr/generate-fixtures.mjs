@@ -617,6 +617,70 @@ function renderSummaryGrid(data) {
   </body></html>`;
 }
 
+/**
+ * Tek satırlık değerler (sütun sınırı denetimi): her satır ayrı, aynı yazı tipi ve sol kenarla. Kısa
+ * satırlar ("NOVA KIRAN", "Deniz Aksoy") uzun satırların başıyla aynı glif konumlarındadır: testte
+ * sayfa geçişinin düşürdüğü kuyruğun konumunu ölçmek için kullanılır.
+ */
+function renderSpanBoundLines(data) {
+  const rows = data.rows
+    .map((text, idx) => `<div class="row" style="top:${220 + idx * 150}px">${escapeHtml(text)}</div>`)
+    .join("\n");
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: #1F1D1D; color: #F2958D; position: relative; }
+    .row { position: absolute; left: 80px; font-size: 56px; font-weight: 700; white-space: nowrap; }
+  </style></head>
+  <body>
+    ${rows}
+  </body></html>`;
+}
+
+/**
+ * İki sütunlu özet ızgarası, büyük satırlar (64 px): sol sütunun en uzun satırı (`tail`) sağ sütunun
+ * sıra rakamından `gap` px önce biter. Testte sayfa geçişi bu satırın kuyruğunu düşürmüş ve sağ
+ * sütunun bir satır kutusu bir kırıntıyla sola taşmış gibi değiştirilir; tahmini sütun kenarı kuyruğun
+ * önündeki boşluğa düşer.
+ */
+function renderTailGrid(data) {
+  const left = data.topArtists
+    .map((name, idx) => `<div class="row L" style="top:${1080 + idx * 96}px"><span class="rank">${idx + 1}</span>${escapeHtml(name)}</div>`)
+    .join("\n");
+  const right = data.topTracks
+    .map((track, idx) => `<div class="row R" style="top:${1080 + idx * 96}px"><span class="rank">${idx + 1}</span>${escapeHtml(track.title)}</div>`)
+    .join("\n");
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: #1F1D1D; color: #F2958D; position: relative; }
+    .h { position: absolute; font-size: 32px; font-weight: 400; white-space: nowrap; }
+    .row { position: absolute; left: 60px; font-size: 64px; font-weight: 700; white-space: nowrap; }
+    .rank { display: inline-block; width: 62px; }
+    .big { position: absolute; font-size: 76px; font-weight: 800; letter-spacing: -2px; }
+    .cover { position: absolute; left: 162px; top: 105px; width: 756px; height: 756px; background: #777777; }
+    footer { position: absolute; bottom: 50px; right: 66px; font-size: 40px; font-weight: 700; }
+  </style></head>
+  <body>
+    <div class="cover"></div>
+    <div class="h" style="left:60px;top:1010px">${escapeHtml(data.headings[0])}</div>
+    ${left}
+    <div class="h R" style="top:1010px">${escapeHtml(data.headings[1])}</div>
+    ${right}
+    <div class="h" style="left:60px;top:1600px">${escapeHtml(data.headings[2])}</div>
+    <div class="big" style="left:60px;top:1650px">${escapeHtml(data.minutesText)}</div>
+    <div class="h R" style="top:1600px">${escapeHtml(data.headings[3])}</div>
+    <div class="big R" style="top:1650px">${escapeHtml(data.topGenre)}</div>
+    <footer>SPOTIFY.COM/WRAPPED</footer>
+    <script>
+      (() => {
+        const end = Math.max(...[...document.querySelectorAll(".L")].map((el) => el.getBoundingClientRect().right));
+        for (const el of document.querySelectorAll(".R")) el.style.left = Math.round(end + ${data.gap}) + "px";
+      })();
+    </script>
+  </body></html>`;
+}
+
 const FIXTURES = [
   { file: EXPECTED.trTopArtists.file, html: renderTrTopArtists() },
   { file: EXPECTED.trTopSongs.file, html: renderTrTopSongs() },
@@ -634,6 +698,8 @@ const FIXTURES = [
   { file: EXPECTED.trForArtists.file, html: renderTrForArtists() },
   { file: EXPECTED.trInappSummary.file, html: renderTrInappSummary() },
   ...EXPECTED.summaryGrids.map((grid) => ({ file: grid.file, html: renderSummaryGrid(grid) })),
+  { file: EXPECTED.spanBoundLines.file, html: renderSpanBoundLines(EXPECTED.spanBoundLines) },
+  ...EXPECTED.tailGrids.map((grid) => ({ file: grid.file, html: renderTailGrid(grid) })),
 ];
 
 // İsteğe bağlı dosya adı argümanları yalnız o fikstürleri yeniden üretir:

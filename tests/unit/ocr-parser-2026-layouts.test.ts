@@ -127,6 +127,24 @@ describe("2026 card layouts", () => {
     expect(draft.topArtists[1]?.value).toBe("MaviIstasyon");
   });
 
+  it("a list row whose page text glues the rank to the name ('2HAYALE DALDIM') parses as rank 2 without the digit", () => {
+    const list: OcrPage = {
+      width: 1080,
+      height: 1920,
+      lines: [
+        line("En çok dinlediğin sanatçılar", 200, { x0: 60, x1: 700, height: 50 }),
+        line("1 Kuzey Ayaz", 400, { x1: 400, height: 30 }),
+        line("2HAYALE DALDIM", 480, { x1: 400, height: 30 }),
+        line("3 Mavi Ada", 560, { x1: 400, height: 30 }),
+        line("4 Sarı Liman", 640, { x1: 400, height: 30 }),
+        line("5 Akşam Yeli", 720, { x1: 400, height: 30 }),
+      ],
+    };
+    const page = parseWrappedPage(list);
+    expect(page.topArtists[1].value).toBe("HAYALE DALDIM");
+    expect(page.topArtists.map((item) => item.value)).toEqual(["Kuzey Ayaz", "HAYALE DALDIM", "Mavi Ada", "Sarı Liman", "Akşam Yeli"]);
+  });
+
   it("infers a missing rank digit from the row position at low confidence and asks for a digit re-read", () => {
     const page = inAppSummary();
     page.lines = page.lines.map((l) =>

@@ -245,6 +245,33 @@ describe("parseWrappedOcr", () => {
     expect(draft.minutes).toEqual({ value: 34820, confidence: "low" });
     expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "low" });
   });
+
+  it("splits a merged two-column row by its word boxes and keeps it eligible for HIGH", () => {
+    // Kelime kutuları (x0, x1) verilen satır; metin kelimeler arasında sütun boşluğuyla birleşir
+    const wordLine = (y: number, parts: readonly [string, number, number][], gap = "      ", height = 32): OcrLine => {
+      const words = parts.map(([text, x0, x1]) => ({ text, confidence: 92, bbox: { x0, y0: y, x1, y1: y + height } }));
+      const half = parts.findIndex(([, x0]) => x0 >= 500);
+      const text = `${parts.slice(0, half).map(([t]) => t).join(" ")}${gap}${parts.slice(half).map(([t]) => t).join(" ")}`;
+      return { text, confidence: 92, bbox: { x0: parts[0][1], y0: y, x1: parts[parts.length - 1][2], y1: y + height }, words };
+    };
+    const page: OcrPage = {
+      width: 1080,
+      height: 1920,
+      lines: [
+        line("Minutes Listened", 660, { x0: 70, x1: 330 }),
+        line("Top Genre", 660, { x0: 560, x1: 720 }),
+        wordLine(750, [
+          ["34,820", 70, 230],
+          ["Indie", 560, 660],
+          ["Pop", 672, 740],
+        ], "               ", 54),
+      ],
+    };
+    const draft = parseWrappedOcr([page]);
+    expect(draft.minutes).toEqual({ value: 34820, confidence: "high" });
+    expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "high" });
+  });
+
   it("refuses confident minutes when competing bare numbers include larger 2026 and 100", () => {
     const page: OcrPage = {
       lines: [

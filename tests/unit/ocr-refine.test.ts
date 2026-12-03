@@ -468,3 +468,97 @@ describe("refine helpers", () => {
     expect(minutesValuesInText("42,l8O")).not.toContain(42180);
   });
 });
+
+describe("soft column bounds in refinement", () => {
+  it("widening never reads past a soft bound: the field stays LOW and no wider crop is requested", async () => {
+    const narrow = partialRight("KUZEY TEPE", "KUZEY");
+    // Alan kutusu kırpma çerçevesindeki satır kutusuyla aynı genişlikte; tahmini sınır kutunun 4 px sağında
+    const lineBox = narrow.evidence.lineBox;
+    const fieldBox: OcrBbox = { x0: 100, y0: 100, x1: 100 + lineBox.x1 - lineBox.x0, y1: 130 };
+    const soft = fieldBox.x1 + 4;
+    const parsed = page({
+      cardKind: "summary",
+      topArtists: [
+        {
+          value: "KUZEY",
+          confidence: "low",
+          source: { ...src(fieldBox, "none"), bounds: { left: null, right: soft, leftKind: "soft", rightKind: "soft" } },
+        },
+      ],
+    });
+    const span = checkTextSpan(narrow);
+    expect(span.complete).toBe(false);
+    const unclipped = extentToBox(fieldBox, narrow.evidence, span.extent);
+    expect(unclipped.x1).toBeGreaterThan(soft);
+    const requested: OcrBbox[] = [];
+    const lines: Record<string, LineReading> = {
+      [boxKey(fieldBox)]: narrow,
+      // Sınırın ötesini okuyan geniş kırpma tam ve iki motorda aynı olurdu
+      [boxKey(unclipped)]: both("KUZEY TEPE", "KUZEY TEPE"),
+    };
+    const tracking: LineReader = {
+      readLine: async (b) => {
+        requested.push(b);
+        return lines[boxKey(b)] ?? null;
+      },
+      readRankDigit: async () => null,
+    };
+    const refined = await refineParsedPage(parsed, tracking);
+    expect(refined.topArtists[0]).toMatchObject({ value: "KUZEY", confidence: "low" });
+    for (const b of requested) expect(b.x1, boxKey(b)).toBeLessThanOrEqual(soft);
+  });
+});
+
+describe("rank-like and symbol tokens after the first word", () => {
+  const artistPage = (value: string) =>
+    page({ cardKind: "summary", topArtists: [{ value, confidence: "high", source: src(box(100), "none") }] });
+
+  it.each(["KUZEY 2HAYALE", "KUZEY 3EF", "KUZEY (3) EF", "KUZEY 3: EF", "KUZEY • EF", "KUZEY ♪ EF"])(
+    "'%s' read the same by the page and both engines is never HIGH",
+    async (value) => {
+      const refined = await refineParsedPage(artistPage(value), reader({ [boxKey(box(100))]: both(value, value) }));
+      expect(refined.topArtists[0]).toMatchObject({ value, confidence: "low" });
+    },
+  );
+
+  it.each(["2hayale", "3ef", "3.ef", "3-Ef", "|3Ef", "(3)Ef", "#3ef"])(
+    "a widened read that adds '%s' is rejected",
+    async (added) => {
+      const parsed = page({
+        cardKind: "summary",
+        topArtists: [{ value: "KUZEY", confidence: "low", source: src(box(100), "none") }],
+      });
+      const narrow = partialRight(`KUZEY ${added}`, "KUZEY");
+      const span = checkTextSpan(narrow);
+      expect(span.complete).toBe(false);
+      const wideBox = extentToBox(box(100), narrow.evidence, span.extent);
+      const wide = `KUZEY ${added}`;
+      expect(addsRankOrSymbolToken("KUZEY", wide)).toBe(true);
+      const refined = await refineParsedPage(
+        parsed,
+        reader({ [boxKey(box(100))]: narrow, [boxKey(wideBox)]: both(wide, wide) }),
+      );
+      expect(refined.topArtists[0]).toMatchObject({ value: "KUZEY", confidence: "low" });
+    },
+  );
+
+  it("controls stay HIGH-eligible: a trailing bare digit ('Maroon 5') and a first-token '2Pac'", async () => {
+    for (const value of ["Maroon 5", "2Pac", "2Pac Ekibi"]) {
+      const refined = await refineParsedPage(artistPage(value), reader({ [boxKey(box(100))]: both(value, value) }));
+      expect(refined.topArtists[0], value).toMatchObject({ value, confidence: "high" });
+    }
+    // Rakamsız düz kelime eklemek serbest (düşmüş kelimeyi geri almak genişletmenin amacıdır)
+    expect(addsRankOrSymbolToken("Genea", "Nu Genea")).toBe(false);
+  });
+
+  it("a crop that reads the row's glued rank digit back into the value ('2HAYALE DALDIM') is never HIGH", async () => {
+    // Ayrıştırıcı sıra önekini ayırdı ("HAYALE DALDIM"); kırpma satırın rakamını da gördü
+    const parsed = page({ topArtists: [{ value: "HAYALE DALDIM", confidence: "high", source: src(box(100), "none") }] });
+    for (const crop of ["2HAYALE DALDIM", "2hayale daldim"]) {
+      const refined = await refineParsedPage(parsed, reader({ [boxKey(box(100))]: both(crop, crop) }));
+      expect(refined.topArtists[0].confidence, crop).toBe("low");
+    }
+    const clean = await refineParsedPage(parsed, reader({ [boxKey(box(100))]: both("HAYALE DALDIM", "HAYALE DALDIM") }));
+    expect(clean.topArtists[0]).toMatchObject({ value: "HAYALE DALDIM", confidence: "high" });
+  });
+});

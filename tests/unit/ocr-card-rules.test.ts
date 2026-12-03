@@ -91,6 +91,18 @@ describe("plausibility gate (lowers or empties, never rewrites)", () => {
     expect(name("...!")).toBe("reject");
     expect(name("Swipe for more...")).toBe("reject");
   });
+
+  it("names: a rank-like or lone symbol token after the first word is low; a trailing bare digit is not", () => {
+    for (const value of ["KUZEY 2HAYALE", "KUZEY 3EF", "KUZEY (3) EF", "KUZEY 3: EF", "KUZEY • EF", "KUZEY ♪ EF", "KUZEY (3)", "KUZEY 2HAYALE DALDIM"]) {
+      expect(name(value), value).toBe("low");
+    }
+    // Bilinen bedel: ilk konumda olmayan "2Pac", "4x4", "1st", "3D" düşük güvenli
+    for (const value of ["Ekip 2Pac", "Yol 4x4", "Gece 1st", "Film 3D"]) expect(name(value), value).toBe("low");
+    expect(name("Maroon 5")).toBe("ok");
+    expect(name("2Pac")).toBe("ok");
+    expect(name("Lale 21 Kuzey")).toBe("ok");
+    expect(name("Lale 7 Kuzey")).toBe("ok");
+  });
 });
 
 describe("truncation canon", () => {
