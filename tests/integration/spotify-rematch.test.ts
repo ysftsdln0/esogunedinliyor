@@ -10,7 +10,8 @@ import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import {
-  BASE_NOW, resetUploadTables, stubUploadEnv, submitContext, submitInput, unavailableCatalogStub,
+  BASE_NOW, WRAPPED_CREDIT_TRACKS, resetUploadTables, spotifyCreditCatalog, stubUploadEnv, submitContext, submitInput,
+  unavailableCatalogStub,
 } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
@@ -171,6 +172,26 @@ describe("covers:backfill Spotify re-match", () => {
     // `--retry-not-found`: işaretli satırlar yeniden aranır.
     const retried = await rematchSpotify(db, catalog, { now: LATER, retryChecked: true });
     expect(retried).toEqual({ candidates: 3, matched: 0, notFound: 3, conflicts: 0, errors: 0, notAttempted: 0 });
+  });
+
+  it("matches tracks the old rule rejected when re-run with --retry-not-found", async () => {
+    await submitLegacy(0, { topTracks: WRAPPED_CREDIT_TRACKS });
+    // Eski kural bu iki şarkıyı reddedip işaretlemişti; sanatçılar zaten eşleşmiş olsun.
+    await rematchSpotify(db, mockCatalog, { now: BASE_NOW });
+    await db.update(tracks).set({ spotifyId: null, imageUrl: null, spotifyCheckedAt: BASE_NOW });
+    const catalog = spyCatalog(spotifyCreditCatalog);
+
+    expect(await rematchSpotify(db, catalog, { now: LATER })).toMatchObject({ candidates: 0 });
+    expect(catalog.searchTrack).not.toHaveBeenCalled();
+
+    const retried = await rematchSpotify(db, catalog, { now: LATER, retryChecked: true });
+    expect(retried).toEqual({ candidates: 2, matched: 2, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0 });
+    expect(catalog.searchTrack.mock.calls.sort()).toEqual([["It's Up", "Drake, Young Thug, 21 Savage"], ["muamma", "Lil Zey"]]);
+    const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId, imageUrl: tracks.imageUrl }).from(tracks);
+    expect(rows.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
+      { title: "It's Up (feat. Young Thug & 21 Savage)", spotifyId: "sp-its-up", imageUrl: expect.stringMatching(/^https:\/\/i\.scdn\.co\/image\//) },
+      { title: "muamma - ulubatlı", spotifyId: "sp-muamma", imageUrl: expect.stringMatching(/^https:\/\/i\.scdn\.co\/image\//) },
+    ]);
   });
 
   it("leaves unreachable rows unstamped for the next run and stops after consecutive errors", async () => {
