@@ -53,15 +53,24 @@ async function KvkkBody() {
           2. Hangi Verileri İşliyoruz?
         </h2>
         <p className="text-sm leading-relaxed text-ink/85">
-          {SITE.name} hesapsız ve e-postasız çalışır. Ad-soyad, e-posta adresi,
-          öğrenci numarası, telefon veya Spotify hesap bilgisi{" "}
-          <strong className="font-semibold text-ink">toplanmaz</strong>.
-          Yalnızca aşağıdaki veriler işlenir:
+          {SITE.name} hesapsız ve e-postasız çalışır. E-posta adresi, öğrenci
+          numarası, telefon veya Spotify hesap bilgisi{" "}
+          <strong className="font-semibold text-ink">toplanmaz</strong>. Adın
+          ve soyadın yalnızca kendin yazarsan işlenir. Yalnızca aşağıdaki
+          veriler işlenir:
         </p>
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink/85">
           <li>
             <strong className="font-semibold text-ink">Fakülte ve sınıf:</strong>{" "}
             Seçtiğin fakülte (zorunlu) ve sınıf düzeyi (isteğe bağlı).
+          </li>
+          <li data-testid="kvkk-person-name">
+            <strong className="font-semibold text-ink">Ad ve soyad (isteğe bağlı):</strong>{" "}
+            Formun ilk adımında yazarsan adın ve soyadın. Boş bırakabilirsin;
+            gönderimin yine kaydedilir. Ad ve soyad yalnızca yönetim panelinde,
+            yetkili yöneticiye görünür; kişisel kartında, paylaşım görselinde,
+            kampüs istatistiklerinde ve hikâyede yer almaz, başka hiçbir yere
+            aktarılmaz.
           </li>
           <li>
             <strong className="font-semibold text-ink">Onayladığın müzik verisi:</strong>{" "}
@@ -114,7 +123,8 @@ async function KvkkBody() {
         <p className="mt-2 text-sm leading-relaxed text-ink/90">
           Ekran görüntülerin cihazından çıkmaz; tarayıcında okunur ve sunucuya
           gönderilmez. Sunucuya yalnızca formda onayladığın sanatçı/şarkı
-          adları, dakika, tür, fakülte ve sınıf gelir; bunlarla birlikte
+          adları, dakika, tür, fakülte, sınıf ve yazdıysan adın ve soyadın
+          gelir; bunlarla birlikte
           yalnızca giriş yöntemi ve düzeltilen alan sayısı kaydedilir. İstersen
           hiç görsel seçmeden tüm alanları elle de girebilirsin.
         </p>
@@ -133,6 +143,11 @@ async function KvkkBody() {
             açıklamadan gösterir.
           </li>
           <li>Katılımcıya kendi özet kartını ve paylaşım görselini sunmak.</li>
+          <li>
+            İsteğe bağlı ad ve soyadı yalnızca yönetim panelinde, gönderimi
+            yöneticinin tanıyabilmesi için (ör. silme veya düzeltme talebinde
+            doğru kaydı bulmak) kullanmak.
+          </li>
           <li>
             Tekrarlı yüklemeleri, bot trafiğini ve sıralama manipülasyonunu
             önlemek.
@@ -168,7 +183,7 @@ async function KvkkBody() {
             yalnızca yazım birliği sağlamak ve kapak görseli bulmak için
             sunucumuz tarafından Spotify Web API’de aranır. Bu istek
             tarayıcından değil sunucumuzdan gider ve yalnızca sanatçı/şarkı
-            adlarını taşır; fakülte, sınıf, dakika, IP adresin veya sana özgü
+            adlarını taşır; adın-soyadın, fakülte, sınıf, dakika, IP adresin veya sana özgü
             başka bir bilgi Spotify’a gönderilmez.
           </li>
           <li>
@@ -218,9 +233,11 @@ async function KvkkBody() {
             <strong className="font-semibold text-ink">
               Onaylanan gönderimler ve içerik parmak izleri:
             </strong>{" "}
-            Kişisel kart verileri, giriş yöntemi, bağlantı özeti ve içerik
-            parmak izi gönderimle birlikte tutulur ve oluşturulduktan 365 gün
-            sonra saatlik temizlikte silinir. Kampüs istatistikleri kalan
+            Kişisel kart verileri, isteğe bağlı ad ve soyad, giriş yöntemi,
+            bağlantı özeti ve içerik parmak izi gönderimle birlikte tutulur ve
+            oluşturulduktan 365 gün sonra saatlik temizlikte silinir. Gönderim
+            daha önce silinirse (ör. silme talebinde) ad ve soyad da onunla
+            birlikte hemen silinir. Kampüs istatistikleri kalan
             gönderimlerden yeniden hesaplanır.
           </li>
           <li>
@@ -290,7 +307,7 @@ async function KvkkBody() {
             </span>{" "}
             üzerinden iletişime geçebilirsin. Kendi gönderiminin silinmesini
             istersen kişisel kart bağlantını paylaşman kaydın bulunması için
-            yeterlidir.
+            yeterlidir; formda adını yazdıysan adınla da başvurabilirsin.
           </p>
         ) : (
           <p className="mt-3 text-sm leading-relaxed text-paper/80">

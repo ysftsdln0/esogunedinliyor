@@ -97,4 +97,16 @@ describe("scheduled data retention", () => {
     expect(await db.select().from(submissionArtists)).toEqual([]);
     expect(await db.select().from(submissionTracks)).toEqual([]);
   });
+
+  it("deletes the optional submitter name together with the year-old submission", async () => {
+    const template = { facultyId: "fen", minutes: 1000, entryMethod: "manual" as const };
+    await db.insert(submissions).values([
+      { ...template, tokenHash: randomBytes(32), firstName: "Saklamaz", lastName: "Süreaşan", createdAt: ago(365 * day) },
+      { ...template, tokenHash: randomBytes(32), firstName: "Kalır", lastName: null, createdAt: ago(365 * day - 1) },
+    ]);
+
+    await cleanupExpiredData(db, now);
+    expect(await db.select({ firstName: submissions.firstName, lastName: submissions.lastName }).from(submissions))
+      .toEqual([{ firstName: "Kalır", lastName: null }]);
+  });
 });

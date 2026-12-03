@@ -167,6 +167,13 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByText(/Turnstile|\(ABD\)/)).toHaveCount(0);
     await expect(page.getByText(/Okuma taslakları|algısal/)).toHaveCount(0);
     await expect(page.getByText(/KVKK Madde 11/)).toBeVisible();
+    // İsteğe bağlı ad-soyad: amaç, görünürlük ve saklama süresi.
+    const personName = page.getByTestId("kvkk-person-name");
+    await expect(personName).toContainText("Ad ve soyad (isteğe bağlı)");
+    await expect(personName).toContainText("yalnızca yönetim panelinde");
+    await expect(page.getByText(/gönderimi\s+yöneticinin tanıyabilmesi için/)).toBeVisible();
+    await expect(page.getByText(/isteğe bağlı ad ve soyad, giriş yöntemi/)).toBeVisible();
+    await expect(page.getByText(/Ad-soyad, e-posta adresi/)).toHaveCount(0);
   });
 
   test("/yukle 360px mobilde adım etiketlerini kesmez, doğrulama kutusu taşmaz ve odak taşır", async ({

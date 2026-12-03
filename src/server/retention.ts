@@ -16,8 +16,8 @@ type DeleteDb = Pick<Db, "execute" | "delete">;
 /**
  * Gönderim silmenin tek yolu (saklama işi ve panelden kalıcı silme). Çağıran bunu
  * bir transaction içinde çalıştırmalıdır. Sıralar (`submission_artists`,
- * `submission_tracks`) ON DELETE CASCADE ile, token özeti ve içerik parmak izi
- * satırla birlikte silinir; ardından hiçbir gönderimin başvurmadığı kapaklar
+ * `submission_tracks`) ON DELETE CASCADE ile; token özeti, içerik parmak izi ve
+ * isteğe bağlı ad / soyad satırla birlikte silinir; ardından hiçbir gönderimin başvurmadığı kapaklar
  * (`cover_images`) temizlenir. Sanatçı/şarkı katalog satırları (`artists`,
  * `tracks`) kişisel veri olmadığı için kalır.
  */
