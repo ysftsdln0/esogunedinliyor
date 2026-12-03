@@ -5,7 +5,9 @@ import { OcrStep, type SelectedImageStatus } from "@/components/upload/OcrStep";
 import { loadAltcha } from "@/components/upload/altcha-loader";
 import {
   BROWSER_READ_RUN_DEPS,
+  abortReadRun,
   NOTHING_READ_ERROR,
+  READ_CONCURRENCY,
   readStopError,
   resetReadingImages,
   runImageRead,
@@ -414,6 +416,59 @@ describe("read run: fatal error", () => {
     expect(run.statuses.get("img-c")).toBe("reading");
     const badges = images.map((item) => ({ status: run.statuses.get(item.id) ?? ("pending" as const) }));
     expect(resetReadingImages(badges).map((item) => item.status)).toEqual(["pending", "pending", "pending", "pending"]);
+  });
+});
+
+describe("abortReadRun (cancel, “← Geri”, a new read)", () => {
+  it("does nothing when no read is running", () => {
+    const resetBadges = vi.fn();
+    const ref: { current: AbortController | null } = { current: null };
+    abortReadRun(ref, resetBadges);
+    expect(resetBadges).not.toHaveBeenCalled();
+    expect(ref.current).toBeNull();
+  });
+
+  it("stops the running read and returns its “Okunuyor…” badges to waiting", async () => {
+    const readable = page({ topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 });
+    const images = ["a", "b", "c", "d"].map((name) => image(`img-${name}`, `${name}.jpg`));
+    let markInFlight: () => void = () => undefined;
+    const inFlight = new Promise<void>((resolve) => {
+      markInFlight = resolve;
+    });
+    let sent = 0;
+    const run = observedRun(images, new Map(), {
+      ...fakeReader({}).deps,
+      read: (blob, signal) => {
+        sent += 1;
+        if ((blob as File).name === "a.jpg") return Promise.resolve({ ok: true, data: { page: readable } });
+        if (sent === READ_CONCURRENCY + 1) markInFlight();
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new DOMException("iptal", "AbortError")));
+        });
+      },
+    });
+    // `UploadFlow`taki `ocrAbortRef`: süren okumanın denetimi.
+    const ref: { current: AbortController | null } = { current: run.controller };
+    const outcome = run.outcome();
+    await inFlight;
+
+    const badges = () => images.map((item) => run.statuses.get(item.id) ?? ("pending" as const));
+    expect(badges()).toEqual(["done", "reading", "reading", "reading"]);
+
+    let shown = badges().map((status) => ({ status }));
+    abortReadRun(ref, () => {
+      shown = resetReadingImages(shown);
+    });
+
+    expect(run.controller.signal.aborted).toBe(true);
+    expect(ref.current).toBeNull();
+    expect(await outcome).toEqual({ kind: "stopped" });
+    expect(shown.map((item) => item.status)).toEqual(["done", "pending", "pending", "pending"]);
+
+    // İkinci çağrı (ör. iptalden sonra "← Geri") rozetlere yeniden dokunmaz.
+    const resetBadges = vi.fn();
+    abortReadRun(ref, resetBadges);
+    expect(resetBadges).not.toHaveBeenCalled();
   });
 });
 

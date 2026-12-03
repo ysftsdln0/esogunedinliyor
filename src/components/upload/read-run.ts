@@ -224,6 +224,19 @@ export function resetReadingImages<T extends { status: SelectedImageStatus }>(it
   return items.map((item) => (item.status === "reading" ? { ...item, status: "pending" } : item));
 }
 
+/**
+ * Süren okumayı durdurur (iptal, "← Geri", yeni okuma): denetimi iptal edip bırakır,
+ * yarım kalan rozetleri `resetBadges` ile "Bekliyor"a döndürür (bkz. `resetReadingImages`).
+ * Süren okuma yoksa hiçbir şey yapmaz; rozetler bir önceki okumanın sonucunda kalır.
+ */
+export function abortReadRun(run: { current: AbortController | null }, resetBadges: () => void): void {
+  const controller = run.current;
+  if (controller === null) return;
+  controller.abort();
+  run.current = null;
+  resetBadges();
+}
+
 export const NOTHING_READ_ERROR =
   "Seçilen görsellerde Spotify Wrapped kartı okunamadı. Daha net bir ekran görüntüsü seçip tekrar dene.";
 
