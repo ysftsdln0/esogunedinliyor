@@ -144,7 +144,8 @@ export interface GeminiConfig {
 
 /**
  * Sunucu tarafı görsel okuma (Google Gemini API) ayarları. `GEMINI_API_KEY` boşsa
- * `null` döner ve görsel okuma kapalıdır (öğrenci elle girer). Anahtar yalnızca
+ * `null` döner ve görsel okuma kapalıdır (öğrenci "okuma kullanılamıyor" görür;
+ * elle giriş yoktur). Anahtar yalnızca
  * sunucu modüllerinde okunur; istemciye, günlüğe veya hata mesajına girmez.
  *
  * - `GEMINI_MODEL`: varsayılan `DEFAULT_GEMINI_MODEL`; URL yoluna girdiği için

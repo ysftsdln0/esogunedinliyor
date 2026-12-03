@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import type { ChangeEvent, DragEvent, RefObject } from "react";
 import { EqualizerBars } from "@/components/story/StoryDecor";
 import * as ui from "@/components/upload/ui";
 import { WrappedCardExamples } from "@/components/upload/WrappedCardExamples";
-import { ACCEPTED_IMAGE_TYPES, MAX_IMAGES } from "@/lib/upload-contract";
+import { ACCEPTED_IMAGE_TYPES, ERROR_MESSAGES, MAX_IMAGES } from "@/lib/upload-contract";
 
 export type SelectedImageStatus =
   | "pending"
@@ -34,8 +35,13 @@ export interface OcrProgressSummary {
 
 interface OcrStepProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
-  /** Sunucuda görsel okuma yapılandırılmamışsa yalnızca elle giriş sunulur. */
+  /**
+   * Sunucuda görsel okuma yapılandırılmış mı? Değilse "okuma kullanılamıyor"
+   * durumu gösterilir; elle giriş yoktur.
+   */
   imageReadEnabled: boolean;
+  /** Okumanın yeniden açılıp açılmadığı sunucudan yeniden soruluyor. */
+  readAvailabilityChecking: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
   images: SelectedImageItem[];
   dragActive: boolean;
@@ -53,7 +59,8 @@ interface OcrStepProps {
   onClearImages: () => void;
   onRunOcr: () => void;
   onCancelOcr: () => void;
-  onStartManual: () => void;
+  /** Görsel okumanın açılıp açılmadığını sunucudan yeniden sorar. */
+  onRetryReadAvailability: () => void;
   onBack: () => void;
 }
 
@@ -124,6 +131,7 @@ function statusBadgeMeta(item: SelectedImageItem): {
 export function OcrStep({
   headingRef,
   imageReadEnabled,
+  readAvailabilityChecking,
   fileInputRef,
   images,
   dragActive,
@@ -141,7 +149,7 @@ export function OcrStep({
   onClearImages,
   onRunOcr,
   onCancelOcr,
-  onStartManual,
+  onRetryReadAvailability,
   onBack,
 }: OcrStepProps) {
   const hasReadableImages = images.some((item) => item.status !== "heic");
@@ -160,10 +168,17 @@ export function OcrStep({
           >
             Wrapped’ın
           </h1>
-          <p className={ui.lead}>
-            Wrapped bilgilerini elle gir. Sonraki adımda Wrapped kartlarındaki
-            sanatçıları, şarkıları, dakikanı ve türünü yazacaksın.
-          </p>
+        </div>
+
+        <div
+          role="alert"
+          data-testid="read-unavailable-notice"
+          className={`${ui.noticeTone.warn} flex items-start gap-2.5 p-4! text-sm`}
+        >
+          <span className="mt-0.5 text-warn">
+            <WarningIcon />
+          </span>
+          <p className="font-semibold leading-snug">{ERROR_MESSAGES.read_unavailable}</p>
         </div>
 
         <div className={`flex flex-wrap items-center justify-between gap-3 ${ui.divider}`}>
@@ -174,13 +189,22 @@ export function OcrStep({
           >
             ← Geri
           </button>
-          <button
-            type="button"
-            onClick={onStartManual}
-            className={ui.primaryButton}
-          >
-            Elle gireceğim
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/"
+              className={ui.secondaryButton}
+            >
+              Ana sayfaya dön
+            </Link>
+            <button
+              type="button"
+              disabled={readAvailabilityChecking}
+              onClick={onRetryReadAvailability}
+              className={ui.primaryButton}
+            >
+              {readAvailabilityChecking ? "Kontrol ediliyor…" : "Tekrar dene"}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -205,8 +229,8 @@ export function OcrStep({
         </h1>
         <p className={ui.lead}>
           Wrapped’ının özet kartının ekran görüntüsünü seç; okunan bilgiler bir
-          sonraki adıma doldurulur. İstersen görsel seçmeden elle de
-          girebilirsin.
+          sonraki adıma doldurulur. Görsellerden okunamayan alanları orada
+          tamamlayabilirsin.
         </p>
       </div>
 
@@ -425,8 +449,7 @@ export function OcrStep({
         >
           <p className="font-semibold">Görsel okuma iptal edildi.</p>
           <p className="text-xs text-cream/80">
-            Seçtiğin görselleri tekrar okuyabilir, farklı görsel seçebilir veya
-            bilgilerini elle girebilirsin.
+            Seçtiğin görselleri tekrar okuyabilir ya da farklı görsel seçebilirsin.
           </p>
           <div className="flex flex-wrap gap-2">
             {hasReadableImages && (
@@ -440,10 +463,10 @@ export function OcrStep({
             )}
             <button
               type="button"
-              onClick={onStartManual}
+              onClick={onPickReplace}
               className={ui.smallSecondaryButton}
             >
-              Elle gir
+              Farklı görsel seç
             </button>
           </div>
         </div>
@@ -478,13 +501,14 @@ export function OcrStep({
             >
               Farklı görsel seç
             </button>
-            <button
-              type="button"
-              onClick={onStartManual}
-              className={ui.smallAccentButton}
-            >
-              Bilgileri elle gir
-            </button>
+            {ocrError.code === "read_unavailable" && (
+              <Link
+                href="/"
+                className={ui.smallSecondaryButton}
+              >
+                Ana sayfaya dön
+              </Link>
+            )}
           </div>
         </div>
       )}
@@ -499,27 +523,15 @@ export function OcrStep({
           ← Geri
         </button>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {images.length > 0 && hasReadableImages && !ocrRunning && (
-            <button
-              type="button"
-              onClick={onRunOcr}
-              className={ui.primaryButton}
-            >
-              Görselleri oku
-            </button>
-          )}
+        {images.length > 0 && hasReadableImages && !ocrRunning && (
           <button
             type="button"
-            disabled={ocrRunning}
-            onClick={onStartManual}
-            className={
-              images.length > 0 && hasReadableImages ? ui.secondaryButton : ui.primaryButton
-            }
+            onClick={onRunOcr}
+            className={ui.primaryButton}
           >
-            Elle gireceğim
+            Görselleri oku
           </button>
-        </div>
+        )}
       </div>
     </div>
   );

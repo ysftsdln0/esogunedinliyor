@@ -19,7 +19,8 @@ export const metadata: Metadata = {
 };
 
 /**
- * Görsel okuma yapılandırılmış mı? Değilse 2. adım yalnızca elle girişi sunar.
+ * Görsel okuma yapılandırılmış mı? Değilse 2. adım "görsel okuma şu an kullanılamıyor"
+ * durumunu gösterir; elle giriş yoktur.
  * Yapılandırma hatası günlüğe ve olaya yazılır, okuma kapalı sayılır.
  */
 async function isImageReadEnabled(): Promise<boolean> {

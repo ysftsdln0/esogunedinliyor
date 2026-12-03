@@ -95,7 +95,10 @@ export const submissions = pgTable("submissions", {
   minutes: integer("minutes").notNull(),
   topGenre: text("top_genre"),
   flagged: boolean("flagged").notNull().default(false),
-  /** `ocr` (tarayıcıda okunup kontrol edildi) veya `manual` (tamamen elle). */
+  /**
+   * `ocr` (görselden okunup kontrol edildi) veya `manual` (tamamen elle). Elle giriş
+   * kapatıldı; `manual` yalnızca eski kayıtlarda bulunur ve yönetici istatistiğinde sayılır.
+   */
   entryMethod: text("entry_method", { enum: entryMethods }).notNull(),
   /** OCR'nin doldurduğu alanlardan kullanıcının düzelttiği alan sayısı; `manual` için 0. */
   ocrCorrections: integer("ocr_corrections").notNull().default(0),

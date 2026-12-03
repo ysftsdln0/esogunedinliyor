@@ -7,8 +7,9 @@
  * Ekran görüntüleri tarayıcıda küçültülüp yeniden kodlanır (EXIF/konum atılır),
  * sunucumuza gönderilir ve sunucu onları yalnızca okumak için Google Gemini API'ye
  * iletir. Görsel diske, veritabanına veya günlüğe yazılmaz; okuma bitince bellekten
- * düşer. Öğrenci isterse alanları tamamen elle doldurur. Kalıcı olarak yalnızca
- * kontrol ekranında onaylanan metin kaydedilir.
+ * düşer. Kalıcı olarak yalnızca kontrol ekranında onaylanan metin kaydedilir.
+ * Elle giriş kapalıdır: veri yalnızca görsel okumasıyla forma gelir; öğrenci
+ * yalnızca okunamayan (boş) alanları tamamlar.
  *
  * Server Action'lar:
  * - `requestBotChallenge()`       → `BotChallengeResult` (`src/server/actions/bot-check.ts`)
@@ -71,11 +72,15 @@ export const EXPECTED_WRAPPED_YEAR = 2026;
 export const MAX_OCR_CORRECTIONS = 20;
 
 /**
- * Verinin forma nasıl geldiği: görselden okunup kontrol edildi mi (`ocr`; değer
- * geriye uyum için korunur), tamamen elle mi girildi.
+ * Kayıtlı gönderimin forma nasıl geldiği: görselden okunup kontrol edildi mi
+ * (`ocr`; değer geriye uyum için korunur), tamamen elle mi girildi (`manual`).
+ * Elle giriş kapatıldı; arayüz yalnızca `ocr` gönderir, `manual` eski kayıtlarda kalır.
  */
 export const ENTRY_METHODS = ["ocr", "manual"] as const;
 export type EntryMethod = (typeof ENTRY_METHODS)[number];
+/** Yeni gönderimlerin kabul edilen tek giriş yöntemi. */
+export const SUBMIT_ENTRY_METHOD = "ocr" satisfies EntryMethod;
+export type SubmitEntryMethod = typeof SUBMIT_ENTRY_METHOD;
 
 /**
  * Kendi sunucumuzda çalışan ALTCHA proof-of-work bot doğrulaması. Meydan okuma
@@ -141,8 +146,8 @@ export const ERROR_MESSAGES = {
   admin_disabled: "Panel girişi yapılandırılmamış.",
   not_found: "Kayıt bulunamadı.",
   invalid_image: "Bu görsel okunamadı. JPEG, PNG veya WebP biçiminde bir ekran görüntüsü seç.",
-  read_unavailable: "Görsel okuma şu an kullanılamıyor. Bilgilerini elle girebilirsin.",
-  read_failed: "Görsel okunurken bir sorun oluştu. Tekrar dene ya da bilgilerini elle gir.",
+  read_unavailable: "Görsel okuma şu an kullanılamıyor. Biraz sonra tekrar dene.",
+  read_failed: "Görsel okunurken bir sorun oluştu. Tekrar dene ya da farklı bir görsel seç.",
   read_busy: "Şu an çok yoğun. Birkaç saniye sonra tekrar dene.",
 } as const;
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
@@ -195,11 +200,11 @@ export interface SubmitInput {
   topGenre: string | null;
   /** KVKK aydınlatma kutusu; `true` olmalı. */
   kvkkConsent: boolean;
-  /** `ocr`: görselden okunup kontrol edildi; `manual`: tamamen elle girildi. */
-  entryMethod: EntryMethod;
+  /** Her zaman `ocr`: veri görselden okunup kontrol edildi (elle giriş kapalı). */
+  entryMethod: SubmitEntryMethod;
   /**
    * 0–`MAX_OCR_CORRECTIONS` tam sayı: görselden okunan taslaktaki alanlardan kullanıcının
-   * değiştirdiği ve boşken doldurduğu alan sayısı. `manual` için 0 olmalı.
+   * değiştirdiği ve boşken doldurduğu alan sayısı.
    */
   ocrCorrections: number;
   /**

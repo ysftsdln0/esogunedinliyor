@@ -19,7 +19,6 @@ import {
   MAX_NAME_LENGTH,
   type ActionError,
   type ClassYear,
-  type EntryMethod,
   type FacultyOption,
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
@@ -38,7 +37,7 @@ export interface EditableArtist {
   id: string;
   value: string;
   confidence: FieldConfidence | null;
-  /** OCR taslağındaki özgün yuva; elle eklenen satırda `null`. */
+  /** OCR taslağındaki özgün yuva; öğrencinin sonradan eklediği satırda `null`. */
   ocrSlot: number | null;
   /** Satır, OCR'nin okuyamadığı bir sıranın boş yuvasından oluştu. */
   unread: boolean;
@@ -50,7 +49,7 @@ export interface EditableTrack {
   artist: string;
   confidence: FieldConfidence | null;
   missingArtist: boolean;
-  /** OCR taslağındaki özgün yuva; elle eklenen satırda `null`. */
+  /** OCR taslağındaki özgün yuva; öğrencinin sonradan eklediği satırda `null`. */
   ocrSlot: number | null;
   /** Satır, OCR'nin okuyamadığı bir sıranın boş yuvasından oluştu. */
   unread: boolean;
@@ -71,9 +70,8 @@ function isUnreadTrackBlank(track: EditableTrack): boolean {
 interface ReviewStepProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   faculties: FacultyOption[];
-  entryMethod: EntryMethod;
-  /** Görselden okunan taslak; okunan alanlar buna göre salt okunur gösterilir. Elle girişte `null`. */
-  ocrDraft: OcrDraft | null;
+  /** Görselden okunan taslak; okunan alanlar buna göre salt okunur gösterilir. */
+  ocrDraft: OcrDraft;
   ocrYear: number | null;
   unreadableNotices: string[];
   /** İsteğe bağlı ad / soyad; yalnızca yönetici panelinde görünür. */
@@ -307,7 +305,6 @@ function formatRetryWait(seconds: number): string {
 export function ReviewStep({
   headingRef,
   faculties,
-  entryMethod,
   ocrDraft,
   ocrYear,
   unreadableNotices,
@@ -400,7 +397,7 @@ export function ReviewStep({
   const hasWrongYear = ocrYear !== null && ocrYear !== EXPECTED_WRAPPED_YEAR;
 
   // Görselden okunan alanlar salt okunurdur (bkz. `applyOcrLocks`).
-  const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
+  const lockDraft = ocrDraft;
   const minutesLock = lockedMinutesValue(lockDraft);
   const genreLock = lockedGenreValue(lockDraft);
   const canAddArtists = canAddListRows(artists);
@@ -414,7 +411,7 @@ export function ReviewStep({
   const canRemoveArtistRow = (artist: EditableArtist, index: number) =>
     lockedArtistValue(lockDraft, artist.ocrSlot) === null &&
     artists.length > 1 &&
-    !isUnreadGapRow(entryMethod, artists, index, artist.unread);
+    !isUnreadGapRow(artists, index, artist.unread);
   // Silme yalnız işaretli satırlardan en az biri gerçekten silinebiliyorsa önerilir.
   const hasRemovableFlaggedRow =
     artists.some(
@@ -428,7 +425,7 @@ export function ReviewStep({
         (isUnreadTrackBlank(t) ||
           ((t.missingArtist || Boolean(t.title.trim())) && !t.artist.trim()) ||
           (Boolean(t.artist.trim()) && !t.title.trim())) &&
-        canRemoveTrackRow(entryMethod, lockDraft, tracks, index),
+        canRemoveTrackRow(lockDraft, tracks, index),
     );
   const attentionAction =
     unreadCount > 0 || missingRequiredCount > 0
@@ -457,21 +454,19 @@ export function ReviewStep({
             Kontrol et
           </h1>
           <p className={ui.lead}>
-            {entryMethod === "ocr"
-              ? "Ekran görüntülerinden okunan veriler aşağıda. Görselden okunan alanlar kilitli; yalnızca okunamayan alanları tamamlaman gerekiyor."
-              : "Wrapped kartlarındaki bilgileri aşağıya gir. Göndermeden önce her alanı kontrol et; yalnızca burada onayladığın bilgiler kaydedilir."}
+            Ekran görüntülerinden okunan veriler aşağıda. Görselden okunan alanlar
+            kilitli; yalnızca okunamayan alanları tamamlaman gerekiyor.
           </p>
         </div>
         <span className="shrink-0 rounded-full bg-lilac/15 px-3 py-1 text-xs font-semibold text-lilac ring-1 ring-lilac/50">
-          {entryMethod === "ocr" ? "Görselden okundu" : "Elle giriş"}
+          Görselden okundu
         </span>
       </div>
 
       {/* OCR uyarı bantları */}
-      {entryMethod === "ocr" &&
-        (hasWrongYear ||
-          unreadableNotices.length > 0 ||
-          attentionParts.length > 0) && (
+      {(hasWrongYear ||
+        unreadableNotices.length > 0 ||
+        attentionParts.length > 0) && (
           <div className="space-y-2.5">
             {hasWrongYear && (
               <div
@@ -503,7 +498,7 @@ export function ReviewStep({
                   ))}
                 </ul>
                 <p className="text-xs text-cream/80">
-                  Eksik kalan alanları aşağıdan elle tamamlayabilirsin.
+                  Eksik kalan alanları aşağıdan tamamlayabilirsin.
                 </p>
               </div>
             )}
@@ -525,28 +520,26 @@ export function ReviewStep({
           </div>
         )}
 
-      {entryMethod === "ocr" && (
-        <div
-          data-testid="ocr-locked-notice"
-          className={`${ui.subPanel} flex flex-col gap-3 py-3! sm:flex-row sm:items-center sm:justify-between`}
+      <div
+        data-testid="ocr-locked-notice"
+        className={`${ui.subPanel} flex flex-col gap-3 py-3! sm:flex-row sm:items-center sm:justify-between`}
+      >
+        <p className="flex items-start gap-2 text-xs leading-relaxed text-cream/85 sm:text-sm">
+          <span className="mt-0.5"><LockIcon /></span>
+          <span>
+            Görselden okunan alanlar değiştirilemez; yalnız okunamayan alanları
+            doldurabilirsin. Yanlışsa görselleri değiştirip yeniden okut.
+          </span>
+        </p>
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={onBack}
+          className={`${ui.smallSecondaryButton} h-11! shrink-0`}
         >
-          <p className="flex items-start gap-2 text-xs leading-relaxed text-cream/85 sm:text-sm">
-            <span className="mt-0.5"><LockIcon /></span>
-            <span>
-              Görselden okunan alanlar değiştirilemez; yalnız okunamayan alanları
-              doldurabilirsin. Yanlışsa görselleri değiştir ya da bilgilerini elle gir.
-            </span>
-          </p>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={onBack}
-            className={`${ui.smallSecondaryButton} h-11! shrink-0`}
-          >
-            Görselleri değiştir
-          </button>
-        </div>
-      )}
+          Görselleri değiştir
+        </button>
+      </div>
 
       {/* Fakülte, bölüm & sınıf hızlı düzenleme: fakülte + bölüm yan yana, sınıf tam satır */}
       <div className={`${ui.subPanel} grid gap-4 sm:grid-cols-2`}>
@@ -734,7 +727,7 @@ export function ReviewStep({
               id="review-minutes-hint"
               className={ui.hint}
             >
-              Dakika görsellerden okunamadı; Wrapped kartından bakıp elle gir.
+              Dakika görsellerden okunamadı; Wrapped kartından bakıp yaz.
             </p>
           ) : minutesLow ? (
             <p
@@ -813,11 +806,9 @@ export function ReviewStep({
               )}
             </div>
             <p className="mt-1 text-xs text-cream/75">
-              {entryMethod === "ocr"
-                ? canAddArtists
-                  ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
-                  : "Sıra, görselde okunan sıradır."
-                : "1. sıra en çok dinlediğin sanatçı olmalı; sanatçıları bu sırayla gir."}
+              {canAddArtists
+                ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
+                : "Sıra, görselde okunan sıradır."}
             </p>
           </div>
           {canAddArtists && (
@@ -852,7 +843,7 @@ export function ReviewStep({
               (artists.length === 1 || !hasAnyNonBlankArtist);
             const isLow = artist.confidence === "low" && !isBlank;
             const lockedValue = lockedArtistValue(lockDraft, artist.ocrSlot);
-            const mustFill = isUnreadGapRow(entryMethod, artists, index, artist.unread);
+            const mustFill = isUnreadGapRow(artists, index, artist.unread);
             const removable = canRemoveArtistRow(artist, index);
             const hintId = `artist-hint-${artist.id}`;
             const errorId = `artist-error-${artist.id}`;
@@ -999,11 +990,9 @@ export function ReviewStep({
               Top şarkılar (0–{MAX_LIST_ITEMS})
             </h2>
             <p className="mt-1 text-xs text-cream/75">
-              {entryMethod === "ocr"
-                ? canAddTracks
-                  ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
-                  : "Sıra, görselde okunan sıradır."
-                : "Her şarkı için şarkı adı ve sanatçı adı gerekir."}
+              {canAddTracks
+                ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
+                : "Sıra, görselde okunan sıradır."}
             </p>
           </div>
           {canAddTracks && (
@@ -1045,8 +1034,8 @@ export function ReviewStep({
               const isUnread = isUnreadTrackBlank(track);
               const isLow = track.confidence === "low" && !isUnread;
               const locks = lockedTrackFields(lockDraft, track.ocrSlot);
-              const mustFill = isUnreadGapRow(entryMethod, tracks, index, track.unread);
-              const removable = canRemoveTrackRow(entryMethod, lockDraft, tracks, index);
+              const mustFill = isUnreadGapRow(tracks, index, track.unread);
+              const removable = canRemoveTrackRow(lockDraft, tracks, index);
               const titleErrorId = `track-title-err-${track.id}`;
               const artistErrorId = `track-artist-err-${track.id}`;
               const trackHintId = `track-hint-${track.id}`;

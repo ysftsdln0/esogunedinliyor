@@ -103,7 +103,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       { bytes, mimeType: contentType, signal: request.signal },
     ));
   } catch (error) {
-    // Veritabanı ya da yapılandırma hatası; öğrenci elle girişle devam eder.
+    // Veritabanı ya da yapılandırma hatası; öğrenci "okuma kullanılamıyor" görür, sonra yeniden dener.
     logError("image_read_failed", error);
     return reply(actionError("read_unavailable"));
   }
