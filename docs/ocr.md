@@ -279,9 +279,10 @@ Yerel yoklama aileleri (aşağıda) v6'da yanlış `high` veren yolları göster
   satır ortasını kesen mürekkep zincire bir zincir aralığından yakınsa açıklık eksiktir (`foreignInk`):
   içinde kaynaşmış bir harf olabilir.
 - **J7 — sıra ayracı.** `RANK_LIKE_TOKEN` rakamdan sonra `” „ ‚ « » ‹ ›` da kabul eder.
-- **J8 — sıra rakamı izleme.** Sol sınırın kanıt glifi (sıra rakamı) bağlı mürekkeple izlenirken glif
-  0,75 × satır yüksekliğinden geniş olamaz ve alanın değer kutusuna taşamaz; yoksa glif alanın ilk
-  harfine yapışıktır ve sınır tahminidir.
+- **J8 — sıra rakamı izleme.** Sol sınırın kanıt glifi (sıra rakamı) alanın değer kutusuna taşamaz;
+  sembol kutusunun ötesine bağlı mürekkeple izlenen glif ayrıca 0,75 × satır yüksekliğinden geniş
+  olamaz. Yoksa glif alanın ilk harfine yapışıktır ve sınır tahminidir. Kutusunun içinde bütün kalan
+  geniş rakam (kalın "4", ~0,8 × satır yüksekliği) sınırlanmaz.
 - **X1 — düşmüş sanatçı satırı.** Listede sanatçısı okunan giriş varsa sanatçısız giriş `layoutLow`'dur:
   sayfa geçişi sanatçı satırını düşürmüş olabilir.
 - **X2 — uzlaşılan harfin gövdesi.** Gövde, glif kutusunun merkezi çevresinde ya da kutunun içinde
