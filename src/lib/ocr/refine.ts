@@ -357,14 +357,3 @@ export async function refineParsedPage(page: ParsedPage, reader: LineReader): Pr
     topGenre: gateGenre(topGenre),
   };
 }
-
-/** Görsel yoksa (eski tarayıcı, hata): tüm değerler sayfa okumasıyla, düşük güvenle kalır */
-export function downgradeParsedPage(page: ParsedPage): ParsedPage {
-  return {
-    ...page,
-    topArtists: page.topArtists.map((item) => ({ ...item, confidence: "low" })),
-    topTracks: page.topTracks.map((item) => ({ ...item, confidence: "low" })),
-    minutes: page.minutes ? { ...page.minutes, confidence: "low" } : null,
-    topGenre: page.topGenre ? { ...page.topGenre, confidence: "low" } : null,
-  };
-}
