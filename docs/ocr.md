@@ -41,8 +41,28 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
      sınırı türüyle taşır (`FieldSource.bounds`, `HorizontalBounds.leftKind/rightKind`, `BoundKind`):
      - **Kanıtlı (`hard`)**: aynı satırın sayfa geçişi glif kutularından çıkar. Satırın kendi sıra
        rakamının sağ kenarı (`rankLeftBound`) ve iki sütunlu kartta yan sütunun aynı satırdaki ilk
-       glifinin sol kenarı eksi `max(2 px, 0,04 × satır yüksekliği)` (`rowNeighbourEdge`). Yoklama bu
-       sınırda biter; sınıra değen mürekkep metni eksik yapar.
+       glifinin sol kenarı eksi `max(2 px, 0,04 × satır yüksekliği)` (`rowNeighbourEdge`).
+     - **Sayfa geçişi düzeni bulur, tamlığa asla kefil olmaz.** Sayfa geçişi kutusu tek başına kanıt
+       değildir: kaydırılmış ya da genişlemiş bir kutu alanın kuyruğunu ya da ilk kelimesini gizleyebilir.
+       Bu yüzden her kanıtlı sınır **kanıt glifini** taşır (`HorizontalBounds.leftGlyph/rightGlyph`): TEK
+       bir sayfa geçişi sembol kutusu (sol sınırda satırın sıra rakamı, sağ sınırda yan sütunun ilk
+       sembolü; dakika/tür sınırında komşu kelimenin ilk sembolü). Sembol kutusu yoksa yalnız tek
+       karakterli kelimenin kutusu kullanılır; glif yoksa sınır tahminidir.
+       - **Sütun denetimi (ayrıştırıcı, `rankGlyphFitsColumn`).** Sıra rakamı glifi, sütunun DİĞER en az
+         iki rakam glifiyle aynı kenara hizalı olmalı: Spotify rakam mürekkebini **sola** hizalar
+         (gerçek derlemde ölçüldü: sol kenarlar ≤ 3 px saçılır, sağ kenarlar orantılı rakamlarda 12 px'e
+         kadar). Sol kenar, diğerlerinin sol kenar medyanından en çok `max(2 px, 0,08 × satır
+         yüksekliği)` sapabilir; genişlik diğerlerinin medyan genişliğinin 1,3 katını geçemez. Biri
+         tutmazsa sınır tahminidir.
+       - **Piksel denetimi (kırpma aşaması, `checkBoundGlyph`).** Glif kutusunun içinde, alanın satır
+         bandında: metin benzeri mürekkep (olağan gürültü süzgeciyle) TEK glif kümesi oluşturmalı
+         (aynı glifin üst üste parçaları, ör. nokta, tek kümedir); mürekkebi bölen tamamen boş bir sütun
+         olmamalı (süzgeçten geçmeyen küçük kuyruk da sayılır); küme kutunun alana bakan kenarına
+         `max(2 px, 0,05 × satır yüksekliği)` içinde ulaşmalı. Denetim geçerse sınır kutu kenarından
+         değil glifin **mürekkep kenarından** konur: yoklama o kenara kadar uzanır ve alanla glif
+         arasındaki her mürekkebi görür; sınıra değen mürekkep metni eksik yapar. Denetim geçmezse sınır
+         o okuma için tahminidir (yoklama ötesine uzanır; dar aralıkta alan düşük güvenli olur). Sonuç
+         kayıtta `InkContext.glyphCheck` olarak durur.
      - **Tahmini (`soft`)**: satırlar arası tahmin. İki sütunlu kartta sağ sütunun sol kenarı
        (başlığın ya da satırlarının en soldaki x'i) eksi `max(3 px, 0,12 × satır yüksekliği)`; dakika ve
        tür sütunu sınırları da böyledir. Bir satırın kırıntısı bu kenarı sola kaydırabilir. Kırpma ve
@@ -50,10 +70,9 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
      - **Satır başına komşu kanıtı.** Sol sütun alanı için yan sütunun bu satırla düşeyde örtüşen
        (küçük yüksekliğin ≥ %50'si) satırları bulunur. Kanıt sayılması için HER birinin ilk kelimesi o
        sütunun başlaması gereken belirteç olmalıdır: sanatçı/şarkı sütununda sıra rakamı
-       (`#?[1-5][.)]?`; kutusu ≤ 1,2 × satır yüksekliği, ardından harfli bir kelime, sütunun diğer sıra
-       rakamlarıyla sola hizalı: medyandan en çok 0,25 × satır yüksekliği solda; hizayı en az iki satır
-       kurar), dakika sütununda gürültüsüz dakika sayısı, tür sütununda en az iki harfli kelime. Kanıt
-       yoksa sınır tahmini kalır. Komşunun ilk glifi alanın kutusu bitmeden başlıyorsa yerleşim
+       (`#?[1-5][.)]?`; kutusu ≤ 1,2 × satır yüksekliği, ardından harfli bir kelime, ilk sembolü yukarıdaki
+       sütun denetimini geçer), dakika sütununda gürültüsüz dakika sayısı, tür sütununda en az iki harfli
+       kelime. Kanıt yoksa sınır tahmini kalır. Komşunun ilk glifi alanın kutusu bitmeden başlıyorsa yerleşim
        tutarsızdır: alan `layoutLow` olur.
      - Satırların sütunlara atanması tahmini kenarı kullanmayı sürdürür; değişen yalnız sınırın anlamıdır.
    - **Birleşmiş satırın bölünmesi.** İki sütunun tek satır okunan satırı (iki tarafta aynı sıra
@@ -63,13 +82,17 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
      aşıyorsa kutu ortadan bölünür ve o satırdaki iki alan da `layoutLow` olur. Her durumda parça kutusu
      kendi sütununun tahmini kenarıyla kırpılır.
    - **Sıra biçimli ve simge belirteçleri** (`RANK_LIKE_TOKEN`, `hasInteriorRankToken`). Sıra biçimli
-     belirteç: `/^[(\[|]?#?[1-5][.):\]\-]?(?:\p{L}|$)/u`. Kapsadığı biçimler: `3`, `#3`, `3.`, `3)`,
-     `(3)`, `3:`, `3-Ef`, `2HAYALE`, `2hayale`, `3EF`, `3.ef`, `|3Ef`, `(3)Ef`, `#3ef`.
+     belirteç: `/^[(\[|]?#?[1-5][.):\]\-,;'’"\/]?(?:\p{L}|$)/u`. Kapsadığı biçimler: `3`, `#3`, `3.`,
+     `3)`, `(3)`, `3:`, `3,`, `3;`, `3'`, `3’`, `3"`, `3/`, `3-Ef`, `3,Ef`, `2HAYALE`, `2hayale`, `3EF`,
+     `3.ef`, `|3Ef`, `(3)Ef`, `#3ef`. `No.3` biçimi kapsam dışıdır.
      - İlk kelimeden sonra, önünde harf varken sıra biçimli belirteç ya da tek başına simge
        (`/^[\p{S}•·∙]+$/u`: `•`, `♪`, `★`, `+`) varsa (iki sütunun birleşmiş satırının izi) alan yüksek
        güvenli olamaz; sayfa değerinde ya da kırpma okumasında olsun. Değer yeniden yazılmaz.
-     - Son konumda tek başına `1–5` rakamı serbesttir ("Maroon 5"); `2HAYALE`, `(3)` gibi diğer biçimler son
-       konumda da kurala girer.
+     - Son konumda tek başına `1–5` rakamı serbesttir ("Maroon 5"); `2HAYALE`, `(3)`, `3,` gibi diğer
+       biçimler son konumda da kurala girer. Serbestliğin koşulu pikseldir (`trailingDigitClear`): rakamın
+       sağında 3 × kararlı harf boyu boyunca satır bandında mürekkep olmamalı; bu mesafede bir tahmini ya
+       da kanıtlı sınır da yabancı mürekkep sayılır ve yoklama mesafeyi kapsamalıdır. Aksi halde rakam yan
+       sütunun ya da düşmüş bir kelimenin sıra rakamı olabilir ("KUZEY 3 … Vadi"); alan düşük güvenlidir.
      - İlk kelime: sıra önekini ayrıştırıcı ayırır ("2HAYALE DALDIM" → sıra 2, "HAYALE DALDIM"). Kırpma
        okumasının ilk kelimesi sıra biçimliyse ve sayfa değerininki değilse (kırpma satırın rakamını da
        gördü) alan düşük güvenlidir (`hasForeignEdgeToken`).
@@ -121,18 +144,25 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
 - **Kaynaşmış gövde.** `c/s` gövdesi kendi boy sınıfının (küçük harfte x-yüksekliği, büyük harfte büyük
   harf boyu) 1,3 katından genişse birden çok harfin kaynaşmasıdır (ör. "sy"): taban çizgisinin altındaki
   mürekkep komşu harfin alt uzantısı olabilir, çengel bu harfe yüklenmez ve test karar vermez.
+- **Uzlaşılan çubuk glifleri** (`barGlyphRisk`). `I`, `l`, `1`, `|` pikselde ayırt edilemez; iki motor
+  aynı yanlış çubuğu okuyabilir (`Il` → `II`, `KIRAN` → `KlRAN`). İki motor uzlaşsa da şu değerler düşük
+  güvenlidir: (a) yalnız çubuklardan oluşan en az iki karakterli belirteç (`II`, `lll`, `11`); (b) kelime
+  içinde düzensiz harf büyüklüğü: küçük harften hemen sonra büyük `I` ya da diğer harflerinin tümü büyük
+  olan kelimede küçük `l`. Tek başına `I` belirteci (zamir) kurala girmez; `Lil`, `KIRAN`, `Illada` gibi
+  düzenli yazımlar etkilenmez.
 - **Boşluk** mürekkep aralığı ölçülerek korunur ya da atılır. Çelişen bloklar her zaman düşük
   güvenlidir.
 
 ### Metin açıklığı (`span-check.ts`, `refine.ts`)
 
 Sayfa geçişi bir kelimeyi düşürmüş olabilir (ör. iki kelimelik bir addan yalnız ikincisi). Bu yüzden
-kırpmanın iki yanında 1,5 satır yüksekliği genişliğinde bir **yoklama bölgesi** de mürekkep
+kırpmanın solunda 1,5, sağında 3,5 satır yüksekliği genişliğinde bir **yoklama bölgesi** de mürekkep
 bileşenlerine ayrılır. Değişmez: *bir sütun sınırı okunanı sınırlayabilir, denetleneni asla; tamlık
 yoklamasını yalnız satır başına glif kanıtı bitirebilir.*
 
-- Kanıtlı (`hard`) sınırda (satırın sıra rakamı, yan sütunun aynı satırdaki ilk glifi) yoklama biter.
-- Tahmini (`soft`) sınırda kırpma biter ama yoklama sınırın ötesine 1,5 satır yüksekliği (bir zincir
+- Kanıtlı (`hard`) sınırda (satırın sıra rakamı, yan sütunun aynı satırdaki ilk glifi) yoklama, kanıt
+  glifi pikselde doğrulanırsa glifin mürekkep kenarında biter; doğrulanmazsa sınır tahmini sayılır.
+- Tahmini (`soft`) sınırda kırpma biter ama yoklama sınırın ötesine 1,5 (sağda 3,5) satır yüksekliği (bir zincir
   aralığından geniş) uzanır ve kenarı açık kenardır. Değer zinciri tahmini sınırı geçiyorsa (sınırın
   ötesinde, zincirden bir zincir aralığı içinde mürekkep varsa; `crossesSoftBound`) metin eksiktir.
   Genişletme ve tam açıklık okuması sınırı geçemediğinden alan düşük güvenli kalır.
@@ -182,6 +212,9 @@ hiçbir OCR varlığı indirilmez.
 | `ocr-column-bleed` | Uydurma adlı iki sütunlu özet ızgaraları (`summaryGrids`): sütun aralığı 10/18/26 px, sol değerin kırpması genişletilince yan sütunun "3 Ef"i yutulmaz; iki sütunun birleşmiş satırı yüksek güvenli olmaz | Evet |
 | `ocr-column-bounds` | Tahmini sınır denetleneni sınırlamaz: tek satırlık görsellerde (`spanBoundLines`) kelime arasına ya da harfe düşen tahmini sınırla kesik değer yüksek güvenli olmaz; iki sütunlu ızgarada (`tailGrids`) sayfa geçişinin düşürdüğü kuyruk, kırıntıyla kayan sütun kenarının ya da aynı satırdaki kırıntının ardında gizlenmez (canlı Tesseract + Paddle) | Evet |
 | `ocr-row-evidence` | Satır başına komşu kanıtı (sıra rakamı, dakika, tür kelimesi; kırıntı, hizasız ya da geniş kutu kanıt değil; tutarsız yerleşim `layoutLow`) ve birleşmiş satırın kelime kutularıyla bölünmesi | Evet |
+| `ocr-bound-glyph` | Kanıt glifinin piksel denetimi (`checkBoundGlyph`: tek küme, bölen boş sütun, alana bakan kenar) ve kanıtlı sınırın glifin mürekkep kenarına konması | Evet |
+| `ocr-bound-spoof` | Uydurma sahte kanıt ızgaraları (`boundSpoof`, ağırlık 300/400, CSS aralığı −3..0, kuyruk `l I . i ! \|`): yan sütunun ilk glifine yapışık kuyruk, harfin üstünü kapsayan sıra kutusu ("2A"), dakika/tür sınırına kaymış komşu kutusu; hepsi sınırı tahmini yapar, sahte olmayan düzen kanıtlı kalır (canlı Tesseract + Paddle) | Evet (aralık −3 ve 0); tümü `OCR_SPOOF_FULL=1` |
+| `ocr-span-crop` | Genişletilen kırpmanın kestiği glif ("mavi um"), 12 uydurma satırla düşmüş kelime taraması (ilk/son kelime düşer, eksik değer asla `high` değil), sondaki rakamın sağındaki kelime ("KUZEY 3", aralık 55/70/90) (canlı Tesseract + Paddle) | Evet |
 | `ocr-real-replay` | Gerçek görsellerin kayıtlı motor okumalarını (`real-2026/recordings/`) yeniden oynatıp `real-2026/truth/` ile `===` karşılaştırır | Evet |
 | `ocr-real-acceptance` | Yerel gerçek görselleri canlı okur; yanlış `high` sıfır, exact kipi %100 | Yalnız yerelde (klasör yoksa atlanır) |
 | `ocr-real-metamorphic` | Yerel görsellerin bozulmuş kopyalarını canlı okur; yanlış `high` ve fazladan öğe sıfır | Yalnız yerelde, `npm run test:ocr-metamorphic` (5 varyant), `npm run test:ocr-metamorphic:full` (13 varyant) |
@@ -204,14 +237,16 @@ ve tarayıcıdaki akışın aynısıyla okur. `npm run test:ocr-metamorphic:full
 ayarlanırken bakılmamış sekiz ayrılmış varyant ekler (JPEG kalite 50, genişlik %60, genişlik %125,
 bulanıklık σ 0,6, WebP kalite 75, gama 1,3, soldan/sağdan %6 kırpma, 40 px kenarlık). Değer boş ya da düşük güvenli kalabilir; ama yanlış bir
 değer `high` olursa ya da fazladan öğe çıkarsa test başarısız olur. Sonunda varyant başına bir tablo
-yazar. Bütün yerel küme için birkaç dakika sürer; görseller yoksa atlanır.
+yazar. Bütün yerel küme için birkaç dakika sürer; görseller yoksa atlanır. Disk dolmasın diye her
+bozulmuş kopya okunur okunmaz silinir; geçici klasör test sonunda da temizlenir.
 
 ### Kayıtlar ve yeniden kayıt
 
 Kayıt piksel içermez. Her alan kırpması için şunları saklar: iki motorun metni, güveni ve harf
 kutuları; kırpmadaki ve yoklama bölgesindeki mürekkep bileşenlerinin kutuları (`x0, y0, x1, y1`,
 `area`, `neckY`). Anahtar alan kutusu ve yatay sınırlarıdır (`lineKey`; tahmini sınır `~` önekiyle yazılır, çünkü
-yoklama geometrisi kanıtlı sınırınkinden farklıdır). Ayrıştırma ya da birleştirme
+yoklama geometrisi kanıtlı sınırınkinden farklıdır; kanıtlı sınıra kanıt glifinin kutusu `@x0,y0,x1,y1`
+olarak eklenir, çünkü yoklama glifin mürekkep kenarında biter). Ayrıştırma ya da birleştirme
 değişince kayıtlar geçerliliğini korur. Yeni bir kırpma kutusu ya da sınır gerekirse replay testi
 "kayıtta yok" der. O zaman yerel görsellerle:
 
@@ -233,6 +268,10 @@ geliştirme kısayoludur; rapor sayıları bu kip olmadan alınmalıdır.
 - Sıkı aralıklı iki sütunlu kartta satır başına kanıt bulunamayan sol sütun alanı (yan sütunun satırı
   sıra rakamıyla başlamıyor ya da okunmamış) tahmini sınırla kalır; yan sütunun mürekkebi bir zincir
   aralığından yakınsa alan düşük güvenlidir (bilinçli kapsam kaybı).
+- Sıra rakamı sütun denetimi hizayı sol kenardan ölçer. Ortalanmış listede (sıra rakamları adın hemen
+  solunda, sütun yok) ya da tek rakamın mürekkebi 2 px'ten fazla kayıksa sol sınır tahminidir; zincir
+  rakama uzandığında alan düşük güvenli olur (gerçek derlemde onedio X paylaşımı 3, yerel özel küme 1
+  alan; bilinçli kapsam kaybı).
 - Görsel küçüldükçe (ör. %70 genişlik) daha fazla alan boş ya da düşük güvenli kalır; bu bilinçli
   tutuculuktur.
 
