@@ -1,8 +1,10 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { vi } from "vitest";
 import { mockCoverFetcher } from "../../src/server/covers";
+import { sha256 } from "../../src/server/crypto";
 import type { Db } from "../../src/server/db";
 import type { BotCheckVerifier } from "../../src/server/bot-check";
+import { submissions } from "../../src/server/schema";
 import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
 import type { SubmitContext } from "../../src/server/upload";
 
@@ -70,3 +72,16 @@ export const unavailableCatalogStub: MusicCatalog = {
   async searchArtist() { return { status: "unavailable" }; },
   async searchTrack() { return { status: "unavailable" }; },
 };
+
+/**
+ * Elle giriş kapatıldı; yeni `manual` gönderim reddedilir. Yönetici istatistikleri ve
+ * listesi eski `manual` kayıtları göstermeye devam eder. Testler o eski kaydı, normal
+ * gönderimden sonra satırı doğrudan işaretleyerek üretir.
+ */
+export async function markLegacyManual(db: Db, cardToken: string) {
+  const updated = await db.update(submissions)
+    .set({ entryMethod: "manual", ocrCorrections: 0 })
+    .where(eq(submissions.tokenHash, sha256(cardToken)))
+    .returning({ id: submissions.id });
+  if (updated.length !== 1) throw new Error("legacy manual submission not found");
+}

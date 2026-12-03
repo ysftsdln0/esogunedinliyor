@@ -79,14 +79,15 @@ async function KvkkBody() {
             en çok dinlenen müzik türü.
           </li>
           <li data-testid="kvkk-screenshots">
-            <strong className="font-semibold text-ink">Ekran görüntüleri (seçersen):</strong>{" "}
+            <strong className="font-semibold text-ink">Ekran görüntüleri:</strong>{" "}
             Yalnızca sanatçı, şarkı, dakika ve tür bilgilerini okumak için
             işlenir; okuma bitince sunucumuzdan silinir (bkz. 3. bölüm).
           </li>
           <li>
             <strong className="font-semibold text-ink">Giriş yöntemi:</strong>{" "}
-            Verinin ekran görüntüsünden okunarak mı yoksa tamamen elle mi
-            girildiği ve okunamayan alanlarda kaç değişiklik yaptığın
+            Verinin ekran görüntüsünden okunduğu (elle giriş kapatılmadan
+            önceki kayıtlarda tamamen elle girildiği) ve okunamayan alanlarda
+            kaç değişiklik yaptığın
             (doldurma ya da boş satırı silme; yalnızca sayı olarak, neyi
             yazdığın ayrıca kaydedilmez).
           </li>
@@ -151,7 +152,8 @@ async function KvkkBody() {
             kaydedilir.
           </li>
           <li>
-            İstersen hiç görsel seçmeden tüm alanları elle girebilirsin.
+            Wrapped bilgileri yalnızca ekran görüntülerinden okunur; görsellerden
+            okunamayan alanları kontrol ekranında sen tamamlarsın.
           </li>
         </ul>
       </section>

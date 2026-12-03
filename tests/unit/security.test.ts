@@ -296,18 +296,19 @@ describe("submission input", () => {
     expect([...entryMethods]).toEqual([...ENTRY_METHODS]);
   });
 
-  it("accepts OCR and manual entries within bounds", () => {
+  it("accepts OCR entries within bounds", () => {
     expect(submitSchema.safeParse(valid).success).toBe(true);
-    expect(submitSchema.safeParse({ ...valid, entryMethod: "manual", ocrCorrections: 0 }).success).toBe(true);
+    expect(submitSchema.safeParse({ ...valid, ocrCorrections: 0 }).success).toBe(true);
     expect(submitSchema.safeParse({ ...valid, ocrCorrections: 20 }).success).toBe(true);
   });
 
-  it("rejects out-of-range corrections, unknown entry methods and corrections on manual entries", () => {
+  it("rejects out-of-range corrections and every entry method other than OCR (manual entry is closed)", () => {
     expect(errorsOf({ ...valid, ocrCorrections: 21 })).toEqual({ ocrCorrections: "Düzeltme sayısı en fazla 20 olabilir." });
     expect(errorsOf({ ...valid, ocrCorrections: -1 })).toEqual({ ocrCorrections: "Düzeltme sayısı 0'dan küçük olamaz." });
     expect(errorsOf({ ...valid, ocrCorrections: 1.5 })).toEqual({ ocrCorrections: "Düzeltme sayısı tam sayı olmalı." });
     expect(errorsOf({ ...valid, entryMethod: "vision" })).toEqual({ entryMethod: "Geçerli bir giriş yöntemi seç." });
-    expect(errorsOf({ ...valid, entryMethod: "manual", ocrCorrections: 2 })).toEqual({ ocrCorrections: "Elle girişte düzeltme sayısı 0 olmalı." });
+    // `manual` şemaya gelmeden `manual_entry_closed` ile reddedilir; şema da onu kabul etmez.
+    expect(errorsOf({ ...valid, entryMethod: "manual", ocrCorrections: 0 })).toEqual({ entryMethod: "Geçerli bir giriş yöntemi seç." });
     expect(errorsOf({ ...valid, ocrCorrections: undefined })).toHaveProperty("ocrCorrections");
   });
 

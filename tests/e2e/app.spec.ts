@@ -19,21 +19,18 @@ import {
   installMobileShareStub,
   setMobileShareStubMode,
 } from "./share-helpers";
+import {
+  MOCK_READ_ARTISTS,
+  expectNoManualEntry,
+  fillUnreadTrackArtists,
+  readMockSummary,
+} from "./upload-helpers";
 
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "e2e-admin-pass-2026";
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
 const OCR_FIXTURES_DIR = resolve(process.cwd(), "tests", "fixtures", "ocr");
 const ocrFixture = (name: string) => resolve(OCR_FIXTURES_DIR, name);
-
-const WRAPPED = {
-  artists: ["E2E Grup Bir", "E2E Grup İki", "E2E Grup Üç"],
-  tracks: [
-    { title: "E2E Şarkı Bir", artist: "E2E Grup Bir" },
-    { title: "E2E Şarkı İki", artist: "E2E Grup İki" },
-  ],
-  minutes: "31415",
-};
 
 /**
  * Sunucu e2e'de `TRUST_PROXY=1` ile çalışır; her bağlam kendi `X-Real-IP`'siyle
@@ -44,13 +41,13 @@ function uploadContext(browser: Browser, ip: string, options: BrowserContextOpti
 }
 
 /**
- * Elle girişle tek sanatçılık, benzersiz bir Wrapped doldurup gönderim düğmesini
- * döner (kopya içerik reddine takılmamak için içerik her testte farklı olmalı).
+ * Sahte okuyucuyla okunan, şarkı sanatçıları teste özgü bir Wrapped doldurup gönderim
+ * düğmesini döner (kopya içerik reddine takılmamak için `tag` her testte farklı olmalı).
  */
-async function fillMinimalManualWrapped(page: Page, artist: string, minutes: string) {
-  await goToManualEntry(page, "fen", "kimya");
-  await page.getByLabel("1. sanatçı", { exact: true }).fill(artist);
-  await page.locator("#review-minutes").fill(minutes);
+async function fillMinimalReadWrapped(page: Page, tag: string) {
+  await goToImageStep(page, "fen", "kimya");
+  await readMockSummary(page);
+  await fillUnreadTrackArtists(page, tag);
   await page.locator("#kvkk-consent").check();
   await expectBotCheckVerified(page);
   return page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
@@ -65,26 +62,24 @@ async function chooseFacultyAndDepartment(page: Page, facultyId: string, departm
   await expect(department).toHaveValue(departmentId);
 }
 
-async function goToManualEntry(page: Page, facultyId: string, departmentId: string) {
+/** Adım 1'i geçip görsel seçme adımına (2. adım) gelir. */
+async function goToImageStep(page: Page, facultyId: string, departmentId: string) {
   await page.goto("/yukle");
   await chooseFacultyAndDepartment(page, facultyId, departmentId);
   await page.getByRole("button", { name: "Devam et" }).click();
-  await page.getByRole("button", { name: "Elle gireceğim" }).click();
-  await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
 }
 
-async function fillWrapped(page: Page) {
-  for (const [index, artist] of WRAPPED.artists.entries()) {
-    if (index > 0) await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
-    await page.getByLabel(`${index + 1}. sanatçı`, { exact: true }).fill(artist);
-  }
-  for (const [index, track] of WRAPPED.tracks.entries()) {
-    await page.getByRole("button", { name: "+ Şarkı ekle" }).click();
-    await page.getByLabel(`${index + 1}. şarkı adı`).fill(track.title);
-    await page.getByLabel(`${index + 1}. şarkının sanatçısı`).fill(track.artist);
-  }
-  await page.locator("#review-minutes").fill(WRAPPED.minutes);
-  await page.locator("#kvkk-consent").check();
+/**
+ * Görselden yalnızca türün okunduğu kontrol ekranına gelir (okuma yanıtı taklit edilir):
+ * sanatçı, şarkı ve dakika okunamadığı için düzenlenebilir ve satır eklenebilir. Elle
+ * giriş kapalı olduğundan düzenlenebilir alan gerektiren testler bu yoldan gelir.
+ */
+async function goToGenreOnlyRead(page: Page, facultyId: string, departmentId: string) {
+  await routeImageReads(page, () => ({ page: { cardKinds: ["top_genre"], topGenre: "E2E Tür" } }));
+  await selectWrappedImages(page, facultyId, departmentId, ["tr-minutes-genre.png"]);
+  await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("#review-genre")).toHaveText("E2E Tür");
 }
 
 /**
@@ -113,11 +108,15 @@ async function expectBotCheckVerified(page: Page) {
   await expect(page.getByTestId("bot-check")).toHaveAttribute("data-state", "verified", { timeout: 15_000 });
 }
 
-/** Server Action gövdeleri yalnızca metin taşımalı: görsel baytı ve büyük gövde yok. */
+/**
+ * Server Action gövdeleri yalnızca metin taşımalı: görsel baytı ve büyük gövde yok.
+ * Görsel yalnızca okuma yoluna (`/api/gorsel-oku`) gider; o istek burada sayılmaz.
+ */
 function recordPostBodies(page: Page): Buffer[] {
   const bodies: Buffer[] = [];
   page.on("request", (request: Request) => {
-    if (request.method() === "POST") bodies.push(request.postDataBuffer() ?? Buffer.alloc(0));
+    if (request.method() !== "POST" || new URL(request.url()).pathname === "/api/gorsel-oku") return;
+    bodies.push(request.postDataBuffer() ?? Buffer.alloc(0));
   });
   return bodies;
 }
@@ -274,12 +273,16 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByText(/Anthropic/)).toHaveCount(0);
     // Görseller sunucuda Google Gemini ile okunur: açıklama yalnız bu sayfada.
     await expect(page.getByText(/cihazından çıkmaz|sunucuya\s+gönderilmez/)).toHaveCount(0);
-    await expect(page.getByTestId("kvkk-screenshots")).toContainText("Ekran görüntüleri (seçersen)");
+    await expect(page.getByTestId("kvkk-screenshots")).toContainText("Ekran görüntüleri:");
+    await expect(page.getByTestId("kvkk-screenshots")).not.toContainText("seçersen");
     const imageRead = page.getByTestId("kvkk-image-read");
     await expect(imageRead).toContainText("konum (EXIF)");
     await expect(imageRead).toContainText("Gemini API");
     await expect(imageRead).toContainText("diske veya veritabanına yazılmaz");
-    await expect(imageRead).toContainText("hiç görsel seçmeden");
+    // Elle giriş kapalı: görselsiz giriş vaadi yok; okunamayan alanlar kontrol ekranında tamamlanır.
+    await expect(imageRead).not.toContainText("hiç görsel seçmeden");
+    await expect(imageRead).toContainText("okunamayan alanları kontrol ekranında sen tamamlarsın");
+    await expect(page.getByText(/elle girebilirsin/)).toHaveCount(0);
     await expect(page.getByTestId("kvkk-gemini")).toContainText("Google Gemini API (sunucudan, yurt dışı)");
     await expect(page.getByTestId("kvkk-gemini")).toContainText("yurt dışına aktarılmış olur");
     await expect(page.getByText(/Spotify katalog araması/)).toBeVisible();
@@ -301,6 +304,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 640 });
+    // Görsel okuma isteği istemci IP'si ister (Nginx'in yazdığı başlık taklit edilir).
+    await page.setExtraHTTPHeaders({ "x-real-ip": "203.0.113.67" });
     await page.goto("/yukle");
 
     const stepLabels = page.getByTestId("step-label");
@@ -360,7 +365,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     ).toHaveCount(4);
     await expect(guide.getByText("iPhone: yan tuş + sesi aç. Android: güç + sesi kıs.")).toBeVisible();
     await expect(guide.getByText("Özet kartı yok mu? Ayrı kartlar da olur")).toBeVisible();
-    await page.getByRole("button", { name: "Elle gireceğim" }).click();
+    // Elle giriş kapalı: ilk ekranda ne düğme ne de metin elle girişe çağırır.
+    await expectNoManualEntry(page);
+    await readMockSummary(page);
 
     const step3Heading = page.getByRole("heading", { name: "Kontrol et" });
     await expect(step3Heading).toBeFocused();
@@ -386,15 +393,18 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
   });
 
   test("/yukle KVKK onayı olmadan gönder düğmesi kapalı kalır", async ({ page }) => {
-    await goToManualEntry(page, "muhendislik-mimarlik", "yazilim-muhendisligi");
+    // Görsel okuma isteği istemci IP'si ister (Nginx'in yazdığı başlık taklit edilir).
+    await page.setExtraHTTPHeaders({ "x-real-ip": "203.0.113.66" });
+    await goToImageStep(page, "muhendislik-mimarlik", "yazilim-muhendisligi");
+    await readMockSummary(page);
     await expectBotCheckVerified(page);
 
-    // Elle girişte alanlar yazılabilir ve satır eklenebilir; sıralama düğmesi yoktur.
-    await expect(page.getByLabel("1. sanatçı", { exact: true })).toBeEditable();
-    await expect(page.locator("#review-minutes")).toBeEditable();
-    await expect(page.getByRole("button", { name: "+ Sanatçı ekle" })).toBeVisible();
+    // Okunan alanlar kilitli, yalnız okunamayan şarkı sanatçıları yazılabilir; "Elle giriş" yok.
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveAttribute("data-locked", "true");
+    await expect(page.getByLabel("1. şarkının sanatçısı")).toBeEditable();
     await expect(page.getByRole("button", { name: /taşı$/ })).toHaveCount(0);
-    await expect(page.getByTestId("ocr-locked-notice")).toHaveCount(0);
+    await expect(page.getByTestId("ocr-locked-notice")).toBeVisible();
+    await expect(page.getByText("Elle giriş", { exact: true })).toHaveCount(0);
 
     const consentCheckbox = page.locator("#kvkk-consent");
     const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
@@ -424,7 +434,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       if (url.pathname === "/api/kapak-onizleme") previewRequests.push(request.postData() ?? "");
     });
 
-    await goToManualEntry(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
+    await goToGenreOnlyRead(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
     const artistCovers = page.getByTestId("review-artist-cover");
     const trackCovers = page.getByTestId("review-track-cover");
 
@@ -488,7 +498,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       await route.fulfill({ response, json: { ...json, artists } });
     });
 
-    await goToManualEntry(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
+    await goToGenreOnlyRead(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
     const artistCovers = page.getByTestId("review-artist-cover");
     await page.getByLabel("1. sanatçı", { exact: true }).fill("E2E Yeniden");
     await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
@@ -513,20 +523,21 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
-  test("/yukle elle giriş mutlu yolu, /sen/[token], tekrar gönderim ve kopya içerik reddi", async ({
+  test("/yukle görsel okuma mutlu yolu, /sen/[token], tekrar gönderim ve kopya içerik reddi", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.61");
     const page = await context.newPage();
     const postBodies = recordPostBodies(page);
 
-    // 1. Mutlu yol: Adım 1 → Adım 2 (elle) → Adım 3 → Kişisel kart
+    // 1. Mutlu yol: Adım 1 → Adım 2 (görsel sunucuda okunur) → Adım 3 → Kişisel kart
+    const happyTag = "E2E Mutlu Sanatçı";
     await page.goto("/yukle");
     await chooseFacultyAndDepartment(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
     await page.getByRole("button", { name: "3. sınıf" }).click();
     await page.getByRole("button", { name: "Devam et" }).click();
-    await page.getByRole("button", { name: "Elle gireceğim" }).click();
-    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
+    await expectNoManualEntry(page);
+    await readMockSummary(page);
     // Kontrol ekranında fakülte değişirse bölüm sıfırlanır; gönderimden önce yeniden seçilir.
     const reviewDepartment = page.locator("#review-department");
     await expect(reviewDepartment).toHaveValue("bilgisayar-muhendisligi");
@@ -534,8 +545,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(reviewDepartment).toHaveValue("");
     await page.locator("#review-faculty").selectOption("muhendislik-mimarlik");
     await reviewDepartment.selectOption("bilgisayar-muhendisligi");
-    await expect(page.locator("#review-minutes")).toHaveValue("");
-    await fillWrapped(page);
+    await expect(page.locator("#review-minutes")).toHaveAttribute("data-locked", "true");
+    await fillUnreadTrackArtists(page, happyTag);
+    await page.locator("#kvkk-consent").check();
 
     await expectBotCheckVerified(page);
     const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
@@ -567,7 +579,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await page.getByRole("link", { name: "Kart sayfana git" }).click();
     await expect(page).toHaveURL(new RegExp(`${cardPath}$`));
     const personalCard = page.getByRole("region", { name: "Kişisel ESOGÜ Wrapped kartın" });
-    await expect(personalCard.getByText(WRAPPED.artists[0]).first()).toBeVisible();
+    await expect(personalCard.getByText(MOCK_READ_ARTISTS[0]).first()).toBeVisible();
     await expect(
       personalCard.getByText("Kampüs sırası açılışta belli olacak"),
     ).toBeVisible();
@@ -582,15 +594,16 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(ownCardLink).toHaveAttribute("href", cardPath);
 
     // 4. Aynı cihazdan tekrar gönderim → already_submitted + kart bağlantısı
-    await goToManualEntry(page, "tip", "tip");
+    await goToImageStep(page, "tip", "tip");
+    await readMockSummary(page);
     await expect(page.getByText("Bu cihazdan zaten gönderim yaptın.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Kartını gör" })).toHaveAttribute(
       "href",
       cardPath,
     );
-    await page.getByLabel("1. sanatçı", { exact: true }).fill("E2E Başka Grup");
-    await page.locator("#review-minutes").fill("100");
+    await fillUnreadTrackArtists(page, "E2E Başka Grup");
     await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
     await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
     await expect(
@@ -606,8 +619,12 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // 5. Yeni cihazda (çerezsiz) aynı sıralı içerik → duplicate_submission reddi
     const freshContext = await uploadContext(browser, "203.0.113.62");
     const freshPage = await freshContext.newPage();
-    await goToManualEntry(freshPage, "fen", "fizik");
-    await fillWrapped(freshPage);
+    // Aynı görsel aynı okumayı verir; şarkı sanatçıları da aynı yazılır.
+    await goToImageStep(freshPage, "fen", "fizik");
+    await readMockSummary(freshPage);
+    await fillUnreadTrackArtists(freshPage, happyTag);
+    await freshPage.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(freshPage);
     await freshPage.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
     await expect(
@@ -962,7 +979,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
-  test("/yukle okuma kullanılamıyorsa elle girişe, geçici hatada önce kendiliğinden sonra elle tekrar denemeye yönlendirir", async ({
+  test("/yukle okuma kullanılamıyorsa elle giriş sunmaz; geçici hatada önce kendiliğinden sonra düğmeyle tekrar denemeye yönlendirir", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.80");
@@ -982,16 +999,21 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
 
-    // Kullanılamıyor: tekrar deneme yok, elle giriş önerilir. Sunucu metni değil yerel metin gösterilir.
-    const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Bilgileri elle gir" }) });
-    await expect(alert).toContainText("Görsel okuma şu an kullanılamıyor. Bilgilerini elle girebilirsin.");
+    // Kullanılamıyor (bütçe/kesinti): elle giriş yok; biraz sonra tekrar dene, farklı görsel
+    // seç ya da ana sayfaya dön. Sunucu metni değil yerel metin gösterilir.
+    const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Farklı görsel seç" }) });
+    await expect(alert).toContainText("Görsel okuma şu an kullanılamıyor. Biraz sonra tekrar dene.");
     await expect(alert).not.toContainText("sunucu metni");
-    await expect(alert.getByRole("button", { name: "Tekrar dene" })).toHaveCount(0);
+    await expect(alert.getByRole("button", { name: "Tekrar dene" })).toBeVisible();
+    await expect(alert.getByRole("link", { name: "Ana sayfaya dön" })).toHaveAttribute("href", "/");
+    await expectNoManualEntry(page);
     expect(requests).toHaveLength(1);
 
     // Görseli yeniden okut: geçici hata bir kez kendiliğinden denenir, sonra "Tekrar dene" görünür.
     await page.getByRole("button", { name: "Görselleri oku" }).click();
     await expect(alert).toContainText("Görsel okunurken bir sorun oluştu.");
+    await expect(alert.getByRole("link", { name: "Ana sayfaya dön" })).toHaveCount(0);
+    await expectNoManualEntry(page);
     expect(requests).toHaveLength(3);
 
     // Sunucu meşgul: iki otomatik deneme (Retry-After kadar beklenir), sonra "Tekrar dene".
@@ -1003,11 +1025,10 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
     expect(requests).toHaveLength(7);
 
-    // Elle giriş yedeği her zaman açık: geri dön, elle gir.
+    // Elle giriş yedeği yok: 2. adıma dönünce yalnız görsel seçme ve okuma yolu var.
     await page.getByRole("button", { name: "Görselleri değiştir" }).click();
-    await page.getByRole("button", { name: "Elle gireceğim" }).click();
-    await expect(page.getByText("Elle giriş", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("1. sanatçı", { exact: true })).toBeEditable();
+    await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
+    await expectNoManualEntry(page);
 
     await context.close();
   });
@@ -1093,7 +1114,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
   }) => {
     const context = await uploadContext(browser, "203.0.113.76");
     const page = await context.newPage();
-    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Atla", "2718");
+    const submitButton = await fillMinimalReadWrapped(page, "E2E Kutlama Atla");
     await submitButton.click();
 
     const success = page.getByTestId("submit-success");
@@ -1116,7 +1137,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
   test("/yukle kutlama süresi dolarken odak atla düğmesindeyse başlığa taşınır", async ({ browser }) => {
     const context = await uploadContext(browser, "203.0.113.77");
     const page = await context.newPage();
-    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Süre", "1618");
+    const submitButton = await fillMinimalReadWrapped(page, "E2E Kutlama Süre");
     await submitButton.click();
 
     await expect(page.getByTestId("submit-success")).toHaveAttribute("data-celebrating", "true");
@@ -1136,7 +1157,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       viewport: { width: 390, height: 844 },
     });
     const page = await context.newPage();
-    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Yok", "1414");
+    const submitButton = await fillMinimalReadWrapped(page, "E2E Kutlama Yok");
     await submitButton.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await submitButton.click();
@@ -1176,8 +1197,10 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
     await expect(page.getByText("Görsel okuma iptal edildi.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Tekrar oku" })).toBeVisible();
+    await expect(page.getByRole("status").getByRole("button", { name: "Farklı görsel seç" })).toBeVisible();
+    await expectNoManualEntry(page);
 
-    // Temizle ve HEIC dosya seç → Türkçe uyarı + elle giriş yedek düğmesi (sunucuya istek yok).
+    // Temizle ve HEIC dosya seç → Türkçe uyarı, yalnız farklı görsel seçme yolu (sunucuya istek yok).
     await page.getByRole("button", { name: "Temizle" }).click();
     await page.locator("#wrapped-images-input").setInputFiles({
       name: "wrapped-foto.heic",
@@ -1186,9 +1209,10 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     });
 
     await expect(page.getByRole("alert").getByText(/HEIC\/HEIF biçimi desteklenmiyor/)).toBeVisible();
-    await page.getByRole("button", { name: "Bilgileri elle gir" }).click();
-    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
-    await expect(page.locator("#review-minutes")).toHaveValue("");
+    await expect(page.getByRole("alert").getByRole("button", { name: "Farklı görsel seç" })).toBeVisible();
+    await expect(page.getByRole("alert").getByRole("button", { name: "Tekrar dene" })).toHaveCount(0);
+    await expectNoManualEntry(page);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toHaveCount(0);
 
     await context.close();
   });
@@ -1289,7 +1313,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // Bu teste özel gönderim: diğer testlerin kartlarına dokunmaz.
     const uploader = await uploadContext(browser, "203.0.113.71");
     const uploadPage = await uploader.newPage();
-    await goToManualEntry(uploadPage, "hukuk", "hukuk");
+    await goToGenreOnlyRead(uploadPage, "hukuk", "hukuk");
     await uploadPage.getByLabel("1. sanatçı", { exact: true }).fill("E2E Silinecek Grup");
     await uploadPage.getByRole("button", { name: "+ Şarkı ekle" }).click();
     await uploadPage.getByLabel("1. şarkı adı").fill("E2E Silinecek Şarkı");
@@ -1337,7 +1361,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     expect(submissionId).toBeTruthy();
     await expect(row).toContainText("Hukuk");
     await expect(row).toContainText("27.182 dk");
-    await expect(row).toContainText("Elle");
+    await expect(row).toContainText("Görselden okuma");
 
     // Satır açılınca sanatçı ve şarkı görünür.
     await row.getByRole("button", { name: "Ayrıntı" }).click();

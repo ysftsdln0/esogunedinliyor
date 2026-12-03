@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
   type ChangeEvent,
   type DragEvent,
   type FormEvent,
@@ -47,7 +48,6 @@ import {
   MAX_IMAGES,
   type ActionError,
   type ClassYear,
-  type EntryMethod,
   type FacultyOption,
   type ImageReadErrorCode,
   type ImageReadResult,
@@ -76,7 +76,10 @@ import { submitWrapped } from "@/server/actions/upload";
 type UploadFlowProps = {
   faculties: FacultyOption[];
   ownCardPath: string | null;
-  /** Sunucuda görsel okuma yapılandırılmış mı? Değilse 2. adımda yalnızca elle giriş vardır. */
+  /**
+   * Sunucuda görsel okuma yapılandırılmış mı? Değilse 2. adımda "okuma kullanılamıyor"
+   * durumu gösterilir; elle giriş yoktur.
+   */
   imageReadEnabled: boolean;
 };
 
@@ -104,9 +107,9 @@ function scrollPageToTop() {
 }
 
 const HEIC_ONLY_ERROR =
-  "HEIC/HEIF biçimi desteklenmiyor. Ekran görüntüsünü JPEG, PNG veya WebP olarak kaydet ya da bilgileri elle gir.";
+  "HEIC/HEIF biçimi desteklenmiyor. Ekran görüntüsünü JPEG, PNG veya WebP olarak kaydedip tekrar seç.";
 const NOTHING_READ_ERROR =
-  "Seçilen görsellerde Spotify Wrapped kartı okunamadı. Daha net bir ekran görüntüsü dene ya da bilgileri elle gir.";
+  "Seçilen görsellerde Spotify Wrapped kartı okunamadı. Daha net bir ekran görüntüsü seçip tekrar dene.";
 
 function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
   return {
@@ -134,9 +137,12 @@ function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
 
 /** Aynı anda okunan en fazla görsel. */
 const READ_CONCURRENCY = 3;
-/** Tekrar denemenin anlamlı olduğu okuma hataları. */
+/**
+ * "Tekrar dene" düğmesinin gösterildiği okuma hataları. `read_unavailable` (bütçe,
+ * kesinti) de buradadır: öğrenciye elle giriş değil, biraz sonra yeniden okuma sunulur.
+ */
 const RETRYABLE_READ_ERRORS: ReadonlySet<string> = new Set<ImageReadErrorCode>([
-  "rate_limited", "read_failed", "read_busy",
+  "rate_limited", "read_failed", "read_busy", "read_unavailable",
 ]);
 
 function formatReadRetryWait(seconds: number): string {
@@ -150,6 +156,7 @@ export function UploadFlow({
   imageReadEnabled,
 }: UploadFlowProps) {
   const router = useRouter();
+  const [readAvailabilityChecking, startReadAvailabilityCheck] = useTransition();
   const [step, setStep] = useState<Step>(1);
   const [stepAnnouncement, setStepAnnouncement] = useState("");
 
@@ -175,8 +182,7 @@ export function UploadFlow({
   const [ocrCancelled, setOcrCancelled] = useState(false);
   const [ocrError, setOcrError] = useState<OcrStepError | null>(null);
 
-  // Step 3 (Review)
-  const [entryMethod, setEntryMethod] = useState<EntryMethod>("manual");
+  // Step 3 (Review): yalnızca görsel okumasından sonra açılır; taslak o zaman dolar.
   const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null);
   // Doğrulamadan geçemeyen kilitli OCR alanları kalıcı olarak açılır (yeni okumada sıfırlanır).
   const [unreadableNotices, setUnreadableNotices] = useState<string[]>([]);
@@ -224,9 +230,6 @@ export function UploadFlow({
    * çağrısı yapılmaz. Başarısız görsel önbelleğe girmez.
    */
   const readCacheRef = useRef(new Map<string, ReadPage>());
-
-  // Görselden okunan alanlar kilitli; aşağıdaki işleyiciler onları değiştirmez.
-  const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
 
   const departmentOptions = useMemo(
     () => faculties.find((f) => f.id === facultyId)?.departments ?? [],
@@ -531,7 +534,6 @@ export function UploadFlow({
       }
 
       // Adım 3 alanlarını taslakla doldur
-      setEntryMethod("ocr");
       setOcrDraft(draft);
       setUnreadableNotices(unreadableList);
       setArtists(
@@ -684,33 +686,10 @@ export function UploadFlow({
     setOcrProgress(null);
   }
 
-  /** Elle giriş: tüm alanlar boş başlar, öğrenci Wrapped bilgilerini kendisi yazar. */
-  function startManualEntry() {
-    abortOngoingOcr();
-    setOcrRunning(false);
-    setOcrProgress(null);
-    setEntryMethod("manual");
-    setOcrDraft(null);
-    setUnreadableNotices([]);
-    setArtists([
-      { id: nextId("artist"), value: "", confidence: null, ocrSlot: null, unread: false },
-    ]);
-    setMissingArtistsFromOcr(false);
-    setTracks([]);
-    setMinutesInput("");
-    setMinutesConfidence(null);
-    setMissingMinutesFromOcr(false);
-    setTopGenre("");
-    setTopGenreConfidence(null);
-    setSubmitError(null);
-    setBotCheckPayload("");
-    setBotCheckResetKey((k) => k + 1);
-    goToStep(3);
-  }
-
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!kvkkConsent || submitting) return;
+    // 3. adım yalnızca okunan taslakla açılır; taslak yoksa gönderilecek veri de yoktur.
+    if (!kvkkConsent || submitting || ocrDraft === null) return;
 
     const formValues: UploadFormValues = {
       firstName,
@@ -728,7 +707,6 @@ export function UploadFlow({
       topGenre,
       kvkkConsent,
       botCheckPayload,
-      entryMethod,
       ocrDraft,
     };
 
@@ -749,7 +727,7 @@ export function UploadFlow({
 
       if (!result.ok) {
         // Görselden okunan değer hiçbir koşulda açılmaz: kilitli alana düşen sunucu
-        // hatası form düzeyi mesaja çevrilir (görselleri değiştir ya da elle gir).
+        // hatası form düzeyi mesaja çevrilir (görselleri değiştirip yeniden okut).
         const remappedError: ActionError<SubmitErrorCode> = withLockedFieldErrorsAsFormError(formValues, {
           ...result.error,
           fieldErrors: remapServerFieldErrors(
@@ -1068,11 +1046,12 @@ export function UploadFlow({
         </form>
       )}
 
-      {/* ADIM 2: Görsel seç (sunucuda okunur) ya da elle giriş */}
+      {/* ADIM 2: Görsel seç (sunucuda okunur) */}
       {step === 2 && (
         <OcrStep
           headingRef={stepHeadingRef}
           imageReadEnabled={imageReadEnabled}
+          readAvailabilityChecking={readAvailabilityChecking}
           fileInputRef={fileInputRef}
           images={images}
           dragActive={dragActive}
@@ -1096,7 +1075,10 @@ export function UploadFlow({
           onClearImages={handleClearImages}
           onRunOcr={() => void executeImageRead(imagesRef.current)}
           onCancelOcr={handleCancelOcr}
-          onStartManual={startManualEntry}
+          onRetryReadAvailability={() => {
+            // Sunucu bileşeni yeniden çalışır; okuma açıldıysa ekran yerinde güncellenir.
+            startReadAvailabilityCheck(() => router.refresh());
+          }}
           onBack={() => {
             abortOngoingOcr();
             setOcrRunning(false);
@@ -1106,14 +1088,13 @@ export function UploadFlow({
         />
       )}
 
-      {/* ADIM 3: Okunan veriyi kontrol et ve düzenle */}
-      {step === 3 && (
+      {/* ADIM 3: Okunan veriyi kontrol et ve düzenle (görselden okunan alanlar kilitli) */}
+      {step === 3 && ocrDraft !== null && (
         <ReviewStep
           headingRef={stepHeadingRef}
           faculties={faculties}
-          entryMethod={entryMethod}
           ocrDraft={ocrDraft}
-          ocrYear={ocrDraft?.year ?? null}
+          ocrYear={ocrDraft.year}
           unreadableNotices={unreadableNotices}
           firstName={firstName}
           lastName={lastName}
@@ -1148,20 +1129,20 @@ export function UploadFlow({
           }}
           onPersonNameChange={changePersonName}
           onMinutesChange={(value) => {
-            if (lockedMinutesValue(lockDraft) !== null) return;
+            if (lockedMinutesValue(ocrDraft) !== null) return;
             setMinutesInput(value);
             setMinutesConfidence("high");
             clearFieldError(["minutes"]);
           }}
           onTopGenreChange={(value) => {
-            if (lockedGenreValue(lockDraft) !== null) return;
+            if (lockedGenreValue(ocrDraft) !== null) return;
             setTopGenre(value);
             setTopGenreConfidence("high");
             clearFieldError(["topGenre"]);
           }}
           onArtistChange={(id, value) => {
             const idx = artists.findIndex((item) => item.id === id);
-            if (idx < 0 || lockedArtistValue(lockDraft, artists[idx].ocrSlot) !== null) {
+            if (idx < 0 || lockedArtistValue(ocrDraft, artists[idx].ocrSlot) !== null) {
               return;
             }
             setArtists((prev) =>
@@ -1191,8 +1172,8 @@ export function UploadFlow({
             if (idx < 0) return;
             const row = artists[idx];
             if (
-              lockedArtistValue(lockDraft, row.ocrSlot) !== null ||
-              isUnreadGapRow(entryMethod, artists, idx, row.unread)
+              lockedArtistValue(ocrDraft, row.ocrSlot) !== null ||
+              isUnreadGapRow(artists, idx, row.unread)
             ) {
               return;
             }
@@ -1203,7 +1184,7 @@ export function UploadFlow({
           }}
           onTrackTitleChange={(id, value) => {
             const idx = tracks.findIndex((item) => item.id === id);
-            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot).title !== null) {
+            if (idx < 0 || lockedTrackFields(ocrDraft, tracks[idx].ocrSlot).title !== null) {
               return;
             }
             setTracks((prev) =>
@@ -1220,7 +1201,7 @@ export function UploadFlow({
           }}
           onTrackArtistChange={(id, value) => {
             const idx = tracks.findIndex((item) => item.id === id);
-            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot).artist !== null) {
+            if (idx < 0 || lockedTrackFields(ocrDraft, tracks[idx].ocrSlot).artist !== null) {
               return;
             }
             setTracks((prev) =>
@@ -1257,7 +1238,7 @@ export function UploadFlow({
           }}
           onTrackRemove={(id) => {
             const idx = tracks.findIndex((item) => item.id === id);
-            if (idx < 0 || !canRemoveTrackRow(entryMethod, lockDraft, tracks, idx)) {
+            if (idx < 0 || !canRemoveTrackRow(ocrDraft, tracks, idx)) {
               return;
             }
             setTracks((prev) => prev.filter((item) => item.id !== id));

@@ -72,10 +72,10 @@ describe("submit happy path", () => {
     expect(submitEvent.meta).toEqual({ spotifyLookups: 7, spotifyMisses: 0, flagged: false, entryMethod: "ocr" });
   });
 
-  it("accepts a fully manual entry with zero corrections", async () => {
-    const { token } = await submitOk({ entryMethod: "manual", ocrCorrections: 0, topTracks: [], topGenre: null });
+  it("accepts an image-read entry with zero corrections and no tracks or genre", async () => {
+    const { token } = await submitOk({ ocrCorrections: 0, topTracks: [], topGenre: null });
     const [row] = await db.select().from(submissions);
-    expect(row).toMatchObject({ entryMethod: "manual", ocrCorrections: 0, topGenre: null });
+    expect(row).toMatchObject({ entryMethod: "ocr", ocrCorrections: 0, topGenre: null });
     expect(await findSubmissionIdByToken(db, token)).toBe(row.id);
   });
 
@@ -281,13 +281,65 @@ describe("optional submitter name", () => {
   });
 });
 
+describe("manual entry is closed", () => {
+  it("rejects a manual submission with manual_entry_closed and stores nothing", async () => {
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const outcome = await submitWrappedCore(
+      submitContext(db, { catalog }),
+      submitInput({ entryMethod: "manual", ocrCorrections: 0 }),
+    );
+    expect(outcome).toEqual({
+      result: {
+        ok: false,
+        error: {
+          code: "manual_entry_closed",
+          message: "Elle giriş kapatıldı. Wrapped ekran görüntülerini yükleyip okut.",
+        },
+      },
+      issuedToken: null,
+    });
+    expect(catalog.searchArtist).not.toHaveBeenCalled();
+    expect(catalog.searchTrack).not.toHaveBeenCalled();
+    expect(await db.select().from(submissions)).toHaveLength(0);
+    expect(await db.select().from(submissionArtists)).toHaveLength(0);
+    expect(await db.select().from(submissionTracks)).toHaveLength(0);
+    expect(await db.select().from(artists)).toHaveLength(0);
+    expect(await db.select().from(tracks)).toHaveLength(0);
+    expect(await eventCounts()).toEqual({});
+    // Ret, başarı kotasına değil `rejected` kovasına yazılır.
+    const buckets = await db.select({ key: rateLimits.key, count: rateLimits.count }).from(rateLimits);
+    expect(buckets).toHaveLength(1);
+    expect(buckets[0].key.startsWith("rejected:")).toBe(true);
+    expect(buckets[0].count).toBe(1);
+  });
+
+  it("names the closed manual path even when the stale payload is otherwise invalid", async () => {
+    const outcome = await submitWrappedCore(submitContext(db), submitInput({
+      entryMethod: "manual", ocrCorrections: 3, topArtists: [], minutes: -1,
+    }));
+    expect(outcome.result).toMatchObject({ ok: false, error: { code: "manual_entry_closed" } });
+    expect(await db.select().from(submissions)).toHaveLength(0);
+  });
+
+  it("still checks consent and the bot check before the manual rejection", async () => {
+    const noConsent = await submitWrappedCore(submitContext(db), submitInput({ entryMethod: "manual", kvkkConsent: false }));
+    expect(noConsent.result).toMatchObject({ ok: false, error: { code: "consent_required" } });
+    const botFail = await submitWrappedCore(
+      submitContext(db),
+      submitInput({ entryMethod: "manual", botCheckPayload: FAIL_BOT_CHECK_PAYLOAD }),
+    );
+    expect(botFail.result).toMatchObject({ ok: false, error: { code: "bot_check_failed" } });
+    expect(await db.select().from(submissions)).toHaveLength(0);
+  });
+});
+
 describe("duplicate content", () => {
   it("rejects the same ordered content from another device before any Spotify lookup", async () => {
     await submitOk();
     const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
-    // Fakülte, sınıf, tür ve giriş yöntemi parmak izine girmez; yazım farkları normalize edilir.
+    // Fakülte, sınıf, tür ve düzeltme sayısı parmak izine girmez; yazım farkları normalize edilir.
     const again = await submitWrappedCore(submitContext(db, { ip: "198.51.100.20", catalog }), submitInput({
-      facultyId: "tip", departmentId: "tip", classYear: null, topGenre: "Rock", entryMethod: "manual", ocrCorrections: 0,
+      facultyId: "tip", departmentId: "tip", classYear: null, topGenre: "Rock", ocrCorrections: 0,
       topArtists: ["SEZEN  AKSU", "tarkan", "Duman", "Manga", "Mor ve Ötesi"],
     }));
     expect(again).toEqual({
@@ -570,14 +622,11 @@ describe("refusals", () => {
     });
 
     const repeated = await submitWrappedCore(submitContext(db, { ip: "198.51.100.40" }), submitInput({
-      topArtists: ["Tarkan", "TARKAN"], entryMethod: "manual", ocrCorrections: 1,
+      topArtists: ["Tarkan", "TARKAN"], ocrCorrections: 1,
     }));
     expect(repeated.result).toMatchObject({
       ok: false,
-      error: {
-        code: "invalid_input",
-        fieldErrors: { "topArtists.1": "Bu sanatçı listede zaten var.", ocrCorrections: "Elle girişte düzeltme sayısı 0 olmalı." },
-      },
+      error: { code: "invalid_input", fieldErrors: { "topArtists.1": "Bu sanatçı listede zaten var." } },
     });
     const badFaculty = await submitWrappedCore(submitContext(db, { ip: "198.51.100.40" }), submitInput({ facultyId: "yok" }));
     expect(badFaculty.result).toMatchObject({ ok: false, error: { code: "invalid_input", fieldErrors: { facultyId: "Geçerli bir fakülte seç." } } });

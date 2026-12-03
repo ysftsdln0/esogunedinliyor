@@ -1,12 +1,7 @@
 import { resolve } from "node:path";
 import { expect, test, type BrowserContext, type Page, type Request } from "./fixtures";
 import { expectShareProducesPng } from "./share-helpers";
-
-const WRAPPED = {
-  artists: ["Ağ Testi Grup Bir", "Ağ Testi Grup İki"],
-  track: { title: "Ağ Testi Şarkı", artist: "Ağ Testi Grup Bir" },
-  minutes: "27182",
-};
+import { MOCK_READ_ARTISTS, fillUnreadTrackArtists, readMockSummary } from "./upload-helpers";
 
 interface NetworkLog {
   /** Ağa çıkan her istek (http/https/ws/wss), sayfa ve worker'lar dahil. */
@@ -96,14 +91,9 @@ test("the browser talks only to our own origin on /, /hikaye, a full /yukle subm
   await page.locator("#faculty-select").selectOption("fen");
   await page.locator("#department-select").selectOption("fizik");
   await page.getByRole("button", { name: "Devam et" }).click();
-  await page.getByRole("button", { name: "Elle gireceğim" }).click();
-  await page.getByLabel("1. sanatçı", { exact: true }).fill(WRAPPED.artists[0]);
-  await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
-  await page.getByLabel("2. sanatçı", { exact: true }).fill(WRAPPED.artists[1]);
-  await page.getByRole("button", { name: "+ Şarkı ekle" }).click();
-  await page.getByLabel("1. şarkı adı").fill(WRAPPED.track.title);
-  await page.getByLabel("1. şarkının sanatçısı").fill(WRAPPED.track.artist);
-  await page.locator("#review-minutes").fill(WRAPPED.minutes);
+  // Görsel yalnız kendi sunucumuzun okuma yoluna gider (e2e'de sahte okuyucu yanıt verir).
+  await readMockSummary(page);
+  await fillUnreadTrackArtists(page, "Ağ Testi Grup");
   await page.locator("#kvkk-consent").check();
   await expect(page.getByTestId("bot-check")).toHaveAttribute("data-state", "verified", { timeout: 15_000 });
   await expect(page.locator("altcha-widget")).toHaveCount(1);
@@ -114,7 +104,7 @@ test("the browser talks only to our own origin on /, /hikaye, a full /yukle subm
   await page.getByRole("link", { name: "Kart sayfana git" }).click();
   await expect(page).toHaveURL(/\/sen\/[A-Za-z0-9_-]{43}$/);
   const personalCard = page.getByRole("region", { name: "Kişisel ESOGÜ Wrapped kartın" });
-  await expect(personalCard.getByText(WRAPPED.artists[0]).first()).toBeVisible();
+  await expect(personalCard.getByText(MOCK_READ_ARTISTS[0]).first()).toBeVisible();
   const coverImages = page.locator('img[src^="/kapak/"]');
   await expect(coverImages.first()).toBeVisible();
   const coverSrc = await coverImages.first().getAttribute("src");

@@ -36,8 +36,8 @@ const HOUR = 60 * MINUTE;
  * - `image_read_daily`: tüm sitenin günlük Gemini çağrısı bütçesi (tek sabit konu,
  *   kişiye bağlı değil). Her gerçek çağrı bir sayılır; yedek model denemesi ayrıca
  *   sayılır. Sınır `GEMINI_DAILY_IMAGE_LIMIT` ile verilir (`caps`);
- *   buradaki değer varsayılandır. Dolunca okuma `read_unavailable` döner ve öğrenci
- *   elle girer.
+ *   buradaki değer varsayılandır. Dolunca okuma `read_unavailable` döner; öğrenci
+ *   biraz sonra yeniden dener (elle giriş yoktur).
  */
 export const RATE_LIMITS = {
   submit: { limit: 1000, windowMs: 24 * HOUR },

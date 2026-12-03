@@ -24,8 +24,10 @@ function form(overrides: Partial<UploadFormValues> = {}): UploadFormValues {
     topGenre: "",
     kvkkConsent: true,
     botCheckPayload: "payload",
-    entryMethod: "manual",
-    ocrDraft: null,
+    ocrDraft: {
+      topArtists: [], topTracks: [], minutes: null, topGenre: null, year: null,
+      recognizedCards: ["top_artists"], unreadableImages: [],
+    },
     ...overrides,
   };
 }

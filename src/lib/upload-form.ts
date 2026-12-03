@@ -10,10 +10,10 @@ import {
   MAX_MINUTES,
   MAX_NAME_LENGTH,
   MAX_OCR_CORRECTIONS,
+  SUBMIT_ENTRY_METHOD,
   actionError,
   type ActionError,
   type ClassYear,
-  type EntryMethod,
   type FacultyOption,
   type SubmitErrorCode,
   type SubmitInput,
@@ -23,7 +23,7 @@ const CLASS_YEAR_SET: ReadonlySet<string> = new Set(CLASS_YEARS.map((item) => it
 
 /**
  * Satırın OCR taslağındaki özgün yuvası (`OcrDraft.topArtists`/`topTracks` indeksi).
- * Elle eklenen satırlarda `null`. Satır silinse de değişmez; düzeltme
+ * Öğrencinin sonradan eklediği satırlarda `null`. Satır silinse de değişmez; düzeltme
  * sayısı bu kimlik üzerinden hesaplanır.
  */
 export type OcrSlot = number | null;
@@ -55,13 +55,13 @@ export interface UploadFormValues {
   kvkkConsent: boolean;
   /** ALTCHA çözüm yükü; widget doğrulamayı bitirmeden boştur. */
   botCheckPayload: string;
-  entryMethod: EntryMethod;
-  ocrDraft: OcrDraft | null;
+  /** Görselden okunan taslak. Elle giriş kapalı: 3. adım yalnızca okumadan sonra açılır. */
+  ocrDraft: OcrDraft;
 }
 
 /** OCR'nin okuyamadığı sıra için bıraktığı boş yuvada kalan satırın hata metni. */
 export const UNREAD_SLOT_ERROR = "Bu sıra okunamadı. Doldur ya da satırı sil.";
-/** Elle eklenip boş bırakılan satırın hata metni (sıralar sessizce kaymasın). */
+/** Sonradan eklenip boş bırakılan satırın hata metni (sıralar sessizce kaymasın). */
 export const EMPTY_ROW_ERROR = "Bu satır boş. Doldur ya da satırı sil.";
 /**
  * Ardından görselden okunan sıralar gelen okunamayan satırın hata metni: bu satır
@@ -91,22 +91,17 @@ export function isUnreadTrackSlot(draft: OcrDraft | null, slot: OcrSlot): boolea
 }
 
 /**
- * OCR girişinde okunamayan satır, ardından görselden okunan bir satır geliyorsa
- * silinemez: silmek sonraki (kilitli) sıraları bir üste kaydırırdı, oysa sıra
- * görselde okunan sıradır. Bu satır doldurulmalıdır. Sondaki okunamayan satırlar
- * (ardında yalnızca elle eklenen satır olanlar dahil) silinebilir.
+ * Okunamayan satır, ardından görselden okunan bir satır geliyorsa silinemez:
+ * silmek sonraki (kilitli) sıraları bir üste kaydırırdı, oysa sıra görselde okunan
+ * sıradır. Bu satır doldurulmalıdır. Sondaki okunamayan satırlar (ardında yalnızca
+ * sonradan eklenen satır olanlar dahil) silinebilir.
  */
 export function isUnreadGapRow(
-  entryMethod: EntryMethod,
   rows: readonly { ocrSlot: OcrSlot }[],
   index: number,
   unread: boolean,
 ): boolean {
-  return (
-    entryMethod === "ocr" &&
-    unread &&
-    rows.slice(index + 1).some((row) => row.ocrSlot !== null)
-  );
+  return unread && rows.slice(index + 1).some((row) => row.ocrSlot !== null);
 }
 
 /**
@@ -155,21 +150,18 @@ export function trackRowHasReadValue(draft: OcrDraft | null, slot: OcrSlot): boo
 /**
  * Şarkı satırı kontrol ekranında silinebilir mi? Okunan alanı olan satır ve
  * ardından okunan sıralar gelen okunamayan satır (`isUnreadGapRow`) silinemez.
- * Elle eklenen satırlar, sondaki okunamayan satırlar ve elle girişteki tüm
- * satırlar silinebilir.
+ * Sonradan eklenen satırlar ve sondaki okunamayan satırlar silinebilir.
  */
 export function canRemoveTrackRow(
-  entryMethod: EntryMethod,
-  draft: OcrDraft | null,
+  draft: OcrDraft,
   rows: readonly { ocrSlot: OcrSlot; unread: boolean }[],
   index: number,
 ): boolean {
   const row = rows[index];
   if (row === undefined) return false;
-  if (entryMethod !== "ocr") return true;
   return (
     !trackRowHasReadValue(draft, row.ocrSlot) &&
-    !isUnreadGapRow(entryMethod, rows, index, row.unread)
+    !isUnreadGapRow(rows, index, row.unread)
   );
 }
 
@@ -186,9 +178,9 @@ export function lockedGenreValue(draft: OcrDraft | null): string | null {
 }
 
 /**
- * Listeye satır eklenebilir mi? Liste `MAX_LIST_ITEMS`'tan kısaysa evet. OCR
- * girişinde de geçerlidir: OCR sondaki sıraları kaçırdıysa (ör. yalnız 1–3
- * okunduysa) öğrenci eksik sıraları görselden okunan satırların ardına elle ekler.
+ * Listeye satır eklenebilir mi? Liste `MAX_LIST_ITEMS`'tan kısaysa evet: okuma
+ * sondaki sıraları kaçırdıysa (ör. yalnız 1–3 okunduysa) öğrenci eksik sıraları
+ * görselden okunan satırların ardına kendisi ekler.
  * Eklenen satır (`ocrSlot: null`) kilitsizdir; düzenlenir ve silinir.
  */
 export function canAddListRows(rows: readonly { ocrSlot: OcrSlot }[]): boolean {
@@ -197,10 +189,10 @@ export function canAddListRows(rows: readonly { ocrSlot: OcrSlot }[]): boolean {
 
 /**
  * Görselden okunan bir değer gönderilemiyorsa gösterilen form düzeyi hata. Kilit
- * açılmaz; öğrenci görselleri değiştirir ya da elle girer.
+ * açılmaz; öğrenci görselleri değiştirip yeniden okutur.
  */
 export const LOCKED_FIELD_ERROR =
-  "Görselden okunan bir değer gönderilemedi. Görselleri değiştir ya da 2. adımda “Elle gireceğim” düğmesiyle bilgilerini kendin yaz.";
+  "Görselden okunan bir değer gönderilemedi. “Görselleri değiştir” ile farklı ekran görüntüleri seçip yeniden okut.";
 
 /**
  * Kilitli (görselden okunan) alana düşen hata anahtarları. Hata anahtarları
@@ -208,11 +200,11 @@ export const LOCKED_FIELD_ERROR =
  * `remapServerFieldErrors` sonrası sunucu hatası).
  */
 export function lockedFieldErrorKeys(
-  values: Pick<UploadFormValues, "entryMethod" | "ocrDraft" | "artists" | "tracks">,
+  values: Pick<UploadFormValues, "ocrDraft" | "artists" | "tracks">,
   fieldErrors: Readonly<Record<string, string>> | undefined,
 ): string[] {
-  const draft = values.entryMethod === "ocr" ? values.ocrDraft : null;
-  if (draft === null || fieldErrors === undefined) return [];
+  const draft = values.ocrDraft;
+  if (fieldErrors === undefined) return [];
   return Object.keys(fieldErrors).filter((key) => {
     if (key === "minutes") return lockedMinutesValue(draft) !== null;
     if (key === "topGenre") return lockedGenreValue(draft) !== null;
@@ -236,7 +228,7 @@ export function lockedFieldErrorKeys(
  * pratikte devreye girmez; emniyet ağıdır.
  */
 export function withLockedFieldErrorsAsFormError<C extends SubmitErrorCode>(
-  values: Pick<UploadFormValues, "entryMethod" | "ocrDraft" | "artists" | "tracks">,
+  values: Pick<UploadFormValues, "ocrDraft" | "artists" | "tracks">,
   error: ActionError<C>,
 ): ActionError<C> {
   const lockedKeys = lockedFieldErrorKeys(values, error.fieldErrors);
@@ -250,11 +242,9 @@ export function withLockedFieldErrorsAsFormError<C extends SubmitErrorCode>(
 /**
  * Gönderimden önce kilitli alanları taslaktaki değere sabitler. Arayüz bu alanları
  * zaten düzenletmez; bu adım gönderim yükünün aynı kurala uymasını garanti eder.
- * Elle girişte (ya da taslak yoksa) değerler olduğu gibi döner.
  */
 export function applyOcrLocks(values: UploadFormValues): UploadFormValues {
   const draft = values.ocrDraft;
-  if (values.entryMethod !== "ocr" || draft === null) return values;
   const minutes = lockedMinutesValue(draft);
   const genre = lockedGenreValue(draft);
   return {
@@ -297,7 +287,7 @@ export function collapseSpaces(value: string): string {
 
 /**
  * Gönderilen satırlardan OCR yuvalarının sırası korunmuş mu? Yalnızca OCR'den gelen
- * satırlar arasındaki göreli sıraya bakılır: silinen ya da elle eklenen satırların
+ * satırlar arasındaki göreli sıraya bakılır: silinen ya da sonradan eklenen satırların
  * kaydırdığı satırlar "taşındı" sayılmaz. Taşınan her yuva kümeye eklenir.
  */
 function movedOcrSlots(rows: readonly { ocrSlot: OcrSlot }[]): Set<number> {
@@ -328,7 +318,6 @@ export interface CorrectionTrackRow {
  * hesaplar (`0..MAX_OCR_CORRECTIONS`).
  *
  * Kural (plan Görev C):
- * - Elle girişte (`entryMethod === "manual"` veya `draft === null`) her zaman `0`.
  * - Sayım birimi düzenlenebilir alandır: sanatçı yuvası 1 alan, şarkı yuvası
  *   2 alan (ad + sanatçı), ayrıca 1 dakika ve 1 tür.
  * - Satırlar dizi konumuyla değil, OCR'deki özgün yuvalarıyla (`ocrSlot`) eşlenir.
@@ -337,23 +326,18 @@ export interface CorrectionTrackRow {
  *   - yuva (satır) silindiyse,
  *   - yuva diğer OCR yuvalarına göre başka bir sıraya taşındıysa.
  *   Silinen ya da eklenen bir satır yüzünden aşağıdakilerin kayması taşıma sayılmaz.
- * - Elle eklenen (`ocrSlot === null`) her dolu alan `+1` sayılır.
+ * - Sonradan eklenen (`ocrSlot === null`) satırın her dolu alanı `+1` sayılır.
  * - Hiç dokunulmamış taslak `0` verir.
  */
 export function computeOcrCorrections(
-  draft: OcrDraft | null,
+  draft: OcrDraft,
   submitted: {
     topArtists: readonly CorrectionArtistRow[];
     topTracks: readonly CorrectionTrackRow[];
     minutes: number;
     topGenre: string | null;
   },
-  entryMethod: EntryMethod,
 ): number {
-  if (entryMethod === "manual" || draft === null) {
-    return 0;
-  }
-
   let corrections = 0;
 
   // 1. Dinleme dakikası (1 alan)
@@ -539,7 +523,7 @@ export function validateUploadForm(
     if (cleaned.length === 0) {
       fieldErrors[`topArtists.${uiIndex}`] ??= isUnreadArtistSlot(values.ocrDraft, row.ocrSlot)
         ? values.artists.length === 1 ||
-          isUnreadGapRow(values.entryMethod, values.artists, uiIndex, true)
+          isUnreadGapRow(values.artists, uiIndex, true)
           ? UNREAD_GAP_ERROR
           : UNREAD_SLOT_ERROR
         : !hasAnyArtist && uiIndex === 0
@@ -593,7 +577,7 @@ export function validateUploadForm(
     const artist = collapseSpaces(track.artist);
     if (title.length === 0 && artist.length === 0) {
       fieldErrors[`topTracks.${uiIndex}.title`] ??= isUnreadTrackSlot(values.ocrDraft, track.ocrSlot)
-        ? isUnreadGapRow(values.entryMethod, values.tracks, uiIndex, true)
+        ? isUnreadGapRow(values.tracks, uiIndex, true)
           ? UNREAD_GAP_ERROR
           : UNREAD_SLOT_ERROR
         : EMPTY_ROW_ERROR;
@@ -654,7 +638,6 @@ export function validateUploadForm(
       minutes: parsedMinutes,
       topGenre: finalTopGenre,
     },
-    values.entryMethod,
   );
 
   return {
@@ -669,7 +652,7 @@ export function validateUploadForm(
       minutes: parsedMinutes,
       topGenre: finalTopGenre,
       kvkkConsent: true,
-      entryMethod: values.entryMethod,
+      entryMethod: SUBMIT_ENTRY_METHOD,
       ocrCorrections,
       firstName: personNames.firstName,
       lastName: personNames.lastName,
