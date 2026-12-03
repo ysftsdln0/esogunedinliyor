@@ -45,10 +45,26 @@ export interface OcrBbox {
   y1: number;
 }
 
+/** Kelimenin karakter (sembol) kutusunun yatay aralığı */
+export interface OcrSymbolSpan {
+  text: string;
+  x0: number;
+  x1: number;
+}
+
+export interface OcrWord {
+  text: string;
+  confidence: number;
+  bbox: OcrBbox;
+  symbols?: OcrSymbolSpan[];
+}
+
 export interface OcrLine {
   text: string;
   confidence: number;
   bbox: OcrBbox;
+  /** Sayfa geçişinin kelime kutuları (varsa); sıra öneki ve kapak kırıntısı kesmek için */
+  words?: OcrWord[];
 }
 
 export interface OcrPage {

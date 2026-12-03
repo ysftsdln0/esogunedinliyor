@@ -14,11 +14,26 @@
     "file": "tr-top-songs.png",
     "year": 2026,
     "topTracks": [
-      { "title": "Gece Feneri", "artist": "Kuzey Rüzgarı" },
-      { "title": "Yağmur Şarkısı", "artist": "Mavi İstasyon" },
-      { "title": "Çayır Yolu", "artist": "Gölge Atölyesi" },
-      { "title": "Kış Güneşi", "artist": "Sarı Tramvay" },
-      { "title": "Deniz Kıyısı", "artist": "Akşam Vapuru" }
+      {
+        "title": "Gece Feneri",
+        "artist": "Kuzey Rüzgarı"
+      },
+      {
+        "title": "Yağmur Şarkısı",
+        "artist": "Mavi İstasyon"
+      },
+      {
+        "title": "Çayır Yolu",
+        "artist": "Gölge Atölyesi"
+      },
+      {
+        "title": "Kış Güneşi",
+        "artist": "Sarı Tramvay"
+      },
+      {
+        "title": "Deniz Kıyısı",
+        "artist": "Akşam Vapuru"
+      }
     ]
   },
   "trMinutesGenre": {
@@ -38,11 +53,26 @@
       "Quiet Meridian"
     ],
     "topTracks": [
-      { "title": "Midnight Platform", "artist": null },
-      { "title": "Amber Coastline", "artist": null },
-      { "title": "Glass Horizon", "artist": null },
-      { "title": "Copper Rain", "artist": null },
-      { "title": "Paper Boats", "artist": null }
+      {
+        "title": "Midnight Platform",
+        "artist": null
+      },
+      {
+        "title": "Amber Coastline",
+        "artist": null
+      },
+      {
+        "title": "Glass Horizon",
+        "artist": null
+      },
+      {
+        "title": "Copper Rain",
+        "artist": null
+      },
+      {
+        "title": "Paper Boats",
+        "artist": null
+      }
     ],
     "minutes": 34820,
     "topGenre": "Indie Pop"
@@ -58,18 +88,51 @@
   "en2026TopSongs": {
     "file": "en-2026-top-songs.png",
     "topTracks": [
-      { "title": "TIDEWATER", "artist": "Velvet Quarry" },
-      { "title": "LANTERN SEASON", "artist": "Oren Sato" },
-      { "title": "Glass Orchard", "artist": "Juno Marsh, Kite Theory, 9 Lanterns" },
-      { "title": "emberline", "artist": "Lio Brand" },
-      { "title": "Halcyon", "artist": "Oren Sato" }
+      {
+        "title": "TIDEWATER",
+        "artist": "Velvet Quarry"
+      },
+      {
+        "title": "LANTERN SEASON",
+        "artist": "Oren Sato"
+      },
+      {
+        "title": "Glass Orchard",
+        "artist": "Juno Marsh, Kite Theory, 9 Lanterns"
+      },
+      {
+        "title": "emberline",
+        "artist": "Lio Brand"
+      },
+      {
+        "title": "Halcyon",
+        "artist": "Oren Sato"
+      }
     ]
   },
   "en2026TopArtists": {
     "file": "en-2026-top-artists.png",
-    "topArtists": ["Marlow Finch", "Oren Sato", "Velvet Quarry", "Juno Marsh", "Teo Vale"],
-    "cardTopFanPercents": ["2%", "1%", "2%", "4%", "3%"],
-    "cardGlobalFanNumbers": ["4,815,162", "27,450", "193,377", "12,004,519", "768,231"]
+    "topArtists": [
+      "Marlow Finch",
+      "Oren Sato",
+      "Velvet Quarry",
+      "Juno Marsh",
+      "Teo Vale"
+    ],
+    "cardTopFanPercents": [
+      "2%",
+      "1%",
+      "2%",
+      "4%",
+      "3%"
+    ],
+    "cardGlobalFanNumbers": [
+      "4,815,162",
+      "27,450",
+      "193,377",
+      "12,004,519",
+      "768,231"
+    ]
   },
   "enBigBoldMinutes": {
     "file": "en-big-bold-minutes.png",
@@ -78,6 +141,1488 @@
   },
   "enPanelTopArtists": {
     "file": "en-panel-top-artists.png",
-    "topArtists": ["Kanye West", "Jefe", "Yung Ouzo", "Drake", "Motive"]
+    "topArtists": [
+      "Kanye West",
+      "Jefe",
+      "Yung Ouzo",
+      "Drake",
+      "Motive"
+    ]
+  },
+  "trSingleArtist": {
+    "file": "tr-single-artist.png",
+    "topArtists": [
+      "Deniz Yıldızı"
+    ]
+  },
+  "trSingleSong": {
+    "file": "tr-single-song.png",
+    "topTracks": [
+      {
+        "title": "Işıklı Sokak",
+        "artist": "Gölge Atölyesi"
+      }
+    ]
+  },
+  "trTopAlbums": {
+    "file": "tr-top-albums.png",
+    "albums": [
+      "Kırık Pusula",
+      "Mavi Saat",
+      "Uzun Yol",
+      "Kış Defteri",
+      "Son Vapur"
+    ]
+  },
+  "trForArtists": {
+    "file": "tr-for-artists.png",
+    "stats": [
+      "13,3 Mn",
+      "304 Mn",
+      "180"
+    ]
+  },
+  "trInappSummary": {
+    "file": "tr-inapp-summary.png",
+    "topArtists": [
+      "NİSAN",
+      "Kırık Saat",
+      "OKYANUS",
+      "Deniz Yıldızı",
+      "Ayaz"
+    ],
+    "topTracks": [
+      {
+        "title": "Gece Treni",
+        "artist": null
+      },
+      {
+        "title": "YOL!",
+        "artist": null
+      },
+      {
+        "title": "Şimdi Değil",
+        "artist": null
+      },
+      {
+        "title": "Çınar",
+        "artist": null
+      },
+      {
+        "title": "Son Bahar",
+        "artist": null
+      }
+    ],
+    "minutesText": "27.418",
+    "minutes": 27418,
+    "topGenre": "Türkçe Rock"
+  },
+  "summaryGrids": [
+    {
+      "file": "en-summary-grid-gap10.png",
+      "gap": 10,
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topArtists": [
+        "Corvo Lane Jr",
+        "Pelin Morales",
+        "Yosun Ocak Band",
+        "Drift Nation",
+        "Motte Crew"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk"
+    },
+    {
+      "file": "en-summary-grid-gap18.png",
+      "gap": 18,
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topArtists": [
+        "Corvo Lane Jr",
+        "Pelin Morales",
+        "Yosun Ocak Band",
+        "Drift Nation",
+        "Motte Crew"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk"
+    },
+    {
+      "file": "en-summary-grid-gap26.png",
+      "gap": 26,
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topArtists": [
+        "Corvo Lane Jr",
+        "Pelin Morales",
+        "Yosun Ocak Band",
+        "Drift Nation",
+        "Motte Crew"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk"
+    },
+    {
+      "file": "tr-summary-grid-merged-row.png",
+      "gap": 18,
+      "headings": [
+        "En Çok Dinlenen Sanatçılar",
+        "En Çok Dinlenen Şarkılar",
+        "Dinlenen Dakika",
+        "En Sevilen Tür"
+      ],
+      "topArtists": [
+        "Lale Kuzey",
+        "Mavi Okyanus",
+        "Sarp Tepe",
+        "Duru",
+        "Kervan"
+      ],
+      "topTracks": [
+        {
+          "title": "KUM SAATİ",
+          "artist": null
+        },
+        {
+          "title": "GECE YARISI",
+          "artist": null
+        },
+        {
+          "title": "Uzun Yol",
+          "artist": null
+        },
+        {
+          "title": "rüzgar",
+          "artist": null
+        },
+        {
+          "title": "Fener",
+          "artist": null
+        }
+      ],
+      "minutesText": "23.079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk"
+    }
+  ],
+  "spanBoundLines": {
+    "file": "tr-span-soft-bound-lines.png",
+    "rows": [
+      "NOVA KIRAN TEPE",
+      "NOVA KIRANLIK",
+      "NOVA KIRAN",
+      "Deniz Aksoy Band",
+      "Deniz Aksoy"
+    ]
+  },
+  "tailGrids": [
+    {
+      "file": "en-summary-grid-tail-space.png",
+      "topArtists": [
+        "Liman Ayaz",
+        "NOVA KIRAN I",
+        "Ilgaz",
+        "Dalga Sevda",
+        "Okyanus"
+      ],
+      "tail": "NOVA KIRAN I",
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk",
+      "gap": 6
+    },
+    {
+      "file": "en-summary-grid-tail-letter.png",
+      "topArtists": [
+        "Liman Ayaz",
+        "NOVA KIRANI",
+        "Ilgaz",
+        "Dalga Sevda",
+        "Okyanus"
+      ],
+      "tail": "NOVA KIRANI",
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk",
+      "gap": 6
+    }
+  ],
+  "spanCropLines": {
+    "file": "en-span-crop-lines.png",
+    "layout": "en-span-crop-lines.layout.json",
+    "rows": [
+      {
+        "id": "cut-m",
+        "words": [
+          "mavi",
+          "um"
+        ]
+      },
+      {
+        "id": "cut-d",
+        "words": [
+          "mavi",
+          "bd"
+        ]
+      },
+      {
+        "id": "bars",
+        "words": [
+          "mama",
+          "lll"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "kara",
+          "toprak",
+          "yolu"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Seren",
+          "Ada"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "mavi",
+          "gece"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "tuna",
+          "dere",
+          "sesi"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Bulut",
+          "Han"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "ince",
+          "sis"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Demir",
+          "Kapı",
+          "Sesi"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "nar",
+          "bahçe"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Ufuk",
+          "Kervan"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Lime",
+          "Koru"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "kum",
+          "saat",
+          "evi"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Olta",
+          "Mert"
+        ]
+      },
+      {
+        "id": "digit-gap",
+        "words": [
+          "KUZEY",
+          "3",
+          "Vadi"
+        ],
+        "margins": [
+          0,
+          40,
+          55
+        ]
+      },
+      {
+        "id": "digit-gap",
+        "words": [
+          "KUZEY",
+          "3",
+          "Vadi"
+        ],
+        "margins": [
+          0,
+          40,
+          70
+        ]
+      },
+      {
+        "id": "digit-gap",
+        "words": [
+          "KUZEY",
+          "3",
+          "Vadi"
+        ],
+        "margins": [
+          0,
+          40,
+          90
+        ]
+      },
+      {
+        "id": "digit-alone",
+        "words": [
+          "Kestane",
+          "5"
+        ]
+      }
+    ]
+  },
+  "boundSpoof": {
+    "file": "en-bound-spoof-grids.png",
+    "layout": "en-bound-spoof-grids.layout.json",
+    "width": 1080,
+    "grids": [
+      {
+        "weight": 300,
+        "gap": -3,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -3,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -2,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -2,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -1,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -1,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": 0,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": 0,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -3,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -3,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -2,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -2,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -1,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -1,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": 0,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": 0,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      }
+    ],
+    "rankList": [
+      "Kestane Yolu",
+      "A Dune Pier",
+      "Lale Ada",
+      "Mavi Koy",
+      "Sarp Kaya"
+    ],
+    "minutesGenre": {
+      "minutes": "48215",
+      "genre": "Dream Folk",
+      "gap": 8
+    }
+  },
+  "tallInkLines": {
+    "file": "en-tall-ink-lines.png",
+    "layout": "en-tall-ink-lines.layout.json",
+    "rows": [
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      }
+    ],
+    "pairs": [
+      {
+        "font": "Helvetica",
+        "size": 52,
+        "title": [
+          "nova",
+          "(Remix)"
+        ],
+        "artist": [
+          "Kum",
+          "Ada"
+        ]
+      },
+      {
+        "font": "Georgia",
+        "size": 52,
+        "title": [
+          "nova",
+          "(Remix)"
+        ],
+        "artist": [
+          "Kum",
+          "Ada"
+        ]
+      },
+      {
+        "font": "Futura",
+        "size": 52,
+        "title": [
+          "nova",
+          "(Remix)"
+        ],
+        "artist": [
+          "Kum",
+          "Ada"
+        ]
+      },
+      {
+        "font": "Gill Sans",
+        "size": 52,
+        "title": [
+          "nova",
+          "(Remix)"
+        ],
+        "artist": [
+          "Kum",
+          "Ada"
+        ]
+      }
+    ]
+  },
+  "minutesGenreSpoof": {
+    "file": "en-minutes-genre-spoof.png",
+    "layout": "en-minutes-genre-spoof.layout.json",
+    "width": 1080,
+    "rows": [
+      {
+        "minutes": "34821",
+        "genre": "Dream Folk",
+        "gap": 14
+      },
+      {
+        "minutes": "34821",
+        "genre": "Dream Folk",
+        "gap": 30
+      },
+      {
+        "minutes": "34821",
+        "genre": "Dream Folk",
+        "gap": 80
+      }
+    ]
+  },
+  "agreedPixelLines": {
+    "file": "en-agreed-pixel-lines.png",
+    "layout": "en-agreed-pixel-lines.layout.json",
+    "rows": [
+      {
+        "font": "Georgia",
+        "size": 60,
+        "words": [
+          "Pınar",
+          "rn"
+        ]
+      },
+      {
+        "font": "Georgia",
+        "size": 60,
+        "words": [
+          "mavi",
+          "rn"
+        ]
+      },
+      {
+        "font": "Helvetica",
+        "size": 44,
+        "words": [
+          "sarı",
+          "rn"
+        ]
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "mavi",
+          "rıt"
+        ]
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "mavi",
+          "rıt"
+        ]
+      },
+      {
+        "font": "Georgia",
+        "size": 44,
+        "words": [
+          "McIlgaz"
+        ]
+      },
+      {
+        "font": "Helvetica",
+        "size": 40,
+        "words": [
+          "McIlgaz"
+        ]
+      },
+      {
+        "font": "Arial",
+        "size": 32,
+        "words": [
+          "McIlgaz"
+        ]
+      },
+      {
+        "font": "Futura",
+        "size": 64,
+        "words": [
+          "sus"
+        ]
+      },
+      {
+        "font": "Helvetica",
+        "size": 30,
+        "words": [
+          "oya",
+          "|",
+          "Kum"
+        ]
+      }
+    ],
+    "pairs": []
+  },
+  "reviewLines": {
+    "file": "en-review-lines.png",
+    "layout": "en-review-lines.layout.json",
+    "blocks": [
+      {
+        "kind": "drop",
+        "font": "Helvetica",
+        "size": 56,
+        "pitch": 1.7,
+        "rows": [
+          "cemo “Ek”"
+        ]
+      },
+      {
+        "kind": "list",
+        "font": "Trebuchet MS",
+        "size": 56,
+        "gap": 0,
+        "lh": 1.05,
+        "ls": 0,
+        "rows": [
+          "qygjpçş",
+          "Ivedik",
+          "Içlipas",
+          "ŞÇJGYPQ",
+          "Inalcı"
+        ]
+      },
+      {
+        "kind": "list",
+        "font": "Helvetica",
+        "size": 56,
+        "gap": 0,
+        "lh": 1.0,
+        "ls": 0,
+        "rows": [
+          "Zıpjıgay",
+          "Vınlamaz",
+          "Yıvgaroz",
+          "Tıkızay",
+          "Vırtosan"
+        ]
+      },
+      {
+        "kind": "list",
+        "font": "Helvetica",
+        "size": 56,
+        "gap": 70,
+        "lh": 1.1,
+        "ls": 0,
+        "rows": [
+          "Yivaroz",
+          "Vigmaro",
+          "jıvgopa",
+          "Tiyvaz",
+          "Vıprano"
+        ]
+      },
+      {
+        "kind": "drop",
+        "font": "Gill Sans",
+        "size": 56,
+        "pitch": 0.9,
+        "rows": [
+          "mor (Live)",
+          "nova [bd]",
+          "sun Kum",
+          "(Live) mor",
+          "ova Kus",
+          "sera (II)",
+          "zor / ova",
+          "Kuno mor"
+        ]
+      },
+      {
+        "kind": "drop",
+        "font": "Gill Sans",
+        "size": 40,
+        "pitch": 0.9,
+        "rows": [
+          "mor (Live)",
+          "nova [bd]",
+          "sun Kum",
+          "(Live) mor",
+          "ova Kus",
+          "sera (II)",
+          "zor / ova",
+          "Kuno mor"
+        ]
+      }
+    ]
   }
 }

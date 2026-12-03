@@ -1,0 +1,10 @@
+[
+  {"file":"summary.png","lang":"en","card":"summary",
+   "topArtists":["Kanye West","Jefe","Yung Ouzo","Drake","Motive"],
+   "topTracks":[{"title":"TOPSHOTTA","artist":null},{"title":"HAYALE DALDIM","artist":null},{"title":"It's Up","artist":null},{"title":"muamma","artist":null},{"title":"Prens","artist":null}],
+   "minutes":23079,"topGenre":"Pop Rap"},
+  {"file":"top-artists.png","lang":"en","card":"top_artists",
+   "topArtists":["Kanye West","Jefe","Yung Ouzo","Drake","Motive"]},
+  {"file":"top-songs.png","lang":"en","card":"top_tracks",
+   "topTracks":[{"title":"TOPSHOTTA","artist":"Yung Ouzo"},{"title":"HAYALE DALDIM","artist":"Jefe"},{"title":"It's Up","artist":"Drake, Young Thug, 21 Savage"},{"title":"muamma","artist":"Lil Zey"},{"title":"Prens","artist":"Jefe"}]}
+]

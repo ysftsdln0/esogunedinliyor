@@ -38,7 +38,7 @@ function StateTopBar({ badge, onClose }: CloseProps & { badge?: ReactNode }) {
       <ReturnAction
         onClose={onClose}
         label={onClose ? "Hikâyeyi kapat" : "Ana sayfaya dön"}
-        className={`grid shrink-0 place-items-center rounded-lg transition-colors duration-150 hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${onClose ? "size-9" : "size-[7.5cqw] max-h-9 max-w-9"}`}
+        className={`touch-target relative grid shrink-0 place-items-center rounded-lg transition-colors duration-150 hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${onClose ? "size-9" : "size-[7.5cqw] max-h-9 max-w-9"}`}
       >
         <svg
           viewBox="0 0 24 24"

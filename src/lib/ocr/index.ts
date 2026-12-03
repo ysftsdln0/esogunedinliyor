@@ -32,5 +32,8 @@ export {
   cleanDisplayText,
   foldForMatch,
   parseMinutesToken,
+  combineParsedPages,
   parseWrappedOcr,
+  parseWrappedPage,
+  type ParsedPage,
 } from "./wrapped-parser";

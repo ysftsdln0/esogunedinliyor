@@ -6,6 +6,7 @@ export const OCR_ASSET_PATHS = {
   workerPath: "/ocr/worker.min.js",
   corePath: "/ocr/core",
   langPath: "/ocr/lang",
+  paddlePath: "/ocr/paddle",
 } as const;
 
 export const OCR_LANGS = "tur+eng" as const;

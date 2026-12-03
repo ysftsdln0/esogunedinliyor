@@ -12,6 +12,12 @@ type CountUpProps = {
   format?: (value: number) => string;
   className?: string;
   style?: CSSProperties;
+  /**
+   * Bileşen takıldığında zaten ekrandaysa (ör. sayfa ortasında yenileme) sayım
+   * oynamaz; sunucunun yazdığı son değer kalır. Sayfa içi paneller için: değer
+   * görünürken sıfıra düşüp yeniden saymaz.
+   */
+  skipIfVisibleOnMount?: boolean;
 };
 
 /** Akıcı Wrapped eğrisine (0.22, 1, 0.36, 1) yakın easeOutExpo eğrisi. */
@@ -27,6 +33,7 @@ export function CountUp({
   format = formatNumber,
   className,
   style,
+  skipIfVisibleOnMount = false,
 }: CountUpProps) {
   const ref = useRef<HTMLSpanElement>(null);
 
@@ -40,6 +47,14 @@ export function CountUp({
     if (reduced) {
       node.textContent = format(value);
       return;
+    }
+
+    if (skipIfVisibleOnMount) {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > 0 && rect.top < window.innerHeight) {
+        node.textContent = format(value);
+        return;
+      }
     }
 
     let frame = 0;
@@ -94,7 +109,7 @@ export function CountUp({
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
     };
-  }, [value, duration, delay, format]);
+  }, [value, duration, delay, format, skipIfVisibleOnMount]);
 
   return (
     <span

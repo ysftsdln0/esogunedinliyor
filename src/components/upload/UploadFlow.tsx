@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,7 @@ import {
   type OcrStepError,
   type SelectedImageItem,
 } from "@/components/upload/OcrStep";
+import { SubmitSuccessHeader } from "@/components/upload/SubmitSuccessHeader";
 import {
   ReviewStep,
   type EditableArtist,
@@ -32,7 +34,6 @@ import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
   CLASS_YEARS,
   MAX_IMAGES,
-  MAX_LIST_ITEMS,
   type ActionError,
   type ClassYear,
   type EntryMethod,
@@ -40,11 +41,21 @@ import {
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
+  NO_UNLOCKED_FIELDS,
+  canAddListRows,
   isUnreadArtistSlot,
+  isUnreadGapRow,
   isUnreadTrackSlot,
-  moveItem,
+  lockedArtistValue,
+  lockedGenreValue,
+  lockedMinutesValue,
+  lockedTrackFields,
   remapServerFieldErrors,
+  unlockKeysForFieldErrors,
   validateUploadForm,
+  withUnlockedFields,
+  type UnlockedFields,
+  type UploadFormValues,
 } from "@/lib/upload-form";
 import { submitWrapped } from "@/server/actions/upload";
 
@@ -67,6 +78,14 @@ const STEP_ANNOUNCEMENTS: Record<Step, string> = {
   3: "Adım 3 / 3: Kontrol et",
   4: "Tamamlandı: Wrapped’ın eklendi",
 };
+
+/** Gönderim sonrası kutlama süresi; kart ardından görünür (atlanabilir). */
+const CELEBRATION_MS = 1300;
+
+/** Yeni ekran sayfanın en üstünden başlar (boyamadan önce, kaydırma animasyonu olmadan). */
+function scrollPageToTop() {
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+}
 
 const HEIC_ONLY_ERROR =
   "HEIC/HEIF biçimi tarayıcıda okunamıyor. Ekran görüntüsünü JPEG, PNG veya WebP olarak kaydet ya da bilgileri elle gir.";
@@ -135,6 +154,8 @@ export function UploadFlow({
   // Step 3 (Review)
   const [entryMethod, setEntryMethod] = useState<EntryMethod>("manual");
   const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null);
+  // Doğrulamadan geçemeyen kilitli OCR alanları kalıcı olarak açılır (yeni okumada sıfırlanır).
+  const [unlockedFields, setUnlockedFields] = useState<UnlockedFields>(NO_UNLOCKED_FIELDS);
   const [unreadableNotices, setUnreadableNotices] = useState<string[]>([]);
   const [kvkkConsent, setKvkkConsent] = useState(false);
   const [artists, setArtists] = useState<EditableArtist[]>([
@@ -162,15 +183,20 @@ export function UploadFlow({
     personal: PersonalStats;
   } | null>(null);
   const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
+  const [celebrating, setCelebrating] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replaceOnPickRef = useRef(false);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const celebrationSkipRef = useRef<HTMLButtonElement>(null);
   const prevStepRef = useRef<Step>(1);
   const idCounterRef = useRef(0);
   const imagesRef = useRef<SelectedImageItem[]>([]);
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrRunIdRef = useRef(0);
+
+  // OCR girişinde güvenle okunan alanlar kilitli; aşağıdaki işleyiciler onları değiştirmez.
+  const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
 
   const departmentOptions = useMemo(
     () => faculties.find((f) => f.id === facultyId)?.departments ?? [],
@@ -188,11 +214,36 @@ export function UploadFlow({
     imagesRef.current = images;
   }, [images]);
 
-  useEffect(() => {
+  // Adım değişince sayfa başa döner: uzun formun altındaki düğmeye basan öğrenci
+  // yeni adımı (ve başarı ekranını) ortasından değil başlığından görür.
+  useLayoutEffect(() => {
     if (prevStepRef.current === step) return;
     prevStepRef.current = step;
+    scrollPageToTop();
     stepHeadingRef.current?.focus({ preventScroll: true });
   }, [step]);
+
+  useLayoutEffect(() => {
+    if (redirectingTo) scrollPageToTop();
+  }, [redirectingTo]);
+
+  /**
+   * Kutlamayı bitirir. "Kartımı hemen göster" düğmesi kutlamayla birlikte kalkar;
+   * odak o düğmedeyse `<body>`'ye düşmesin diye başlığa taşınır.
+   */
+  const endCelebration = useCallback(() => {
+    const skipButton = celebrationSkipRef.current;
+    if (skipButton !== null && document.activeElement === skipButton) {
+      stepHeadingRef.current?.focus({ preventScroll: true });
+    }
+    setCelebrating(false);
+  }, []);
+
+  useEffect(() => {
+    if (!celebrating) return;
+    const timer = window.setTimeout(endCelebration, CELEBRATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [celebrating, endCelebration]);
 
   useEffect(
     () => () => {
@@ -411,6 +462,7 @@ export function UploadFlow({
       // Adım 3 alanlarını OcrDraft ile doldur
       setEntryMethod("ocr");
       setOcrDraft(draft);
+      setUnlockedFields(NO_UNLOCKED_FIELDS);
       setUnreadableNotices(unreadableList);
       setArtists(
         draft.topArtists.length > 0
@@ -596,6 +648,7 @@ export function UploadFlow({
     setOcrProgress(null);
     setEntryMethod("manual");
     setOcrDraft(null);
+    setUnlockedFields(NO_UNLOCKED_FIELDS);
     setUnreadableNotices([]);
     setArtists([
       { id: nextId("artist"), value: "", confidence: null, ocrSlot: null, unread: false },
@@ -617,28 +670,34 @@ export function UploadFlow({
     event.preventDefault();
     if (!kvkkConsent || submitting) return;
 
-    const validation = validateUploadForm(
-      {
-        facultyId,
-        departmentId,
-        classYear,
-        artists: artists.map((a) => ({ value: a.value, ocrSlot: a.ocrSlot })),
-        tracks: tracks.map((t) => ({
-          title: t.title,
-          artist: t.artist,
-          ocrSlot: t.ocrSlot,
-        })),
-        minutesInput,
-        topGenre,
-        kvkkConsent,
-        botCheckPayload,
-        entryMethod,
-        ocrDraft,
-      },
-      faculties,
-    );
+    const formValues: UploadFormValues = {
+      facultyId,
+      departmentId,
+      classYear,
+      artists: artists.map((a) => ({ value: a.value, ocrSlot: a.ocrSlot })),
+      tracks: tracks.map((t) => ({
+        title: t.title,
+        artist: t.artist,
+        ocrSlot: t.ocrSlot,
+      })),
+      minutesInput,
+      topGenre,
+      kvkkConsent,
+      botCheckPayload,
+      entryMethod,
+      ocrDraft,
+      unlockedFields,
+    };
+    // Hata kilitli bir alana düşerse o alan açılır; aksi hâlde öğrenci düzeltemezdi.
+    const unlockErroredFields = (fieldErrors: Record<string, string> | undefined) => {
+      const keys = unlockKeysForFieldErrors(formValues, fieldErrors);
+      if (keys.length > 0) setUnlockedFields((prev) => withUnlockedFields(prev, keys));
+    };
+
+    const validation = validateUploadForm(formValues, faculties);
 
     if (!validation.ok) {
+      unlockErroredFields(validation.error.fieldErrors);
       setSubmitError(validation.error);
       setErrorFocusKey((k) => k + 1);
       return;
@@ -660,6 +719,7 @@ export function UploadFlow({
             validation.trackIndexMap,
           ),
         };
+        unlockErroredFields(remappedError.fieldErrors);
         setSubmitError(remappedError);
         if (remappedError.fieldErrors) setErrorFocusKey((k) => k + 1);
         setBotCheckResetKey((k) => k + 1);
@@ -674,6 +734,7 @@ export function UploadFlow({
         return;
       }
       setSubmitted({ cardPath, personal });
+      setCelebrating(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       goToStep(4);
     } catch {
       setSubmitError({
@@ -707,30 +768,23 @@ export function UploadFlow({
     </div>
   ) : step === 4 && submitted ? (
     <div className="space-y-6">
-      <div className={ui.panel}>
-        <div>
-        <p className={ui.eyebrow}>
-          Tamamlandı
-        </p>
-        <h1
-          ref={stepHeadingRef}
-          tabIndex={-1}
-          className={ui.stepHeading}
-        >
-          Wrapped’ın eklendi
-        </h1>
-        <p className={ui.lead}>
-          Yalnızca onayladığın özet veriler kaydedildi. Kişisel kartın hazır.
-        </p>
-        </div>
-      </div>
-
-      <PersonalCardView
-        personal={submitted.personal}
-        campus={buildMinimalCampus(faculties)}
-        cardPath={submitted.cardPath}
-        showOpenCardPageLink
+      <SubmitSuccessHeader
+        headingRef={stepHeadingRef}
+        celebrating={celebrating}
+        skipButtonRef={celebrationSkipRef}
+        onSkip={endCelebration}
       />
+
+      {!celebrating && (
+        <div data-testid="submitted-card" className="animate-hero-rise">
+          <PersonalCardView
+            personal={submitted.personal}
+            campus={buildMinimalCampus(faculties)}
+            cardPath={submitted.cardPath}
+            showOpenCardPageLink
+          />
+        </div>
+      )}
     </div>
   ) : (
     <div className="space-y-6">
@@ -1009,6 +1063,8 @@ export function UploadFlow({
           headingRef={stepHeadingRef}
           faculties={faculties}
           entryMethod={entryMethod}
+          ocrDraft={ocrDraft}
+          unlockedFields={unlockedFields}
           ocrYear={ocrDraft?.year ?? null}
           unreadableNotices={unreadableNotices}
           facultyId={facultyId}
@@ -1041,17 +1097,22 @@ export function UploadFlow({
             clearFieldError(["classYear"]);
           }}
           onMinutesChange={(value) => {
+            if (lockedMinutesValue(lockDraft, unlockedFields) !== null) return;
             setMinutesInput(value);
             setMinutesConfidence("high");
             clearFieldError(["minutes"]);
           }}
           onTopGenreChange={(value) => {
+            if (lockedGenreValue(lockDraft, unlockedFields) !== null) return;
             setTopGenre(value);
             setTopGenreConfidence("high");
             clearFieldError(["topGenre"]);
           }}
           onArtistChange={(id, value) => {
             const idx = artists.findIndex((item) => item.id === id);
+            if (idx < 0 || lockedArtistValue(lockDraft, artists[idx].ocrSlot, unlockedFields) !== null) {
+              return;
+            }
             setArtists((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1062,7 +1123,7 @@ export function UploadFlow({
             clearFieldError(["topArtists", ...(idx >= 0 ? [`topArtists.${idx}`] : [])]);
           }}
           onArtistAdd={() => {
-            if (artists.length >= MAX_LIST_ITEMS) return;
+            if (!canAddListRows(artists)) return;
             setArtists((prev) => [
               ...prev,
               {
@@ -1075,19 +1136,25 @@ export function UploadFlow({
             ]);
           }}
           onArtistRemove={(id) => {
+            const idx = artists.findIndex((item) => item.id === id);
+            if (idx < 0) return;
+            const row = artists[idx];
+            if (
+              lockedArtistValue(lockDraft, row.ocrSlot, unlockedFields) !== null ||
+              isUnreadGapRow(entryMethod, artists, idx, row.unread)
+            ) {
+              return;
+            }
             setArtists((prev) => prev.filter((item) => item.id !== id));
-            setSubmitError((prev) =>
-              prev?.code === "invalid_input" ? null : prev,
-            );
-          }}
-          onArtistMove={(fromIndex, toIndex) => {
-            setArtists((prev) => moveItem(prev, fromIndex, toIndex));
             setSubmitError((prev) =>
               prev?.code === "invalid_input" ? null : prev,
             );
           }}
           onTrackTitleChange={(id, value) => {
             const idx = tracks.findIndex((item) => item.id === id);
+            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot, unlockedFields).title !== null) {
+              return;
+            }
             setTracks((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1102,6 +1169,9 @@ export function UploadFlow({
           }}
           onTrackArtistChange={(id, value) => {
             const idx = tracks.findIndex((item) => item.id === id);
+            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot, unlockedFields).artist !== null) {
+              return;
+            }
             setTracks((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1120,7 +1190,7 @@ export function UploadFlow({
             ]);
           }}
           onTrackAdd={() => {
-            if (tracks.length >= MAX_LIST_ITEMS) return;
+            if (!canAddListRows(tracks)) return;
             setTracks((prev) => [
               ...prev,
               {
@@ -1135,13 +1205,17 @@ export function UploadFlow({
             ]);
           }}
           onTrackRemove={(id) => {
+            const idx = tracks.findIndex((item) => item.id === id);
+            if (idx < 0) return;
+            const row = tracks[idx];
+            const locks = lockedTrackFields(lockDraft, row.ocrSlot, unlockedFields);
+            if (
+              (locks.title !== null && locks.artist !== null) ||
+              isUnreadGapRow(entryMethod, tracks, idx, row.unread)
+            ) {
+              return;
+            }
             setTracks((prev) => prev.filter((item) => item.id !== id));
-            setSubmitError((prev) =>
-              prev?.code === "invalid_input" ? null : prev,
-            );
-          }}
-          onTrackMove={(fromIndex, toIndex) => {
-            setTracks((prev) => moveItem(prev, fromIndex, toIndex));
             setSubmitError((prev) =>
               prev?.code === "invalid_input" ? null : prev,
             );
