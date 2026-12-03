@@ -134,6 +134,9 @@ export function UploadFlow({
   const [stepAnnouncement, setStepAnnouncement] = useState("");
 
   // Step 1
+  // İsteğe bağlı ad / soyad: yalnızca yönetici panelinde görünür.
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [facultyId, setFacultyId] = useState("");
   const [departmentId, setDepartmentId] = useState("");
   const [classYear, setClassYear] = useState<ClassYear | "">("");
@@ -671,6 +674,8 @@ export function UploadFlow({
     if (!kvkkConsent || submitting) return;
 
     const formValues: UploadFormValues = {
+      firstName,
+      lastName,
       facultyId,
       departmentId,
       classYear,

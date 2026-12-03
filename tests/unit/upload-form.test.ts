@@ -81,6 +81,8 @@ function untouchedRows(draft: OcrDraft) {
 
 function baseForm(overrides: Partial<UploadFormValues> = {}): UploadFormValues {
   return {
+    firstName: "",
+    lastName: "",
     facultyId: "muhendislik-mimarlik",
     departmentId: "bilgisayar-muhendisligi",
     classYear: "3",

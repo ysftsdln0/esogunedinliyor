@@ -8,6 +8,7 @@ import {
   type SubmitResult,
 } from "../lib/upload-contract";
 import { MAX_DEPARTMENT_ID_LENGTH } from "../lib/departments";
+import { parsePersonName, type PersonNameField } from "../lib/person-name";
 import type { PersonalStats } from "../lib/types";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { findSubmissionIdByToken } from "./card-lookup";
@@ -48,6 +49,17 @@ export const nameSchema = z.string()
     .max(MAX_NAME_LENGTH, `En fazla ${MAX_NAME_LENGTH} karakter olabilir.`)
     .refine((value) => normalizeName(value).length > 0, "Geçerli bir ad gir."));
 
+/** İsteğe bağlı ad / soyad: istemciyle aynı kural (`parsePersonName`); boş veya eksikse `null`. */
+function personName(field: PersonNameField) {
+  return z.string({ error: "Geçerli bir değer gir." }).nullable().optional()
+    .transform((value, context) => {
+      const parsed = parsePersonName(value, field);
+      if (parsed.ok) return parsed.value;
+      context.addIssue({ code: "custom", message: parsed.message });
+      return z.NEVER;
+    });
+}
+
 const classYearValues = CLASS_YEARS.map(({ value }) => value) as [string, ...string[]];
 
 /** Aynı normalize anahtar ikinci kez geçerse o sıranın yolunu işaretler. */
@@ -87,6 +99,8 @@ export const submitSchema = z.object({
     .int("Düzeltme sayısı tam sayı olmalı.")
     .min(0, "Düzeltme sayısı 0'dan küçük olamaz.")
     .max(MAX_OCR_CORRECTIONS, `Düzeltme sayısı en fazla ${MAX_OCR_CORRECTIONS} olabilir.`),
+  firstName: personName("firstName"),
+  lastName: personName("lastName"),
 }).superRefine((input, context) => {
   rejectRepeats(input.topArtists, normalizeName, "Bu sanatçı listede zaten var.", context, (index) => ["topArtists", index]);
   rejectRepeats(
@@ -322,6 +336,8 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
         entryMethod: input.entryMethod,
         ocrCorrections: input.ocrCorrections,
         contentHash,
+        firstName: input.firstName,
+        lastName: input.lastName,
         createdAt: now,
       }).returning({ id: submissions.id });
 

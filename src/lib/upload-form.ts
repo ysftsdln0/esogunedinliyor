@@ -1,6 +1,7 @@
 import type { OcrDraft } from "@/lib/ocr/types";
 import { MAX_DEPARTMENT_ID_LENGTH } from "@/lib/departments";
 import { normalizeGenre, normalizeName } from "@/lib/normalize";
+import { PERSON_NAME_FIELDS, parsePersonName, type PersonNameField } from "@/lib/person-name";
 import {
   CLASS_YEARS,
   MAX_GENRE_LENGTH,
@@ -59,6 +60,10 @@ export function trackUnlockKey(slot: number, field: "title" | "artist"): string 
 }
 
 export interface UploadFormValues {
+  /** İsteğe bağlı ad; boş bırakılabilir. Yalnızca yönetici panelinde görünür. */
+  firstName: string;
+  /** İsteğe bağlı soyad; boş bırakılabilir. Yalnızca yönetici panelinde görünür. */
+  lastName: string;
   facultyId: string;
   /** Seçilen fakülteye ait bölüm; seçilmediyse boş. */
   departmentId: string;
@@ -424,6 +429,27 @@ export function computeOcrCorrections(
   return Math.min(MAX_OCR_CORRECTIONS, Math.max(0, corrections));
 }
 
+export type PersonNameErrors = Partial<Record<PersonNameField, string>>;
+
+/**
+ * Ad / soyad alanlarını sunucuyla aynı kuralla (`parsePersonName`) doğrular.
+ * 1. adımda "Devam et" ve son gönderimde kullanılır; hata yoksa boş nesne döner.
+ */
+export function validatePersonNames(values: Pick<UploadFormValues, PersonNameField>): {
+  errors: PersonNameErrors;
+  firstName: string | null;
+  lastName: string | null;
+} {
+  const errors: PersonNameErrors = {};
+  const parsed: Record<PersonNameField, string | null> = { firstName: null, lastName: null };
+  for (const field of PERSON_NAME_FIELDS) {
+    const result = parsePersonName(values[field], field);
+    if (result.ok) parsed[field] = result.value;
+    else errors[field] = result.message;
+  }
+  return { errors, ...parsed };
+}
+
 function validateNameValue(value: string): string | null {
   if (value.length === 0) return "Bu alan boş olamaz.";
   if (value.length > MAX_NAME_LENGTH) return `En fazla ${MAX_NAME_LENGTH} karakter olabilir.`;
@@ -454,6 +480,10 @@ export function validateUploadForm(
   }
 
   const fieldErrors: Record<string, string> = {};
+
+  // Ad / soyad (isteğe bağlı)
+  const personNames = validatePersonNames(values);
+  Object.assign(fieldErrors, personNames.errors);
 
   // Fakülte
   const faculty = faculties.find((item) => item.id === values.facultyId);
@@ -632,6 +662,8 @@ export function validateUploadForm(
       kvkkConsent: true,
       entryMethod: values.entryMethod,
       ocrCorrections,
+      firstName: personNames.firstName,
+      lastName: personNames.lastName,
     },
     artistIndexMap,
     trackIndexMap,

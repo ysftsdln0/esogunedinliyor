@@ -176,6 +176,13 @@ export interface SubmitInput {
    * değiştirdiği ve boşken doldurduğu alan sayısı. `manual` için 0 olmalı.
    */
   ocrCorrections: number;
+  /**
+   * İsteğe bağlı ad ve soyad (`parsePersonName`, en fazla `MAX_PERSON_NAME_LENGTH`).
+   * Boş veya eksikse `null` kaydedilir. YALNIZCA yönetici panelinde görünür; bu
+   * yanıtta (`SubmitSuccess`), kişisel kartta, paylaşımda ve istatistikte yer almaz.
+   */
+  firstName?: string | null;
+  lastName?: string | null;
 }
 
 export interface SubmitSuccess {

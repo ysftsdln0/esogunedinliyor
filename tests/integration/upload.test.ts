@@ -8,6 +8,8 @@ import {
 } from "../../src/server/schema";
 import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
 import { cardPathFor, contentFingerprint, submitWrappedCore } from "../../src/server/upload";
+import { computeCampusStats } from "../../src/server/stats";
+import { REVEAL_AT } from "../../src/config/site";
 import { getBotCheckVerifier } from "../../src/server/bot-check";
 import { botCheckReplays } from "../../src/server/schema";
 import { encodePayload, freshPayload } from "../support/altcha";
@@ -200,6 +202,82 @@ describe("submit happy path", () => {
     expect(row.flagged).toBe(true);
     const [flaggedEvent] = await db.select().from(events).where(eq(events.type, "flagged"));
     expect(flaggedEvent.meta).toEqual({ source: "auto", reasons: "minutes" });
+  });
+});
+
+describe("optional submitter name", () => {
+  // Hiçbir sanatçı, şarkı, fakülte veya bölüm adıyla çakışmayan ayırt edici değerler.
+  const FIRST = "Zümrütnaz";
+  const LAST = "Karaçelikoğlu-Vüs'at";
+  const containsName = (value: unknown) => {
+    const text = JSON.stringify(value) ?? "";
+    return text.includes("Zümrütnaz") || text.includes("Karaçelikoğlu");
+  };
+
+  it("stores the normalized name but never returns it in the card, campus stats, events or server logs", async () => {
+    const logged: string[] = [];
+    const capture = (...args: unknown[]) => { logged.push(args.map(String).join(" ")); };
+    const spies = (["log", "info", "warn", "error", "debug"] as const)
+      .map((method) => vi.spyOn(console, method).mockImplementation(capture));
+    try {
+      const outcome = await submitWrappedCore(
+        submitContext(db),
+        submitInput({ firstName: `  ${FIRST.normalize("NFD")} `, lastName: LAST }),
+      );
+      // Kart hesabı hata verirse günlüğe düşen satırda da isim olmamalı.
+      const failing = await submitWrappedCore(
+        submitContext(db, {
+          ip: "198.51.100.40",
+          personalStats: async () => { throw new Error(`${FIRST} ${LAST}`); },
+        }),
+        submitInput({ firstName: FIRST, lastName: LAST }, 1),
+      );
+      expect(outcome.result.ok && failing.result.ok).toBe(true);
+      if (!outcome.result.ok || !outcome.issuedToken) throw new Error("submit failed");
+      expect(containsName(outcome.result)).toBe(false);
+      expect(containsName(failing.result)).toBe(false);
+
+      const [row] = await db.select({ firstName: submissions.firstName, lastName: submissions.lastName })
+        .from(submissions).where(eq(submissions.tokenHash, sha256(outcome.issuedToken)));
+      expect(row).toEqual({ firstName: FIRST, lastName: LAST });
+
+      const card = await lookupCard(db, outcome.issuedToken, BASE_NOW);
+      expect(card).not.toBeNull();
+      expect(containsName(card)).toBe(false);
+      expect(containsName(await computeCampusStats(db, new Date(REVEAL_AT)))).toBe(false);
+      expect(containsName(await db.select().from(events))).toBe(false);
+      expect(logged.some((line) => line.includes("personal_stats_failed"))).toBe(true);
+      expect(logged.filter((line) => line.includes("Zümrütnaz") || line.includes("Karaçelikoğlu"))).toEqual([]);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("stores NULL when the name is left empty, omitted or only one part is given", async () => {
+    await submitOk({ firstName: "", lastName: "   " }, 0);
+    await submitOk({}, 1);
+    await submitOk({ firstName: "Ece", lastName: null }, 2);
+    await submitOk({ firstName: null, lastName: "Kaya" }, 3);
+    const rows = await db.select({ firstName: submissions.firstName, lastName: submissions.lastName, minutes: submissions.minutes })
+      .from(submissions).orderBy(submissions.minutes);
+    expect(rows.map(({ firstName, lastName }) => [firstName, lastName])).toEqual([
+      [null, null], [null, null], ["Ece", null], [null, "Kaya"],
+    ]);
+  });
+
+  it("rejects invalid names with per-field Turkish errors and writes nothing", async () => {
+    const { result } = await submitWrappedCore(
+      submitContext(db),
+      submitInput({ firstName: "https://spam.example", lastName: "Kaya7" }),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "invalid_input",
+        fieldErrors: { firstName: "Ad bağlantı veya e-posta içeremez.", lastName: "Soyad rakam içeremez." },
+      },
+    });
+    expect(await db.select({ id: submissions.id }).from(submissions)).toHaveLength(0);
   });
 });
 
