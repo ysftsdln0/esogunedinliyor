@@ -80,6 +80,11 @@ export interface UploadFormValues {
 export const UNREAD_SLOT_ERROR = "Bu sıra okunamadı. Doldur ya da satırı sil.";
 /** Elle eklenip boş bırakılan satırın hata metni (sıralar sessizce kaymasın). */
 export const EMPTY_ROW_ERROR = "Bu satır boş. Doldur ya da satırı sil.";
+/**
+ * Ardından görselden okunan sıralar gelen okunamayan satırın hata metni: bu satır
+ * silinemez (sonraki sıralar kayardı), doldurulması gerekir.
+ */
+export const UNREAD_GAP_ERROR = "Bu sıra okunamadı. Wrapped kartından bakıp doldur.";
 
 /**
  * OCR'nin sıra konumunu korumak için bıraktığı boş yuva mı? (`wrapped-parser`
@@ -98,6 +103,25 @@ export function isUnreadTrackSlot(draft: OcrDraft | null, slot: OcrSlot): boolea
     item !== undefined &&
     collapseSpaces(item.title).length === 0 &&
     collapseSpaces(item.artist ?? "").length === 0
+  );
+}
+
+/**
+ * OCR girişinde okunamayan satır, ardından görselden okunan bir satır geliyorsa
+ * silinemez: silmek sonraki (kilitli) sıraları bir üste kaydırırdı, oysa sıra
+ * görselde okunan sıradır. Bu satır doldurulmalıdır. Sondaki okunamayan satırlar
+ * (ardında yalnızca elle eklenen satır olanlar dahil) silinebilir.
+ */
+export function isUnreadGapRow(
+  entryMethod: EntryMethod,
+  rows: readonly { ocrSlot: OcrSlot }[],
+  index: number,
+  unread: boolean,
+): boolean {
+  return (
+    entryMethod === "ocr" &&
+    unread &&
+    rows.slice(index + 1).some((row) => row.ocrSlot !== null)
   );
 }
 
@@ -500,7 +524,9 @@ export function validateUploadForm(
     const cleaned = collapseSpaces(row.value);
     if (cleaned.length === 0) {
       fieldErrors[`topArtists.${uiIndex}`] ??= isUnreadArtistSlot(values.ocrDraft, row.ocrSlot)
-        ? UNREAD_SLOT_ERROR
+        ? isUnreadGapRow(values.entryMethod, values.artists, uiIndex, true)
+          ? UNREAD_GAP_ERROR
+          : UNREAD_SLOT_ERROR
         : !hasAnyArtist && uiIndex === 0
           ? "Bu alan boş olamaz."
           : EMPTY_ROW_ERROR;
@@ -543,7 +569,9 @@ export function validateUploadForm(
     const artist = collapseSpaces(track.artist);
     if (title.length === 0 && artist.length === 0) {
       fieldErrors[`topTracks.${uiIndex}.title`] ??= isUnreadTrackSlot(values.ocrDraft, track.ocrSlot)
-        ? UNREAD_SLOT_ERROR
+        ? isUnreadGapRow(values.entryMethod, values.tracks, uiIndex, true)
+          ? UNREAD_GAP_ERROR
+          : UNREAD_SLOT_ERROR
         : EMPTY_ROW_ERROR;
       return;
     }

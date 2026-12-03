@@ -608,32 +608,40 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByLabel("2. şarkı adı")).toHaveValue("");
     await expectFieldValue(page.getByLabel("3. şarkı adı"), "Yağmur Şarkısı");
 
+    // Ardından görselden okunan sıralar gelen okunamayan satır silinemez, doldurulur.
     const unreadBadges = page.getByTestId("unread-slot-badge");
     await expect(unreadBadges).toHaveCount(2);
-    await expect(unreadBadges.first()).toContainText("Okunamadı — doldur ya da sil");
+    for (const badge of await unreadBadges.all()) {
+      await expect(badge).toHaveText("Okunamadı — doldur");
+    }
     await expect(unreadBadges.first().locator("svg")).toHaveCount(1);
     await expect(page.getByTestId("ocr-attention-banner")).toContainText("2 sıra görsellerden okunamadı");
+    await expect(page.getByRole("button", { name: "2. sanatçıyı sil" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "2. şarkıyı sil" })).toHaveCount(0);
 
     await expect(artist2).toHaveAttribute("aria-required", "true");
     const hintId = await artist2.getAttribute("aria-describedby");
     expect(hintId).toBeTruthy();
-    await expect(page.locator(`[id="${hintId}"]`)).toContainText("Okunamadı — doldur ya da sil");
+    const hint = page.locator(`[id="${hintId}"]`);
+    await expect(hint).toContainText("Okunamadı — doldur");
+    await expect(hint).toContainText("bu satır silinemez");
 
     // Boş okunamayan sıralar varken gönderim istemcide durur, ilk hatalı alana odaklanılır.
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
     const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
     await submitButton.click();
-    await expect(page.getByText("Bu sıra okunamadı. Doldur ya da satırı sil.")).toHaveCount(2);
+    await expect(page.getByText("Bu sıra okunamadı. Wrapped kartından bakıp doldur.")).toHaveCount(2);
     await expect(artist2).toHaveAttribute("aria-invalid", "true");
     await expect(artist2).toBeFocused();
     expect(submitBodies).toHaveLength(0);
 
-    // 2. sanatçıyı doldur, okunamayan 2. şarkıyı sil → rozetler kalkar, gönderim geçer.
+    // Okunamayan 2. sıraları doldur → rozetler kalkar, gönderim geçer, sıralar kaymaz.
     await artist2.fill("E2E Boş Yuva");
-    await page.getByRole("button", { name: "2. şarkıyı sil" }).click();
+    await page.getByLabel("2. şarkı adı").fill("E2E Boş Şarkı");
+    await page.getByLabel("2. şarkının sanatçısı").fill("E2E Boş Sanatçı");
     await expect(unreadBadges).toHaveCount(0);
-    await expectFieldValue(page.getByLabel("2. şarkı adı"), "Yağmur Şarkısı");
+    await expectFieldValue(page.getByLabel("3. şarkı adı"), "Yağmur Şarkısı");
     await submitButton.click();
 
     await expectSuccessFromTop(page);
@@ -641,7 +649,10 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     const submitBody = submitBodies[0];
     // Sıralar korunur: doldurulan 2. sıra yerinde, 3. ve 4. sıra kaymadı.
     expect(submitBody).toContain('"topArtists":["Kuzey Rüzgarı","E2E Boş Yuva","Gölge Atölyesi","Mavi İstasyon"]');
-    // Düzeltme: doldurulan sanatçı yuvası (1) + silinen şarkı yuvası (ad + sanatçı = 2).
+    expect(submitBody).toContain(
+      '"topTracks":[{"title":"Gece Feneri","artist":"Kuzey Rüzgarı"},{"title":"E2E Boş Şarkı","artist":"E2E Boş Sanatçı"},{"title":"Yağmur Şarkısı","artist":"Mavi İstasyon"}]',
+    );
+    // Düzeltme: doldurulan sanatçı yuvası (1) + doldurulan şarkı yuvası (ad + sanatçı = 2).
     expect(submitBody).toContain('"ocrCorrections":3');
 
     await context.close();

@@ -44,6 +44,7 @@ import {
   NO_UNLOCKED_FIELDS,
   canAddListRows,
   isUnreadArtistSlot,
+  isUnreadGapRow,
   isUnreadTrackSlot,
   lockedArtistValue,
   lockedGenreValue,
@@ -1121,8 +1122,15 @@ export function UploadFlow({
             ]);
           }}
           onArtistRemove={(id) => {
-            const row = artists.find((item) => item.id === id);
-            if (!row || lockedArtistValue(lockDraft, row.ocrSlot, unlockedFields) !== null) return;
+            const idx = artists.findIndex((item) => item.id === id);
+            if (idx < 0) return;
+            const row = artists[idx];
+            if (
+              lockedArtistValue(lockDraft, row.ocrSlot, unlockedFields) !== null ||
+              isUnreadGapRow(entryMethod, artists, idx, row.unread)
+            ) {
+              return;
+            }
             setArtists((prev) => prev.filter((item) => item.id !== id));
             setSubmitError((prev) =>
               prev?.code === "invalid_input" ? null : prev,
@@ -1183,10 +1191,16 @@ export function UploadFlow({
             ]);
           }}
           onTrackRemove={(id) => {
-            const row = tracks.find((item) => item.id === id);
-            if (!row) return;
+            const idx = tracks.findIndex((item) => item.id === id);
+            if (idx < 0) return;
+            const row = tracks[idx];
             const locks = lockedTrackFields(lockDraft, row.ocrSlot, unlockedFields);
-            if (locks.title !== null && locks.artist !== null) return;
+            if (
+              (locks.title !== null && locks.artist !== null) ||
+              isUnreadGapRow(entryMethod, tracks, idx, row.unread)
+            ) {
+              return;
+            }
             setTracks((prev) => prev.filter((item) => item.id !== id));
             setSubmitError((prev) =>
               prev?.code === "invalid_input" ? null : prev,

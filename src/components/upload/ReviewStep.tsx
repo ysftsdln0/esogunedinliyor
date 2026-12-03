@@ -22,6 +22,7 @@ import {
 } from "@/lib/upload-contract";
 import {
   canAddListRows,
+  isUnreadGapRow,
   lockedArtistValue,
   lockedGenreValue,
   lockedMinutesValue,
@@ -52,6 +53,8 @@ export interface EditableTrack {
 }
 
 const UNREAD_BADGE_LABEL = "Okunamadı — doldur ya da sil";
+/** Ardından görselden okunan sıralar gelen okunamayan satır silinemez, doldurulur. */
+const UNREAD_GAP_BADGE_LABEL = "Okunamadı — doldur";
 
 function isUnreadArtistBlank(artist: EditableArtist): boolean {
   return artist.unread && !artist.value.trim();
@@ -757,6 +760,7 @@ export function ReviewStep({
               (artists.length === 1 || !hasAnyNonBlankArtist);
             const isLow = artist.confidence === "low" && !isBlank;
             const lockedValue = lockedArtistValue(lockDraft, artist.ocrSlot, unlockedFields);
+            const mustFill = isUnreadGapRow(entryMethod, artists, index, artist.unread);
             const hintId = `artist-hint-${artist.id}`;
             const errorId = `artist-error-${artist.id}`;
 
@@ -822,7 +826,7 @@ export function ReviewStep({
                       )} w-auto! min-w-0 flex-1 px-3!`}
                     />
                     )}
-                    {lockedValue === null && artists.length > 1 && (
+                    {lockedValue === null && artists.length > 1 && !mustFill && (
                       <button
                         type="button"
                         disabled={submitting}
@@ -841,10 +845,15 @@ export function ReviewStep({
                     id={rowError ? errorId : hintId}
                     className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
                   >
-                    <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
+                    <FieldBadge
+                      kind="unread"
+                      label={mustFill ? UNREAD_GAP_BADGE_LABEL : UNREAD_BADGE_LABEL}
+                    />
                     <span className={rowError ? "font-semibold text-danger" : undefined}>
                       {rowError ??
-                        "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz ya da satırı sil."}
+                        (mustFill
+                          ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz. Sonraki sıralar kaymasın diye bu satır silinemez."
+                          : "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz ya da satırı sil.")}
                     </span>
                   </div>
                 ) : rowError ? (
@@ -940,6 +949,7 @@ export function ReviewStep({
               const isLow = track.confidence === "low" && !isUnread;
               const locks = lockedTrackFields(lockDraft, track.ocrSlot, unlockedFields);
               const rowLocked = locks.title !== null && locks.artist !== null;
+              const mustFill = isUnreadGapRow(entryMethod, tracks, index, track.unread);
               const titleErrorId = `track-title-err-${track.id}`;
               const artistErrorId = `track-artist-err-${track.id}`;
               const trackHintId = `track-hint-${track.id}`;
@@ -961,7 +971,10 @@ export function ReviewStep({
                         #{index + 1} şarkı
                       </span>
                       {isUnread && (
-                        <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
+                        <FieldBadge
+                          kind="unread"
+                          label={mustFill ? UNREAD_GAP_BADGE_LABEL : UNREAD_BADGE_LABEL}
+                        />
                       )}
                       {isLow && <FieldBadge kind="low" label="Kontrol et" />}
                       {needsArtist && (
@@ -972,7 +985,7 @@ export function ReviewStep({
                       )}
                     </div>
 
-                    {!rowLocked && (
+                    {!rowLocked && !mustFill && (
                       <button
                         type="button"
                         disabled={submitting}
@@ -1093,7 +1106,9 @@ export function ReviewStep({
                       className={ui.hint}
                     >
                       {isUnread
-                        ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz ya da satırı sil."
+                        ? mustFill
+                          ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz. Sonraki sıralar kaymasın diye bu satır silinemez."
+                          : "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz ya da satırı sil."
                         : needsArtist
                           ? "Sanatçı okunamadı; doldur veya bu şarkıyı sil."
                           : "Okuma kesin değil — görselle karşılaştır."}

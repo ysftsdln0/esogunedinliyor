@@ -5,11 +5,13 @@ import {
   GENRE_UNLOCK_KEY,
   MINUTES_UNLOCK_KEY,
   NO_UNLOCKED_FIELDS,
+  UNREAD_GAP_ERROR,
   UNREAD_SLOT_ERROR,
   applyOcrLocks,
   artistUnlockKey,
   canAddListRows,
   computeOcrCorrections,
+  isUnreadGapRow,
   lockedArtistValue,
   lockedGenreValue,
   lockedMinutesValue,
@@ -389,6 +391,36 @@ describe("validateUploadForm — OCR empty (unread) rank slots", () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.error.code).toBe("invalid_input");
+    // İkisinin de ardından görselden okunan sıra var: silinemez, doldurulmalı.
+    expect(res.error.fieldErrors).toEqual({
+      "topArtists.1": UNREAD_GAP_ERROR,
+      "topTracks.1.title": UNREAD_GAP_ERROR,
+    });
+  });
+
+  it("offers removal (not just filling) for a trailing unread row", () => {
+    const trailing = sampleDraft({
+      topArtists: [
+        { value: "Kanye West", confidence: "high" },
+        { value: "", confidence: "low" },
+      ],
+      topTracks: [
+        { title: "A", artist: "X", confidence: "high" },
+        { title: "", artist: null, confidence: "low" },
+      ],
+    });
+    const res = validateUploadForm(
+      baseForm({
+        entryMethod: "ocr",
+        ocrDraft: trailing,
+        // Elle eklenen satır sondaki okunamayan satırı "ara" satıra çevirmez.
+        artists: [...untouchedRows(trailing).artists, { value: "Elle Eklenen", ocrSlot: null }],
+        tracks: untouchedRows(trailing).tracks,
+      }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
     expect(res.error.fieldErrors).toEqual({
       "topArtists.1": UNREAD_SLOT_ERROR,
       "topTracks.1.title": UNREAD_SLOT_ERROR,
@@ -481,7 +513,7 @@ describe("validateUploadForm — OCR empty (unread) rank slots", () => {
     );
     expect(res.ok).toBe(false);
     if (res.ok) return;
-    expect(res.error.fieldErrors).toEqual({ "topArtists.2": UNREAD_SLOT_ERROR });
+    expect(res.error.fieldErrors).toEqual({ "topArtists.2": UNREAD_GAP_ERROR });
   });
 });
 
@@ -782,6 +814,16 @@ describe("OCR field locks", () => {
     // Eklenen her dolu alan 1 düzeltme: 2 sanatçı + 1 şarkının adı ve sanatçısı.
     expect(res.payload.ocrCorrections).toBe(4);
     expect(submitSchema.safeParse(res.payload).success).toBe(true);
+  });
+
+  it("blocks removing an unread row only while an OCR-read row follows it", () => {
+    const rows = [{ ocrSlot: 0 }, { ocrSlot: 1 }, { ocrSlot: 2 }, { ocrSlot: null }];
+    expect(isUnreadGapRow("ocr", rows, 1, true)).toBe(true);
+    expect(isUnreadGapRow("ocr", rows, 1, false)).toBe(false);
+    // Ardından yalnız elle eklenen satır var: sondaki okunamayan satır sayılır.
+    expect(isUnreadGapRow("ocr", rows, 2, true)).toBe(false);
+    expect(isUnreadGapRow("ocr", rows, 3, true)).toBe(false);
+    expect(isUnreadGapRow("manual", rows, 1, true)).toBe(false);
   });
 
   it("pins locked fields to the draft in the submitted payload, keeping editable fields", () => {
