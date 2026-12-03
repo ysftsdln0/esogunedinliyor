@@ -24,6 +24,9 @@ const SUMMARY_STEPS = [
   },
 ] as const;
 
+/** İstatistiklerin hesaplandığı dört bilgi; biri eksikse kampüs sıralamalarına katkı eksik kalır. */
+const REQUIRED_FIELDS = ["Top 5 sanatçı", "Top 5 şarkı", "Dinleme dakikası", "Top tür"] as const;
+
 /** Ayrı kartlar: özet kartı yoksa bunlar birlikte de olur. */
 const SEPARATE_CARDS = [
   { title: "Top 5 sanatçı", surface: "bg-indigo text-lilac" },
@@ -84,6 +87,29 @@ export function WrappedCardExamples() {
         </p>
       </div>
 
+      <div
+        role="note"
+        data-testid="wrapped-required-fields"
+        className="rounded-xl border border-warn/60 bg-warn/10 px-3.5 py-3"
+      >
+        <p className="text-sm font-semibold text-cream">
+          Bu 4 bilgi eksiksiz olmalı
+        </p>
+        <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-medium text-cream/90">
+          {REQUIRED_FIELDS.map((field) => (
+            <li key={field} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warn" />
+              {field}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs leading-relaxed text-cream/80">
+          Kampüs istatistikleri bu dördünden hesaplanır; biri eksik gelirse
+          sıralamalara katkın eksik kalır. Özet kartında dördü de vardır. Ayrı
+          kart yüklüyorsan hepsini birlikte seç.
+        </p>
+      </div>
+
       <div className="grid gap-4 min-[360px]:grid-cols-[4.75rem_minmax(0,1fr)] sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-5">
         <div className="hidden min-[360px]:block">
           <SummaryCardSketch />
@@ -124,8 +150,9 @@ export function WrappedCardExamples() {
         </summary>
         <div className="space-y-3 px-3.5 pb-3.5">
           <p className="text-xs leading-relaxed text-cream/80">
-            Top 5 sanatçı, Top 5 şarkı ve dinleme dakikası kartlarının ekran
-            görüntülerini birlikte seç (en fazla 5 görsel).
+            Top 5 sanatçı, Top 5 şarkı, dinleme dakikası ve top türün göründüğü
+            kartların hepsini birlikte seç (en fazla 5 görsel); biri eksik kalırsa
+            istatistiğe eksik katılırsın.
           </p>
           <ul className="grid grid-cols-3 gap-2">
             {SEPARATE_CARDS.map((card) => (
