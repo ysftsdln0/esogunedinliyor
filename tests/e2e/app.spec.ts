@@ -301,7 +301,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // Elle giriş kapalı: görselsiz giriş vaadi yok; yalnız okunan listelerdeki boş sıralar tamamlanır.
     await expect(imageRead).not.toContainText("hiç görsel seçmeden");
     await expect(imageRead).not.toContainText("okunamayan alanları");
-    await expect(imageRead).toContainText("yalnızca okunan listelerdeki boş sıraları sen tamamlarsın");
+    await expect(imageRead).toContainText("yalnızca okunan listelerdeki boş sıraları ve eksik şarkı sanatçılarını sen tamamlarsın");
     await expect(page.getByText(/elle girebilirsin/)).toHaveCount(0);
     await expect(page.getByTestId("kvkk-gemini")).toContainText("Google Gemini API (sunucudan, yurt dışı)");
     await expect(page.getByTestId("kvkk-gemini")).toContainText("yurt dışına aktarılmış olur");

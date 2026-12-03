@@ -491,7 +491,8 @@ export function ReviewStep({
           </h1>
           <p className={ui.lead}>
             Ekran görüntülerinden okunan veriler aşağıda. Görselden okunan alanlar
-            kilitli; yalnızca okunan listelerdeki boş sıraları tamamlayabilirsin.
+            kilitli; yalnızca okunan listelerdeki boş sıraları ve eksik şarkı
+            sanatçılarını tamamlayabilirsin.
           </p>
         </div>
         <span className="shrink-0 rounded-full bg-lilac/15 px-3 py-1 text-xs font-semibold text-lilac ring-1 ring-lilac/50">
@@ -565,8 +566,8 @@ export function ReviewStep({
           <span className="mt-0.5"><LockIcon /></span>
           <span>
             Görselden okunan alanlar değiştirilemez; yalnız okunan listelerdeki boş
-            sıraları doldurabilirsin. Eksik ya da yanlışsa görselleri değiştirip
-            yeniden okut.
+            sıraları ve eksik şarkı sanatçılarını doldurabilirsin. Eksik ya da
+            yanlışsa görselleri değiştirip yeniden okut.
           </span>
         </p>
         <button
