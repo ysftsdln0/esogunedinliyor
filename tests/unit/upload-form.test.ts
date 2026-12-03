@@ -1037,6 +1037,8 @@ describe("read (locked) values are never unlocked by validation errors", () => {
     if (res.ok) return;
     expect(res.error.code).toBe("invalid_input");
     expect(res.error.message).toBe(LOCKED_FIELD_ERROR);
+    // Mesaj, okunan görsellerle 2. adıma dönülünce görünen elle giriş düğmesini adlandırır.
+    expect(LOCKED_FIELD_ERROR).toContain("2. adımda “Elle gireceğim” düğmesiyle");
     expect(res.error.fieldErrors).toEqual({});
     // Kilitli değerler hâlâ kilitli; düzenleme taslağa geri sabitlenir.
     expect(lockedTrackFields(draft, 1)).toEqual({ title: "Gece", artist: "Kuzey Rüzgarı" });

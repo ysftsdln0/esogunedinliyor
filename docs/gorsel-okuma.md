@@ -53,7 +53,7 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
 - Kilit **hiçbir koşulda** açılmaz. Görselden okunan iki değer çakışırsa tekrar hatası düzenlenebilir
   satıra (okunamayan yuva ya da elle eklenen satır; şarkıda düzenlenebilir alan) düşer, kilitli satıra
   asla. Hata yine de kilitli alana düşerse (istemci ya da sunucu doğrulaması) form düzeyinde "Görselleri
-  değiştir ya da 2. adımda “Elle gir”" mesajı gösterilir (`withLockedFieldErrorsAsFormError`). Temizleme
+  değiştir ya da 2. adımda “Elle gireceğim”" mesajı gösterilir (`withLockedFieldErrorsAsFormError`). Temizleme
   gönderimin reddedeceği değerleri (çok uzun, anahtarı boş, tekrar eden) zaten boşalttığı için bu
   emniyet ağı pratikte devreye girmez.
 

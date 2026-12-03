@@ -200,7 +200,7 @@ export function canAddListRows(rows: readonly { ocrSlot: OcrSlot }[]): boolean {
  * açılmaz; öğrenci görselleri değiştirir ya da elle girer.
  */
 export const LOCKED_FIELD_ERROR =
-  "Görselden okunan bir değer gönderilemedi. Görselleri değiştir ya da 2. adımda “Elle gir” ile bilgilerini kendin yaz.";
+  "Görselden okunan bir değer gönderilemedi. Görselleri değiştir ya da 2. adımda “Elle gireceğim” düğmesiyle bilgilerini kendin yaz.";
 
 /**
  * Kilitli (görselden okunan) alana düşen hata anahtarları. Hata anahtarları
