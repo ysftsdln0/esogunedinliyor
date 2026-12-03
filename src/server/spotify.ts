@@ -175,8 +175,9 @@ export function retryAfterMs(header: string | null, nowMs: number): number | nul
  * `Retry-After` kadar (yoksa 30 sn; 1 sn–24 saat aralığında) engeller. Engel
  * sürerken aramalar token isteği dahil hiç ağa çıkmadan `unavailable` döner.
  * Spotify'ın geliştirme modu kotası geliştirici hesabı başınadır; engelde
- * istek göndermeye devam etmek yalnızca kotayı yakar. Her yeni engel bir kez
- * günlüğe yazılır (`spotify_blocked`: neden ve bekleme saniyesi).
+ * istek göndermeye devam etmek yalnızca kotayı yakar. Her yeni engel bir kez,
+ * eşzamanlı daha uzun bir `429` engeli uzatınca yeniden günlüğe yazılır
+ * (`spotify_blocked`: neden ve kalan bekleme saniyesi).
  * Yeniden deneme modunda kısa `429` (bekleme ≤ `maxDelayMs`) beklenip yeniden
  * denenir; `QUOTA_EXCEEDED` veya daha uzun bekleme beklenmeden engellenir.
  */
@@ -193,13 +194,21 @@ export function createSpotifyCatalog(
 
   const isBlocked = () => now() < blockedUntilMs;
 
-  /** Engeli uzatır (kısaltmaz); yalnızca engelsiz durumdan geçişte günlüğe yazar. */
+  /**
+   * Engeli uzatır (kısaltmaz). Engelsiz durumdan geçişte ve eşzamanlı daha uzun
+   * bir `429` engeli en az `SPOTIFY_BLOCK_MIN_MS` uzattığında günlüğe yazar;
+   * `wait_s` her zaman engelin o andan kalan toplam süresidir. Token, anahtar
+   * veya aranan ad günlüğe yazılmaz.
+   */
   function block(hintedMs: number | null, reason: string | null): void {
     const current = now();
     const waitMs = Math.min(Math.max(hintedMs ?? SPOTIFY_BLOCK_DEFAULT_MS, SPOTIFY_BLOCK_MIN_MS), SPOTIFY_BLOCK_MAX_MS);
     const isNew = blockedUntilMs <= current;
+    const extendsBlock = !isNew && current + waitMs - blockedUntilMs >= SPOTIFY_BLOCK_MIN_MS;
     blockedUntilMs = Math.max(blockedUntilMs, current + waitMs);
-    if (isNew) logNotice("spotify_blocked", { reason, wait_s: Math.ceil(waitMs / 1000) });
+    if (isNew || extendsBlock) {
+      logNotice("spotify_blocked", { reason, wait_s: Math.ceil((blockedUntilMs - current) / 1000) });
+    }
   }
 
   /**
