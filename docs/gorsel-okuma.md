@@ -54,6 +54,16 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
   - Şarkı (isteğe bağlı): ne ad ne sanatçı okunduysa şarkısız gönderilir.
   - Dakika (zorunlu): hiçbir koşulda yazılamaz; okunmadıysa gönderim kapalıdır.
   - Tür (isteğe bağlı): hiçbir koşulda yazılamaz; okunmadıysa boş gönderilir.
+- Bölüm notları kart eklemenin yetmediği durumu da söyler: birleştirme görsellerin uzlaşmasını ister
+  ve okunan sayfa önbellekte kalır, bu yüzden bulanık ya da yanlış görsel (5 görsel seçiliyse
+  gereksiz biri) çıkarılmalıdır. Görseller bölüm için değer okuduğu hâlde birleştirme attıysa
+  (`detectReadConflicts`: dakika, sanatçı, şarkı, tür) not "okunamadı" yerine çelişkiyi söyler.
+- Zorunlu bölüm okunmadıysa uzun mesaj bölümün notunda, gönder düğmesinin yanında yalnız kısa
+  neden durur. Düğme `aria-disabled` olur (odaklanabilir, nedeni `aria-describedby` ile okunur);
+  basınca ya da formda Enter'a basınca gönderilmez, odak uyarıya taşınır. Site güncellendiğinde
+  (eski sekme) yenileme uyarısı aynı şekilde çalışır.
+- Okunmayan bölüm düzeltme sayısında (`ocrCorrections`) dokunulmamış sayılır (0); taslaktaki boş
+  yuvaları silinmiş sayılmaz.
 - Bu kural yalnız istemcidedir; sunucu neyin okunduğunu bilmez (elle giriş yöntemi yine reddedilir).
 - Belirsiz okuma kilitli tahmin değil, **boş yuva** olur: okunaksız, kısmen gizli, görsel kenarında
   kesik ya da "…"/"..." ile biten metin. Model bunu `legible: false` ile bildirir; temizleme ayrıca
