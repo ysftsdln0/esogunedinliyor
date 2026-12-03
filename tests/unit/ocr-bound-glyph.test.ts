@@ -66,6 +66,17 @@ describe("checkBoundGlyph", () => {
     expect(check([block(60, 72)], block(60, 76), "right")).toEqual({ verdict: "edge", edge: null });
   });
 
+  it("a left-bound rank digit clipped by its box is followed past the box (≤ 0,3 × H) to its ink end", () => {
+    // Rakam mürekkebi x 60–76, sayfa geçişi kutusu x 60–72: 4 px'lik parça kutunun dışında kalır
+    expect(check([block(60, 76)], block(60, 72), "right")).toEqual({ verdict: "ok", edge: 76 });
+    // Ayrı glif (boşlukla) izlenmez
+    expect(check([block(60, 72), block(75, 80)], block(60, 72), "right")).toEqual({ verdict: "ok", edge: 72 });
+    // Bağlı mürekkep 0,3 × 30 = 9 px içinde bitmiyorsa glif alanın metnine yapışıktır: doğrulanmaz
+    expect(check([block(60, 90)], block(60, 72), "right")).toEqual({ verdict: "edge", edge: null });
+    // Sağ sınırda (yan sütunun ilk glifi) izleme yapılmaz: alanın kuyruğu glife yapışık olabilir
+    expect(check([block(222, 244)], block(230, 244), "left")).toEqual({ verdict: "ok", edge: 230 });
+  });
+
   it("an empty box fails", () => {
     expect(check([], block(230, 244), "left")).toEqual({ verdict: "no-ink", edge: null });
   });

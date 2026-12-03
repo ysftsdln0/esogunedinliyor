@@ -301,3 +301,78 @@ describe("a trailing bare digit needs clear ink to its right (trailingDigitClear
     expect(clear([], { x0: -40, x1: 170 })).toBe(false);
   });
 });
+
+describe("tall ink in the span chain", () => {
+  /**
+   * Yalnız x-yüksekliğindeki "mor" kalmış: satır kutusu y 20–40 (x-yüksekliği 20). Düşmüş "(Live)"ın
+   * parantezi y 6–50 (44 px: 1,25 × 20 = 25'i aşar). Yoklama düşeyde y −28…88.
+   */
+  function xLine(extra: readonly InkComponent[], probeY: { y0: number; y1: number } = { y0: -28, y1: 88 }): LineReading {
+    const own = [40, 54, 68].map((x) => letter(x, 20, 40));
+    const evidence: LineEvidence = {
+      width: 120,
+      height: 28,
+      lineBox: { x0: 40, y0: 20, x1: 80, y1: 40 },
+      components: own,
+      context: { x0: -40, x1: 260, ...probeY, components: [...own, ...extra] },
+    };
+    const glyphs = glyphsOf(own, "mor");
+    return { tesseract: reading("mor", glyphs), paddle: reading("mor", glyphs), evidence };
+  }
+  const paren = (x0: number, y0 = 6, y1 = 50): InkComponent => ({ x0, y0, x1: x0 + 6, y1, area: 6 * (y1 - y0), neckY: null });
+
+  it("a parenthesis taller than the x-height line box one word gap away makes the span incomplete", () => {
+    expect(checkTextSpan(xLine([])).complete).toBe(true);
+    expect(checkTextSpan(xLine([paren(86)]))).toMatchObject({ complete: false, unexplained: 1 });
+    // Düşmüş ilk kelimenin kapanış parantezi solda
+    expect(checkTextSpan(xLine([paren(28)]))).toMatchObject({ complete: false, unexplained: 1 });
+  });
+
+  it("ink taller than the cap (3 × the x-only cap estimate) or touching the probe's top/bottom is a cover, not text", () => {
+    // x-only okumada harf boyu tahmini 20 × 1,45 = 29; sınır 87 px
+    expect(checkTextSpan(xLine([paren(86, -20, 70)])).complete).toBe(true);
+    expect(checkTextSpan(xLine([paren(86, -28, 50)])).complete).toBe(true);
+    // Satır bandının ortasını kesmeyen mürekkep (komşu satırın harfi) zincire girmez
+    expect(checkTextSpan(xLine([paren(86, -20, 26)])).complete).toBe(true);
+  });
+
+  it("on an x-only line the cap height is estimated as 1,45 × x-height: a 70 px bracket (3,5 × the line box) is still text", () => {
+    // 3 × satır kutusu (20) = 60 px'i aşar; 3 × 1,45 × 20 = 87 px'i aşmaz
+    expect(checkTextSpan(xLine([paren(86, -10, 60)]))).toMatchObject({ complete: false, unexplained: 1 });
+  });
+
+  it("a recording without the probe's vertical range keeps the crop range: a parenthesis clipped by the crop is not text", () => {
+    const old = xLine([paren(86, 0, 28)]);
+    const context = old.evidence.context;
+    if (!context) throw new Error("context");
+    const withoutY: LineReading = { ...old, evidence: { ...old.evidence, context: { x0: context.x0, x1: context.x1, components: context.components } } };
+    expect(checkTextSpan(withoutY).complete).toBe(true);
+  });
+
+  it("widening follows the chain's ink vertically so caps and tall ink are not clipped", () => {
+    const span = checkTextSpan(xLine([paren(86)]));
+    expect(span.extent).toMatchObject({ y0: 6, y1: 50 });
+    const box = { x0: 500, y0: 300, x1: 540, y1: 320 };
+    expect(extentToBox(box, xLine([]).evidence, span.extent)).toEqual({ x0: 500, y0: 286, x1: 552, y1: 330 });
+  });
+
+  it("prepareLineCrop probes 2.4 line heights above and below the line box centre", () => {
+    const width = 300;
+    const height = 200;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    const paint = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) data.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    };
+    paint(100, 100, 112, 120);
+    paint(114, 100, 126, 120);
+    // Parantez y 86–130: kırpmanın düşey payını (y 96–124) aşar
+    paint(140, 86, 146, 130);
+    const crop = prepareLineCrop({ width, height, data }, { x0: 100, y0: 100, x1: 126, y1: 120 });
+    const context = crop?.evidence.context;
+    expect(context).toBeDefined();
+    const T = crop?.region.y0 ?? 0;
+    expect((context?.y0 ?? 0) + T).toBe(62);
+    expect((context?.y1 ?? 0) + T).toBe(158);
+    expect(context?.components.some((c) => c.y0 + T === 86 && c.y1 + T === 130)).toBe(true);
+  });
+});

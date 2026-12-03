@@ -789,7 +789,86 @@ function renderBoundSpoofGrids(data) {
   };
 }
 
+/**
+ * Satırdan uzun mürekkep satırları (uydurma dizgeler, birkaç yazı tipi): parantez, köşeli parantez, eğik
+ * çizgi, "$", "{}" içeren satırlar ve bir şarkı listesi girişi (başlık + sanatçı). Testte sayfa geçişi
+ * yalnız kalan kelimeleri kapsar; kalan kelimeler yalnız x-yüksekliğindeki harflerden oluşabilir ("mor"),
+ * o zaman satır kutusu x-yüksekliği boyundadır. Her satır ayrı; satır arası yazı boyunun 1,7 katı.
+ */
+function renderTallInkLines(data) {
+  let top = 20;
+  const parts = [];
+  const words = (list, prefix) =>
+    list.map((word, w) => `${w === 0 ? "" : " "}<span data-k="${prefix}w${w}">${escapeHtml(word)}</span>`).join("");
+  data.rows.forEach((row, r) => {
+    parts.push(
+      `<div class="row" style="top:${top}px;font-family:'${row.font}';font-size:${row.size}px">${words(row.words, `r${r}`)}</div>`,
+    );
+    top += Math.round(row.size * 1.7);
+  });
+  data.pairs.forEach((pair, p) => {
+    parts.push(
+      `<div class="row" style="top:${top}px;font-family:'${pair.font}';font-size:${pair.size}px">${words(pair.title, `p${p}t`)}</div>`,
+      `<div class="row artist" style="top:${top + Math.round(pair.size * 1.3)}px;font-family:'${pair.font}';font-size:${Math.round(pair.size * 0.75)}px">${words(pair.artist, `p${p}a`)}</div>`,
+    );
+    top += Math.round(pair.size * 3);
+  });
+  const height = top + 20;
+  return {
+    height,
+    html: `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { height: ${height}px; background: #1F1D1D; color: #F2958D; position: relative; }
+    .row { position: absolute; left: 60px; font-weight: 700; white-space: nowrap; line-height: 1.2; }
+    .artist { font-weight: 400; color: #D9CFCB; }
+  </style></head>
+  <body>
+    ${parts.join("\n")}
+  </body></html>`,
+  };
+}
+
+/**
+ * Dakika + tür satırları (76 px, Helvetica 700): her satır kendi kartı gibi okunur; tür, dakikanın
+ * `gap` CSS px sağında başlar. Testte sayfa geçişi dakikanın son rakamını düşürür ve tür kelimesinin ilk
+ * sembol kutusu tam o rakamın üstüne kayar (kutu yalnız rakamı kapsar: tek glif kümesi).
+ */
+function renderMinutesGenreSpoof(data) {
+  const parts = data.rows.map(
+    (row, i) =>
+      `<div class="big" style="top:${20 + i * 130}px;left:60px"><span data-k="m${i}">${escapeHtml(row.minutes)}</span></div>` +
+      `<div class="big G" data-i="${i}" data-gap="${row.gap}" style="top:${20 + i * 130}px">${row.genre
+        .split(" ")
+        .map((word, w) => `${w === 0 ? "" : " "}<span data-k="g${i}w${w}">${escapeHtml(word)}</span>`)
+        .join("")}</div>`,
+  );
+  const height = 40 + data.rows.length * 130;
+  return {
+    height,
+    html: `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { height: ${height}px; background: #1F1D1D; color: #F2958D; position: relative; font-family: Helvetica, Arial, sans-serif; }
+    .big { position: absolute; font-size: 76px; font-weight: 700; white-space: nowrap; line-height: 1.2; }
+  </style></head>
+  <body>
+    ${parts.join("\n")}
+    <script>
+      for (const genre of document.querySelectorAll(".G")) {
+        const minutes = document.querySelector('[data-k="m' + genre.dataset.i + '"]').getBoundingClientRect().right;
+        genre.style.left = Math.round(minutes + Number(genre.dataset.gap)) + "px";
+      }
+    </script>
+  </body></html>`,
+  };
+}
+
 const boundSpoof = renderBoundSpoofGrids(EXPECTED.boundSpoof);
+const tallInk = renderTallInkLines(EXPECTED.tallInkLines);
+// Uzlaşılan okumanın piksel denetimi satırları aynı çizimle (yalnız satırlar, şarkı girişi yok)
+const agreedPixel = renderTallInkLines(EXPECTED.agreedPixelLines);
+const minutesGenreSpoof = renderMinutesGenreSpoof(EXPECTED.minutesGenreSpoof);
 
 const FIXTURES = [
   { file: EXPECTED.trTopArtists.file, html: renderTrTopArtists() },
@@ -821,6 +900,27 @@ const FIXTURES = [
     height: boundSpoof.height,
     layout: EXPECTED.boundSpoof.layout,
   },
+  {
+    file: EXPECTED.tallInkLines.file,
+    html: tallInk.html,
+    height: tallInk.height,
+    layout: EXPECTED.tallInkLines.layout,
+    palette: true,
+  },
+  {
+    file: EXPECTED.agreedPixelLines.file,
+    html: agreedPixel.html,
+    height: agreedPixel.height,
+    layout: EXPECTED.agreedPixelLines.layout,
+    palette: true,
+  },
+  {
+    file: EXPECTED.minutesGenreSpoof.file,
+    html: minutesGenreSpoof.html,
+    height: minutesGenreSpoof.height,
+    layout: EXPECTED.minutesGenreSpoof.layout,
+    palette: true,
+  },
 ];
 
 // İsteğe bağlı dosya adı argümanları yalnız o fikstürleri yeniden üretir:
@@ -840,7 +940,15 @@ async function main() {
       if (fixture.layout) {
         // Kayıpsız yeniden sıkıştırma (pikseller aynı kalır; depo boyutu yarıya iner)
         const { default: sharp } = await import("sharp");
-        const packed = await sharp(readFileSync(outPath)).removeAlpha().png({ compressionLevel: 9, effort: 10, adaptiveFiltering: true }).toBuffer();
+        // Yeni fikstürler 16 renkli paletle yazılır (iki renkli metin; depo boyutu küçük kalır)
+        const packed = await sharp(readFileSync(outPath))
+          .removeAlpha()
+          .png(
+            fixture.palette
+              ? { palette: true, colors: 16, dither: 0, compressionLevel: 9, effort: 10 }
+              : { compressionLevel: 9, effort: 10, adaptiveFiltering: true },
+          )
+          .toBuffer();
         writeFileSync(outPath, packed);
         // `data-k` öğelerinin CSS kutuları (tam sayıya yuvarlanmış): test mürekkebi bunlarla sınıflar
         const rects = await page.evaluate(() =>

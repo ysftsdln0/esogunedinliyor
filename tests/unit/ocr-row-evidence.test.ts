@@ -172,6 +172,37 @@ describe("per-row neighbour evidence for left-column bounds", () => {
     expect(page.minutes?.source?.bounds).toMatchObject({ right: RIGHT_X - 2, rightKind: "hard" });
     expect(page.topGenre?.source?.bounds).toMatchObject({ leftKind: "soft" });
   });
+
+  /** Dakika + tür satırı; tür kelimesinin kutusu `genreX0`dan başlar ("Top Genre" başlığı RIGHT_X'te) */
+  const minutesGenre = (genreX0: number, firstWord = "Synth", firstWidth = 120) =>
+    parseWrappedPage({
+      width: 1080,
+      height: 1920,
+      lines: [
+        heading("Minutes Listened", 80, 330, 600),
+        heading("Top Genre", RIGHT_X, 640, 600),
+        wordLine(660, [["23,079", 80, 300]]),
+        withSymbols(
+          wordLine(660, [
+            [firstWord, genreX0, genreX0 + firstWidth],
+            ["Folk", genreX0 + firstWidth + 16, genreX0 + firstWidth + 100],
+          ]),
+        ),
+      ],
+    });
+
+  it("a genre glyph more than max(2 px, 0,08 × H) from the 'Top Genre' heading's left edge is not evidence", () => {
+    // 0,08 × 40 = 3,2 px: 3 px kabul, 4 px ve dakikanın üstüne kaymış kutu ret
+    expect(minutesGenre(RIGHT_X + 3).minutes?.source?.bounds.rightKind).toBe("hard");
+    expect(minutesGenre(RIGHT_X + 4).minutes?.source?.bounds.rightKind).toBe("soft");
+    expect(minutesGenre(RIGHT_X - 4).minutes?.source?.bounds.rightKind).toBe("soft");
+  });
+
+  it("a genre glyph wider than 0,9 × H is not evidence", () => {
+    // İlk sembol 36 px (0,9 × 40) kabul, 40 px ret
+    expect(minutesGenre(RIGHT_X, "Wo", 72).minutes?.source?.bounds.rightKind).toBe("hard");
+    expect(minutesGenre(RIGHT_X, "Wo", 80).minutes?.source?.bounds.rightKind).toBe("soft");
+  });
 });
 
 describe("rank glyph column checks (alignment, width, at least two others)", () => {
@@ -199,6 +230,18 @@ describe("rank glyph column checks (alignment, width, at least two others)", () 
     // 3 px kayma payın içinde
     const near = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X + 3, RIGHT_X + 19)]]));
     expect(near.topArtists[1].source?.bounds.rightKind).toBe("hard");
+  });
+
+  it("a narrow rank glyph off the left edges passes when its CENTRE matches the column and it is no wider than the others", () => {
+    // Diğerleri x RIGHT_X…+16 (merkez +8). Dar "1" x +4…+12: sol kenar 4 px kayık (> 3,2) ama merkez aynı
+    const narrow = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X + 4, RIGHT_X + 12)]]));
+    expect(narrow.topArtists[1].source?.bounds.rightKind).toBe("hard");
+    // Merkez payın içinde (+6) ama diğerlerinden geniş (20 > 16) ve sol kenar 4 px kayık: kanıt değil
+    const wider = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X - 4, RIGHT_X + 16)]]));
+    expect(wider.topArtists[1].source?.bounds.rightKind).toBe("soft");
+    // Merkez de kaymış (+13): kanıt değil
+    const shifted = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X + 5, RIGHT_X + 21)]]));
+    expect(shifted.topArtists[1].source?.bounds.rightKind).toBe("soft");
   });
 
   it("a right rank glyph wider than 1,3 × the median width of the column's other rank glyphs is not evidence", () => {

@@ -216,17 +216,39 @@ describe("mergeLineReadings", () => {
   });
 
   it("keeps a short line's baseline level when one body hangs below it (attached cedilla)", () => {
-    const specs = word("Şan", ["cap", "x", "x"], 0);
+    const specs = word("Şant", ["cap", "x", "x", "cap"], 0);
     const { evidence: base, glyphs } = layout(specs);
-    // Çengel gövdeye bitişik: "Ş" gövdesi tabanın 7 px altına iner; üç gövdeden biri sapkın
+    // Çengel gövdeye bitişik: "Ş" gövdesi tabanın 7 px altına iner; dört gövdeden biri sapkın
     const evidence: LineEvidence = {
       ...base,
       components: base.components.map((c, i) => (i === 0 ? { ...c, y1: 47 } : c)),
     };
-    expect(markTest(evidence, "S", glyphs[0].x0, glyphs[0].x1)).toMatchObject({ present: true });
+    expect(markTest(evidence, "S", glyphs[0].x0, glyphs[0].x1)).toMatchObject({ present: true, attached: true });
     expect(
-      mergeLineReadings({ tesseract: reading("Şan", glyphs), paddle: reading("Şan", glyphs), evidence }),
-    ).toMatchObject({ text: "Şan", confidence: "high" });
+      mergeLineReadings({ tesseract: reading("Şant", glyphs), paddle: reading("Şant", glyphs), evidence }),
+    ).toMatchObject({ text: "Şant", confidence: "high" });
+  });
+
+  it("does not take an attached hook as a cedilla when the body also rises above the cap height ('$' read 'Ş')", () => {
+    const specs = word("Şant", ["cap", "x", "x", "cap"], 0);
+    const { evidence: base, glyphs } = layout(specs);
+    // "$": dikine çizgi gövdenin altından ve üstünden taşar (büyük harf boyu 30, gövde 34)
+    const dollar: LineEvidence = {
+      ...base,
+      components: base.components.map((c, i) => (i === 0 ? { ...c, y0: 6, y1: 47 } : c)),
+    };
+    const merged = mergeLineReadings({ tesseract: reading("Şant", glyphs), paddle: reading("Şant", glyphs), evidence: dollar });
+    expect(merged).toMatchObject({ text: "Şant", confidence: "low" });
+    expect(merged.notes).toContain("pixel-contradicts:Ş");
+    // Komşularda büyük harf boyu yoksa bitişik çengel doğrulanamaz
+    const short = layout(word("Şan", ["cap", "x", "x"], 0));
+    const hooked: LineEvidence = {
+      ...short.evidence,
+      components: short.evidence.components.map((c, i) => (i === 0 ? { ...c, y1: 47 } : c)),
+    };
+    expect(
+      mergeLineReadings({ tesseract: reading("Şan", short.glyphs), paddle: reading("Şan", short.glyphs), evidence: hooked }),
+    ).toMatchObject({ text: "Şan", confidence: "low" });
   });
 
   it("leaves a stem between x-height and cap height undecided (low), never 'ı' at high", () => {
@@ -362,7 +384,7 @@ describe("mergeLineReadings", () => {
     expect(merged.notes).toContain("mark-unverified:ö/o->ö");
   });
 
-  it("lets the pixels overrule a letter both engines agree on, at low confidence", () => {
+  it("lowers a letter both engines agree on when the pixels contradict it, but never rewrites it", () => {
     const specs = word("Çay", ["cedilla-cap", "x", "desc"], 0);
     const { evidence, glyphs } = layout(specs);
     const merged = mergeLineReadings({
@@ -370,7 +392,8 @@ describe("mergeLineReadings", () => {
       paddle: reading("Cay", glyphs),
       evidence,
     });
-    expect(merged).toMatchObject({ text: "Çay", confidence: "low" });
+    expect(merged).toMatchObject({ text: "Cay", confidence: "low" });
+    expect(merged.notes).toContain("pixel-contradicts:C");
   });
 
   it("does not overrule agreement when the two engines' glyph boxes disagree about the pixels", () => {
@@ -537,5 +560,137 @@ describe("casingRule", () => {
   it("a bar in an all-lowercase line is 'l'", () => {
     const { chars, spaceAfter } = split("muamma lo");
     expect(casingRule(chars, spaceAfter, 6)).toBe("l");
+  });
+});
+
+describe("pixel verification of letters both engines agree on", () => {
+  const agreed = (text: string, evidence: LineEvidence, glyphs: readonly GlyphBox[]) =>
+    mergeLineReadings({ tesseract: reading(text, glyphs), paddle: reading(text, glyphs), evidence });
+
+  it("a serif dotless stem (wider than 0,6 × its height) read 'i' by both engines is LOW when no dot is above it", () => {
+    // "Pınar": "ı" gövdesi 14 × 20 (Georgia serifi); yoklama gövdenin üstünü görür, nokta yok
+    const specs = word("Pinar", ["cap", "x", "x", "x", "x"], 0).map((s, i) => (i === 1 ? { ...s, width: 14 } : s));
+    const { evidence: base, glyphs } = layout(specs);
+    const evidence: LineEvidence = { ...base, context: { x0: -40, x1: base.width + 40, y0: -30, y1: 82, components: base.components } };
+    const merged = agreed("Pinar", evidence, glyphs);
+    expect(merged).toMatchObject({ text: "Pinar", confidence: "low" });
+    expect(merged.notes).toContain("pixel-contradicts:i");
+    // Kontrol: noktalı aynı gövde yüksek güvenli kalır
+    const dotted: LineEvidence = {
+      ...evidence,
+      components: [...evidence.components, { x0: glyphs[1].x0 + 4, y0: 13, x1: glyphs[1].x0 + 9, y1: 17, area: 20, neckY: null }],
+    };
+    expect(agreed("Pinar", dotted, glyphs)).toMatchObject({ text: "Pinar", confidence: "high" });
+  });
+
+  it("an agreed 'i' without a dot is LOW even on a line with one height class ('sari rn')", () => {
+    const specs = [...word("sari", ["x", "x", "x", "x"], 0), ...word("rn", ["x", "x"], WORD_GAP)].map((s) =>
+      s.ch === "i" ? { ...s, width: 3 } : s,
+    );
+    const { evidence, glyphs } = layout(specs);
+    const merged = agreed("sari rn", evidence, glyphs);
+    expect(merged).toMatchObject({ text: "sari rn", confidence: "low" });
+    expect(merged.notes).toContain("pixel-contradicts:i");
+  });
+
+  it("a dot above the crop is found in the probe: an agreed 'ı' under it is LOW", () => {
+    // Kırpma yalnız x-yüksekliğini kapsıyor (y 0–30, gövdeler 8–28); nokta y −2…2 yalnız yoklamada
+    const bodies = [4, 20, 36].map((x) => ({ x0: x, y0: 8, x1: x + 12, y1: 28, area: 240, neckY: null }));
+    const stem = { x0: 52, y0: 8, x1: 55, y1: 28, area: 60, neckY: null };
+    const dot = { x0: 52, y0: -2, x1: 55, y1: 2, area: 12, neckY: null };
+    const components = [...bodies, stem];
+    const evidence: LineEvidence = {
+      width: 64,
+      height: 30,
+      lineBox: { x0: 4, y0: 8, x1: 55, y1: 28 },
+      components,
+      context: { x0: -20, x1: 100, y0: -40, y1: 76, components: [...components, dot] },
+    };
+    const glyphs: GlyphBox[] = [...bodies, stem].map((c, i) => ({ ch: "sarı"[i], x0: c.x0, x1: c.x1 }));
+    const merged = agreed("sarı", evidence, glyphs);
+    expect(merged).toMatchObject({ text: "sarı", confidence: "low" });
+    expect(merged.notes).toContain("pixel-contradicts:ı");
+    // Kontrol: noktasız gövde yüksek güvenli kalır
+    const clean: LineEvidence = { ...evidence, context: { ...evidence.context, x0: -20, x1: 100, components } };
+    expect(agreed("sarı", clean, glyphs)).toMatchObject({ text: "sarı", confidence: "high" });
+  });
+
+  it("an agreed dotless letter on a stem of the wrong height class is LOW ('ı' on a tall stem, 'İ' on a short one)", () => {
+    const tall = layout(word("Kaı", ["cap", "x", "cap"], 0).map((s, i) => (i === 2 ? { ...s, width: 3 } : s)));
+    const evidenceTall: LineEvidence = { ...tall.evidence, context: { x0: -40, x1: 120, y0: -30, y1: 82, components: tall.evidence.components } };
+    const merged = agreed("Kaı", evidenceTall, tall.glyphs);
+    expect(merged).toMatchObject({ text: "Kaı", confidence: "low" });
+    expect(merged.notes).toContain("pixel-contradicts:ı");
+    const short = layout(word("KaİK", ["cap", "x", "dotted-x", "cap"], 0));
+    expect(agreed("KaİK", short.evidence, short.glyphs).notes).toContain("pixel-contradicts:İ");
+  });
+
+  it("neighbours cut by the crop top do not set the cap height: a dotted stem keeps its agreed 'i'", () => {
+    // "K"ler kırpmanın üstüne değiyor (gerçek boyları bilinmez, 40 px görünür); noktalı gövde 36 px
+    const comp = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1, area: (x1 - x0) * (y1 - y0), neckY: null });
+    const components = [comp(4, 0, 16, 40), comp(20, 20, 32, 40), comp(36, 4, 39, 40), comp(36, 0, 39, 2), comp(43, 20, 55, 40), comp(59, 0, 71, 40)];
+    const evidence: LineEvidence = { width: 80, height: 48, lineBox: { x0: 4, y0: 4, x1: 71, y1: 40 }, components };
+    const glyphs: GlyphBox[] = [components[0], components[1], components[2], components[4], components[5]].map((c, i) => ({
+      ch: "KainK"[i],
+      x0: c.x0,
+      x1: c.x1,
+    }));
+    expect(agreed("KainK", evidence, glyphs)).toMatchObject({ text: "KainK", confidence: "high" });
+  });
+
+  it("an inconclusive test does not lower agreement: a stem cut by the crop top has no height class", () => {
+    const specs = word("Lin", ["cap", "dotted-x", "x"], 0);
+    const { evidence: base, glyphs } = layout(specs);
+    // "L" kırpmanın üstüne değiyor: boyu bilinmez, büyük harf sınıfı kurulmaz; nokta var, karar tutarlı
+    const evidence: LineEvidence = { ...base, components: base.components.map((c, i) => (i === 0 ? { ...c, y0: 0 } : c)) };
+    expect(agreed("Lin", evidence, glyphs)).toMatchObject({ text: "Lin", confidence: "high" });
+  });
+
+  it("both engines reading no space over a clearly word-sized ink gap is LOW ('mavirn')", () => {
+    const specs = [...word("mavi", ["x", "x", "x", "dotted-x"], 0), ...word("rn", ["x", "x"], WORD_GAP)];
+    const { evidence, glyphs } = layout(specs);
+    const merged = agreed("mavirn", evidence, glyphs);
+    expect(merged).toMatchObject({ text: "mavirn", confidence: "low" });
+    expect(merged.notes).toContain("space-missing@3");
+    // Kontrol: sıkı aralıklı yazıda 3 px'lik harf arası (medyan 1 px) kelime aralığı değildir
+    const tight = layout([
+      { ch: "J", kind: "cap", gap: 0 },
+      { ch: "e", kind: "x", gap: 3 },
+      { ch: "f", kind: "cap", gap: 1 },
+      { ch: "e", kind: "x", gap: 1 },
+    ]);
+    expect(agreed("Jefe", tight.evidence, tight.glyphs)).toMatchObject({ text: "Jefe", confidence: "high" });
+  });
+
+  it("a lone lowercase 'l' token is LOW even when both engines agree ('oya | Kum' read 'oya l Kum')", () => {
+    expect(barGlyphRisk("oya l Kum")).toBe("bar-token:l");
+    expect(barGlyphRisk("oya I Kum")).toBeNull();
+  });
+
+  it("a bar glyph right after a word-initial 'Mc' or 'Mac' is LOW ('McIlgaz' read 'Mcllgaz')", () => {
+    for (const value of ["Mcllgaz", "McIlgaz", "Mc1gaz", "Macllan", "Kum Mcl", "(Mcllgaz)"]) {
+      expect(barGlyphRisk(value), value).toMatch(/^bar-/u);
+    }
+    for (const value of ["Emcee", "Mc Kum", "Mcan", "Macar", "Tomcl"]) {
+      expect(barGlyphRisk(value), value).toBeNull();
+    }
+  });
+
+  it("a letter whose upper and lower forms differ only in size is checked against the line's height classes", () => {
+    // "SUS Kum": gövdeler x-yüksekliğinde, "K" büyük harf boyunda; iki motor "SUS" okudu
+    const specs = [...word("SUS", ["x", "x", "x"], 0), ...word("Kum", ["cap", "x", "x"], WORD_GAP)];
+    const { evidence, glyphs } = layout(specs);
+    const merged = agreed("SUS Kum", evidence, glyphs);
+    expect(merged.confidence).toBe("low");
+    expect(merged.notes).toContain("pixel-contradicts:S");
+    expect(agreed("sus Kum", evidence, glyphs)).toMatchObject({ text: "sus Kum", confidence: "high" });
+    // Tek boy sınıflı satırda yalnız bu harflerden oluşan değerin büyüklüğü pikselden çıkarılamaz
+    const alone = layout(word("SUS", ["x", "x", "x"], 0));
+    const lone = agreed("SUS", alone.evidence, alone.glyphs);
+    expect(lone.confidence).toBe("low");
+    expect(lone.notes).toContain("case-shape-ambiguous");
+    // Kontrol: başka harfi olan değer etkilenmez
+    const zoo = layout(word("Zoo", ["cap", "x", "x"], 0));
+    expect(agreed("Zoo", zoo.evidence, zoo.glyphs)).toMatchObject({ text: "Zoo", confidence: "high" });
   });
 });

@@ -920,5 +920,617 @@
       "genre": "Dream Folk",
       "gap": 8
     }
+  },
+  "tallInkLines": {
+    "file": "en-tall-ink-lines.png",
+    "layout": "en-tall-ink-lines.layout.json",
+    "rows": [
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Helvetica",
+        "size": 64,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Futura",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Gill Sans",
+        "size": 56,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "mor",
+          "(Live)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "nova",
+          "[bd]"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "(Live)",
+          "mor"
+        ],
+        "drop": "first"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "sus",
+          "(feat.",
+          "Bora)"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "nova",
+          "$ky"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "KUZEY",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "Kestane",
+          "/",
+          "AB"
+        ],
+        "drop": "last"
+      },
+      {
+        "font": "Avenir Next",
+        "size": 48,
+        "words": [
+          "Kestane",
+          "{x}"
+        ],
+        "drop": "last"
+      }
+    ],
+    "pairs": [
+      {
+        "font": "Helvetica",
+        "size": 52,
+        "title": [
+          "nova",
+          "(Remix)"
+        ],
+        "artist": [
+          "Kum",
+          "Ada"
+        ]
+      },
+      {
+        "font": "Georgia",
+        "size": 52,
+        "title": [
+          "nova",
+          "(Remix)"
+        ],
+        "artist": [
+          "Kum",
+          "Ada"
+        ]
+      },
+      {
+        "font": "Futura",
+        "size": 52,
+        "title": [
+          "nova",
+          "(Remix)"
+        ],
+        "artist": [
+          "Kum",
+          "Ada"
+        ]
+      },
+      {
+        "font": "Gill Sans",
+        "size": 52,
+        "title": [
+          "nova",
+          "(Remix)"
+        ],
+        "artist": [
+          "Kum",
+          "Ada"
+        ]
+      }
+    ]
+  },
+  "minutesGenreSpoof": {
+    "file": "en-minutes-genre-spoof.png",
+    "layout": "en-minutes-genre-spoof.layout.json",
+    "width": 1080,
+    "rows": [
+      {
+        "minutes": "34821",
+        "genre": "Dream Folk",
+        "gap": 14
+      },
+      {
+        "minutes": "34821",
+        "genre": "Dream Folk",
+        "gap": 30
+      },
+      {
+        "minutes": "34821",
+        "genre": "Dream Folk",
+        "gap": 80
+      }
+    ]
+  },
+  "agreedPixelLines": {
+    "file": "en-agreed-pixel-lines.png",
+    "layout": "en-agreed-pixel-lines.layout.json",
+    "rows": [
+      {
+        "font": "Georgia",
+        "size": 60,
+        "words": [
+          "Pınar",
+          "rn"
+        ]
+      },
+      {
+        "font": "Georgia",
+        "size": 60,
+        "words": [
+          "mavi",
+          "rn"
+        ]
+      },
+      {
+        "font": "Helvetica",
+        "size": 44,
+        "words": [
+          "sarı",
+          "rn"
+        ]
+      },
+      {
+        "font": "Georgia",
+        "size": 56,
+        "words": [
+          "mavi",
+          "rıt"
+        ]
+      },
+      {
+        "font": "Arial",
+        "size": 40,
+        "words": [
+          "mavi",
+          "rıt"
+        ]
+      },
+      {
+        "font": "Georgia",
+        "size": 44,
+        "words": [
+          "McIlgaz"
+        ]
+      },
+      {
+        "font": "Helvetica",
+        "size": 40,
+        "words": [
+          "McIlgaz"
+        ]
+      },
+      {
+        "font": "Arial",
+        "size": 32,
+        "words": [
+          "McIlgaz"
+        ]
+      },
+      {
+        "font": "Futura",
+        "size": 64,
+        "words": [
+          "sus"
+        ]
+      },
+      {
+        "font": "Helvetica",
+        "size": 30,
+        "words": [
+          "oya",
+          "|",
+          "Kum"
+        ]
+      }
+    ],
+    "pairs": []
   }
 }

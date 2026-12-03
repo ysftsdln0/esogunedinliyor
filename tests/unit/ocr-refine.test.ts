@@ -463,6 +463,12 @@ describe("refine helpers", () => {
     for (const value of ["KUZEY 3, VADI", "KUZEY 3; VADI", "KUZEY 3' VADI", "KUZEY 3’ VADI", 'KUZEY 3" VADI', "KUZEY 3/ VADI", "KUZEY 3,Ef", "KUZEY 3,", "KUZEY 3/"]) {
       expect(hasInteriorRankToken(value), value).toBe(true);
     }
+    // Ek ayraçlar: ‘ “ ´ ` · * _ – — ! | \ (ortada, sonda ve harfe bitişik)
+    for (const sep of ["‘", "“", "´", "`", "·", "*", "_", "–", "—", "!", "|", "\\"]) {
+      for (const value of [`KUZEY 3${sep} VADI`, `KUZEY 3${sep}`, `KUZEY 3${sep}Ef`]) {
+        expect(hasInteriorRankToken(value), value).toBe(true);
+      }
+    }
     // "No." biçimi kapsam dışıdır
     expect(hasInteriorRankToken("Lale No.3")).toBe(false);
   });
@@ -527,7 +533,7 @@ describe("rank-like and symbol tokens after the first word", () => {
     },
   );
 
-  it.each(["2hayale", "3ef", "3.ef", "3-Ef", "|3Ef", "(3)Ef", "#3ef", "3,Ef", "3;Ef", "3'Ef", "3’Ef", '3"Ef', "3/Ef"])(
+  it.each(["2hayale", "3ef", "3.ef", "3-Ef", "|3Ef", "(3)Ef", "#3ef", "3,Ef", "3;Ef", "3'Ef", "3’Ef", '3"Ef', "3/Ef", "3‘Ef", "3“Ef", "3´Ef", "3`Ef", "3·Ef", "3*Ef", "3_Ef", "3–Ef", "3—Ef", "3!Ef", "3|Ef", "3\\Ef"])(
     "a widened read that adds '%s' is rejected",
     async (added) => {
       const parsed = page({
