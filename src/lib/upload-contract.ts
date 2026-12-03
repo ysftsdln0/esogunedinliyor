@@ -4,8 +4,11 @@
  * Bu dosya istemci tarafından da içe aktarılabilir: yalnızca tipler, sabitler
  * ve Türkçe hata metinleri içerir; gizli bilgi veya sunucu kodu içermez.
  *
- * Ekran görüntüleri sunucuya hiç gönderilmez: tarayıcıda okunur (OCR) veya
- * öğrenci alanları elle doldurur. Sunucuya yalnızca formda onaylanan metin gelir.
+ * Ekran görüntüleri tarayıcıda küçültülüp yeniden kodlanır (EXIF/konum atılır),
+ * sunucumuza gönderilir ve sunucu onları yalnızca okumak için Google Gemini API'ye
+ * iletir. Görsel diske, veritabanına veya günlüğe yazılmaz; okuma bitince bellekten
+ * düşer. Öğrenci isterse alanları tamamen elle doldurur. Kalıcı olarak yalnızca
+ * kontrol ekranında onaylanan metin kaydedilir.
  *
  * Server Action'lar:
  * - `requestBotChallenge()`       → `BotChallengeResult` (`src/server/actions/bot-check.ts`)
@@ -21,6 +24,10 @@
  * - `POST /api/kapak-onizleme` (`COVER_PREVIEW_PATH`) → `CoverPreviewResult`
  *   (`src/app/api/kapak-onizleme/route.ts`). Server Action değildir: Next action'ları
  *   istemcide sırayla gönderir; düzenleme sırasındaki önizlemeler gönderimi bekletmesin.
+ * - `POST /api/gorsel-oku` (`IMAGE_READ_PATH`) → `ImageReadResult`
+ *   (`src/app/api/gorsel-oku/route.ts`). Gövde tek görselin ham baytlarıdır
+ *   (`READ_IMAGE_TYPES`, en fazla `MAX_READ_IMAGE_BYTES`); Server Action değildir,
+ *   çünkü action gövdeleri küçük tutulur ve görseller paralel okunur.
  *
  * Sunucu bileşenlerinden çağrılan (action olmayan) fonksiyonlar:
  * - `getUploadStatus()`, `getCardByToken(token)`, `getOwnCardPath()`,
@@ -30,14 +37,26 @@
 
 import type { DepartmentVisibility } from "./departments";
 import type { PersonalStats } from "./types";
+import type { ReadPage } from "./wrapped-read/types";
 
-/** Tarayıcıda okunmak üzere seçilebilecek en fazla görsel (görseller sunucuya gitmez). */
+/** Okunmak üzere seçilebilecek en fazla görsel. */
 export const MAX_IMAGES = 5;
 /**
- * `<input accept>` için tarayıcıda okunabilen türler. Görseller yalnızca
- * cihazda işlenir; HEIC/HEIF tarayıcıda çözülemediği için listede yoktur.
+ * `<input accept>` için seçilebilen türler. Görsel önce tarayıcıda çözülüp JPEG'e
+ * çevrilir; HEIC/HEIF tarayıcıların çoğunda çözülemediği için listede yoktur.
  */
 export const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+
+/** Görsel okuma isteğinin aynı origin yolu. */
+export const IMAGE_READ_PATH = "/api/gorsel-oku";
+/**
+ * Okumaya giden tek görselin en fazla boyutu. Nginx `client_max_body_size 1m`
+ * altında kalır; tarayıcı görseli bu sınıra sığana kadar küçültür.
+ */
+export const MAX_READ_IMAGE_BYTES = 900 * 1024;
+/** Okuma isteğinin kabul ettiği `Content-Type` değerleri (sihirli baytlarla da doğrulanır). */
+export const READ_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+export type ReadImageType = (typeof READ_IMAGE_TYPES)[number];
 /** Ad alanları için en fazla karakter. */
 export const MAX_NAME_LENGTH = 120;
 /** Tür alanı için en fazla karakter. */
@@ -46,12 +65,15 @@ export const MAX_GENRE_LENGTH = 60;
 export const MAX_MINUTES = 525_600;
 /** Kişisel listelerde en fazla öğe. */
 export const MAX_LIST_ITEMS = 5;
-/** Wrapped yılı; OCR bunun dışında bir yıl okursa arayüz uyarı verir. */
+/** Wrapped yılı; görselde bunun dışında bir yıl okunursa arayüz uyarı verir. */
 export const EXPECTED_WRAPPED_YEAR = 2026;
 /** `ocrCorrections` üst sınırı: düzenlenebilir alan sayısının üstü (5 sanatçı + 5×2 şarkı + dakika + tür = 17). */
 export const MAX_OCR_CORRECTIONS = 20;
 
-/** Verinin forma nasıl geldiği: tarayıcıda OCR ile okunup kontrol edildi mi, tamamen elle mi girildi. */
+/**
+ * Verinin forma nasıl geldiği: görselden okunup kontrol edildi mi (`ocr`; değer
+ * geriye uyum için korunur), tamamen elle mi girildi.
+ */
 export const ENTRY_METHODS = ["ocr", "manual"] as const;
 export type EntryMethod = (typeof ENTRY_METHODS)[number];
 
@@ -118,6 +140,9 @@ export const ERROR_MESSAGES = {
   invalid_credentials: "Parola hatalı.",
   admin_disabled: "Panel girişi yapılandırılmamış.",
   not_found: "Kayıt bulunamadı.",
+  invalid_image: "Bu görsel okunamadı. JPEG, PNG veya WebP biçiminde bir ekran görüntüsü seç.",
+  read_unavailable: "Görsel okuma şu an kullanılamıyor. Bilgilerini elle girebilirsin.",
+  read_failed: "Görsel okunurken bir sorun oluştu. Tekrar dene ya da bilgilerini elle gir.",
 } as const;
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
 
@@ -169,10 +194,10 @@ export interface SubmitInput {
   topGenre: string | null;
   /** KVKK aydınlatma kutusu; `true` olmalı. */
   kvkkConsent: boolean;
-  /** `ocr`: görsel tarayıcıda okunup kontrol edildi; `manual`: tamamen elle girildi. */
+  /** `ocr`: görselden okunup kontrol edildi; `manual`: tamamen elle girildi. */
   entryMethod: EntryMethod;
   /**
-   * 0–`MAX_OCR_CORRECTIONS` tam sayı: OCR'nin doldurduğu alanlardan kullanıcının
+   * 0–`MAX_OCR_CORRECTIONS` tam sayı: görselden okunan taslaktaki alanlardan kullanıcının
    * değiştirdiği ve boşken doldurduğu alan sayısı. `manual` için 0 olmalı.
    */
   ocrCorrections: number;
@@ -228,6 +253,24 @@ export interface CoverPreviewResult {
   artists: (string | null)[];
   tracks: (string | null)[];
 }
+
+// ---------------------------------------------------------------------------
+// Görsel okuma (adım 2)
+// ---------------------------------------------------------------------------
+
+/**
+ * - `upload_closed`, `server_misconfigured`, `origin_rejected`: yükleme ve istek kapısı.
+ * - `rate_limited`: IP (IPv6'da /64) başına ani yük ya da saatlik sınır; `retryAfterSeconds` döner.
+ * - `invalid_image`: tür, boyut veya sihirli baytlar geçersiz (yalnızca o görsel).
+ * - `read_unavailable`: okuma kapalı, günlük bütçe doldu, sunucu meşgul ya da kota.
+ * - `read_failed`: okuma hizmeti hata verdi, zaman aşımı ya da geçersiz yanıt.
+ */
+export type ImageReadErrorCode =
+  | "upload_closed" | "origin_rejected" | "server_misconfigured" | "rate_limited"
+  | "invalid_image" | "read_unavailable" | "read_failed";
+
+/** Tek görselin okuma sonucu. Kalıcı olarak hiçbir şey saklanmaz. */
+export type ImageReadResult = ActionResult<{ page: ReadPage }, ImageReadErrorCode>;
 
 // ---------------------------------------------------------------------------
 // requestBotChallenge
@@ -426,9 +469,9 @@ export interface PipelineHealth {
   submissions: number;
   ocrSubmissions: number;
   manualSubmissions: number;
-  /** OCR ile gelen gönderimlerin payı. */
+  /** Görselden okunarak gelen gönderimlerin payı. */
   ocrShare: number | null;
-  /** OCR gönderimlerinde kullanıcının düzelttiği ortalama alan sayısı. */
+  /** Görselden okunan gönderimlerde kullanıcının doldurduğu/düzelttiği ortalama alan sayısı. */
   avgOcrCorrections: number | null;
   /** Aynı içerik (`duplicate_submission`) reddi. */
   duplicateRejected: number;
@@ -439,6 +482,10 @@ export interface PipelineHealth {
   spotifyLookups: number;
   spotifyMisses: number;
   spotifyMatchRate: number | null;
+  /** Son 24 saatte başarıyla okunan görseller (`parse_ok`). */
+  imageReads: number;
+  /** Son 24 saatte başarısız görsel okumaları (`parse_fail`; bütçe ve meşguliyet dahil). */
+  imageReadFailures: number;
 }
 
 export interface RecentSubmission {

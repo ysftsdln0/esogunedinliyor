@@ -230,9 +230,10 @@ export const botCheckReplays = pgTable("bot_check_replays", {
 
 /**
  * Veritabanındaki olay türleri. `parse_ok`/`parse_fail` sunucu tarafı görsel
- * okumasından, `turnstile_fail` Cloudflare Turnstile'dan kalmıştır; artık yazılmaz,
+ * okumasına aittir (Gemini; meta yalnızca model, süre ve neden kodu taşır, içerik
+ * asla). `turnstile_fail` Cloudflare Turnstile'dan kalmıştır; artık yazılmaz,
  * eski satırlar 30 günlük saklama ile silinir. Postgres enum değeri güvenle
- * kaldırılamadığı için listede kalırlar.
+ * kaldırılamadığı için listede kalır.
  */
 export const eventTypes = [
   "parse_ok", "parse_fail", "duplicate_rejected", "rate_limited",
