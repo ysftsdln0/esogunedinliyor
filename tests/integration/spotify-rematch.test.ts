@@ -292,7 +292,8 @@ describe("covers:backfill Spotify re-match", () => {
     expect(log.info.mock.calls[0][0]).toBe(
       "Spotify eşleştirme: 7 aday, 1 eşleşti, 0 bulunamadı, 0 çakışma, 1 hata. "
       + "Spotify kota/hız sınırına takıldı (429); eşleştirme durdu, kalan 5 aday denenmedi. "
-      + "2026-12-03 21:30 UTC sonrasında (yaklaşık 242 dk sonra) komutu yeniden çalıştırın.",
+      + "2026-12-03 21:30 UTC sonrasında (yaklaşık 242 dk sonra) komutu bayraksız (--retry-not-found olmadan) "
+      + "yeniden çalıştırın; kalan adaylardan sürer.",
     );
     // Yalnızca gerçekten eşleşen satır işaretli; engelde kalan ve denenmeyenler değil.
     const stamped = [
@@ -306,6 +307,62 @@ describe("covers:backfill Spotify re-match", () => {
     // Engel bitince bayraksız çalıştırma kalan 6 satırı arar.
     expect(await rematchSpotify(db, mockCatalog, { now: LATER }))
       .toEqual({ candidates: 6, matched: 6, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0, blockedUntil: null });
+  });
+
+  it("resumes a blocked --retry-not-found run with plain runs instead of restarting from the first row", async () => {
+    await submitLegacy();
+    // Eski çalıştırma her satırı bulunamadı diye işaretlemiş olsun.
+    const missing = spyCatalog({
+      async searchArtist() { return { status: "not_found" }; },
+      async searchTracks() { return { status: "not_found" }; },
+    });
+    expect(await rematchSpotify(db, missing, { now: BASE_NOW })).toMatchObject({ candidates: 7, notFound: 7 });
+
+    // Pencere başına 3 arama kotası: 4. arama engele takılır (Spotify `429`).
+    const until = Date.parse("2026-12-05T16:00:00Z");
+    let used = 0;
+    let blocked = false;
+    const underQuota = async <T>(run: () => Promise<T>, unavailable: T): Promise<T> => {
+      if (blocked || used >= 3) {
+        blocked = true;
+        return unavailable;
+      }
+      used += 1;
+      return run();
+    };
+    const catalog = spyCatalog({
+      searchArtist: (name) => underQuota(() => mockCatalog.searchArtist(name), { status: "unavailable" }),
+      searchTracks: (search) => underQuota(() => mockCatalog.searchTracks(search), { status: "unavailable" }),
+      blockedUntil: () => (blocked ? until : null),
+    });
+    const newWindow = () => { used = 0; blocked = false; };
+    const searched = () => [
+      ...catalog.searchArtist.mock.calls.map(([name]) => name),
+      ...catalog.searchTracks.mock.calls.map(([{ title }]) => title),
+    ];
+
+    expect(await rematchSpotify(db, catalog, { now: LATER, retryChecked: true }))
+      .toEqual({ candidates: 7, matched: 3, notFound: 0, conflicts: 0, errors: 1, notAttempted: 3, blockedUntil: until });
+    const firstRun = searched().slice(0, 3);
+
+    newWindow();
+    catalog.searchArtist.mockClear();
+    catalog.searchTracks.mockClear();
+    expect(await rematchSpotify(db, catalog, { now: LATER }))
+      .toEqual({ candidates: 4, matched: 3, notFound: 0, conflicts: 0, errors: 1, notAttempted: 0, blockedUntil: until });
+    // Bayraksız çalıştırma ilk çalıştırmanın eşleştirdiği satırları yeniden aramaz.
+    expect(searched().filter((name) => firstRun.includes(name))).toEqual([]);
+
+    newWindow();
+    expect(await rematchSpotify(db, catalog, { now: LATER }))
+      .toEqual({ candidates: 1, matched: 1, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0, blockedUntil: null });
+    expect(await findRematchArtists(db)).toEqual([]);
+    expect(await findRematchTracks(db)).toEqual([]);
+    const unmatched = [
+      ...await db.select({ id: artists.id }).from(artists).where(isNull(artists.spotifyId)),
+      ...await db.select({ id: tracks.id }).from(tracks).where(isNull(tracks.spotifyId)),
+    ];
+    expect(unmatched).toEqual([]);
   });
 
   it("stops when the catalog reports a block and counts the rest as not attempted", async () => {

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { acceptArtist, findCatalogTrack } from "./canonical";
 import { backfillCovers, type CoverFetcher } from "./covers";
 import type { Db } from "./db";
@@ -44,7 +44,10 @@ type Outcome = "matched" | "not_found" | "conflict" | "error";
 
 export interface RematchOptions {
   now: Date;
-  /** `true` ise daha önce bulunamayan/çakışan satırlar da yeniden aranır. */
+  /**
+   * `true` ise daha önce bulunamayan/çakışan satırlar da yeniden aranır: önce
+   * tüm adayların `spotify_checked_at`'i silinir (bkz. `clearCheckedCandidates`).
+   */
   retryChecked?: boolean;
 }
 
@@ -58,34 +61,48 @@ function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
-/**
- * Aday: en az bir gönderimin (işaretliler dahil, `findMissingCovers` ile aynı
- * kapsam) başvurduğu, `spotify_id`'si boş ve daha önce kesin sonuçla aranmamış satır.
- */
-function candidateFilter(
-  table: typeof artists | typeof tracks,
-  referenced: SQL,
-  retryChecked: boolean,
-): SQL | undefined {
-  return and(isNull(table.spotifyId), referenced, retryChecked ? undefined : isNull(table.spotifyCheckedAt));
+/** En az bir gönderimin (işaretliler dahil, `findMissingCovers` ile aynı kapsam) başvurduğu sanatçı. */
+const referencedArtist = () => sql`exists (
+  select 1 from ${submissionArtists} where ${submissionArtists.artistId} = ${artists.id})`;
+const referencedTrack = () => sql`exists (
+  select 1 from ${submissionTracks} where ${submissionTracks.trackId} = ${tracks.id})`;
+
+/** Aday: başvurulan, `spotify_id`'si boş ve daha önce kesin sonuçla aranmamış satır. */
+function candidateFilter(table: typeof artists | typeof tracks, referenced: SQL): SQL | undefined {
+  return and(isNull(table.spotifyId), referenced, isNull(table.spotifyCheckedAt));
 }
 
-export async function findRematchArtists(db: Pick<Db, "select">, retryChecked = false) {
+export async function findRematchArtists(db: Pick<Db, "select">) {
   return db.select({ id: artists.id, name: artists.name, nameNorm: artists.nameNorm }).from(artists)
-    .where(candidateFilter(artists, sql`exists (
-      select 1 from ${submissionArtists} where ${submissionArtists.artistId} = ${artists.id})`, retryChecked))
+    .where(candidateFilter(artists, referencedArtist()))
     .orderBy(artists.id);
 }
 
-export async function findRematchTracks(db: Pick<Db, "select">, retryChecked = false) {
+export async function findRematchTracks(db: Pick<Db, "select">) {
   return db.select({
     id: tracks.id, title: tracks.title, titleNorm: tracks.titleNorm,
     artistName: artists.name, artistNorm: artists.nameNorm,
   }).from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .where(candidateFilter(tracks, sql`exists (
-      select 1 from ${submissionTracks} where ${submissionTracks.trackId} = ${tracks.id})`, retryChecked))
+    .where(candidateFilter(tracks, referencedTrack()))
     .orderBy(tracks.id);
+}
+
+/**
+ * `--retry-not-found`: başvurulan ve `spotify_id`'si boş tüm satırların
+ * `spotify_checked_at`'i tek seferde silinir; adaylar sonra normal kuralla okunur.
+ * Böylece Spotify engeline takılan bayraklı çalıştırmadan sonra bayraksız
+ * çalıştırma kalan satırlardan sürer: denenmiş satırlar yeniden işaretlenmiştir,
+ * denenmeyenler işaretsiz kalır. Bayraklı çalıştırmayı tekrarlamak ise aynı
+ * baştaki satırları yeniden arar, kotayı boşa harcar.
+ */
+async function clearCheckedCandidates(db: Db): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (const [table, referenced] of [[artists, referencedArtist()], [tracks, referencedTrack()]] as const) {
+      await tx.update(table).set({ spotifyCheckedAt: null })
+        .where(and(isNull(table.spotifyId), referenced, isNotNull(table.spotifyCheckedAt)));
+    }
+  });
 }
 
 /** Kesin sonuç: satır bir daha aranmaz (bkz. `spotify_checked_at`). */
@@ -181,7 +198,8 @@ async function rematchTrack(
  * aramadan sonra katalog engelliyse (Spotify `429`, ör. geliştirici hesabı
  * kotası doldu) de durulur: engel saatlerce sürebilir, beklemek ve denemeye
  * devam etmek yalnızca kotayı yakar. Engelde dönen satır `unavailable` olduğundan
- * işaretlenmez ve sonraki çalıştırmada (bayraksız) yeniden aranır.
+ * işaretlenmez ve sonraki çalıştırmada (bayraksız) yeniden aranır;
+ * `retryChecked` ile başlayan çalıştırma da bayraksız sürdürülür (bkz. `clearCheckedCandidates`).
  * Tekrar çalıştırmak güvenlidir: eşleşen satırın `spotify_id`'si, kesin sonuçlu
  * satırın `spotify_checked_at`'i doludur; yalnızca hatalı kalanlar yeniden aranır.
  */
@@ -215,12 +233,13 @@ export async function rematchSpotify(db: Db, catalog: MusicCatalog, options: Rem
     summary.blockedUntil ??= catalog.blockedUntil();
   };
 
-  const artistRows = await findRematchArtists(db, retryChecked);
+  if (retryChecked) await clearCheckedCandidates(db);
+  const artistRows = await findRematchArtists(db);
   summary.candidates += artistRows.length;
   for (const row of artistRows) await attempt(() => rematchArtist(db, catalog, row, now));
 
   // Sanatçı adları güncellenmiş olabilir; şarkı adayları ondan sonra okunur.
-  const trackRows = await findRematchTracks(db, retryChecked);
+  const trackRows = await findRematchTracks(db);
   summary.candidates += trackRows.length;
   for (const row of trackRows) await attempt(() => rematchTrack(db, catalog, row, now));
   return summary;
@@ -240,7 +259,7 @@ export function formatRematchSummary(summary: RematchSummary, nowMs: number = Da
     const minutes = Math.max(1, Math.ceil((summary.blockedUntil - nowMs) / 60_000));
     return `${line} Spotify kota/hız sınırına takıldı (429); eşleştirme durdu, kalan ${summary.notAttempted} aday `
       + `denenmedi. ${formatUtcMinute(summary.blockedUntil)} sonrasında (yaklaşık ${minutes} dk sonra) `
-      + "komutu yeniden çalıştırın.";
+      + "komutu bayraksız (--retry-not-found olmadan) yeniden çalıştırın; kalan adaylardan sürer.";
   }
   return summary.notAttempted > 0
     ? `${line} Spotify'a art arda ulaşılamadı; kalan ${summary.notAttempted} aday denenmedi.`
