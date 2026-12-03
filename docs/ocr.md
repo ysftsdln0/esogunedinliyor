@@ -175,8 +175,9 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
   sınıflı satırda hiç); nokta yalnız kırpmanın 0,2 satır yüksekliği üst payında aranıyordu; eski kural
   ayrıca değeri yeniden yazıyordu. Yeni kurallar:
   - Gövde ölçütü genişlik ≤ 0,8 × boy. Nokta, kırpmanın ve yoklama bölgesinin bileşenlerinde aranır.
-    Noktanın **kesin yokluğu**: gövdenin üstünde `0,7 × gövde boyu` yüksekliğindeki pencere tamamen
-    gözlenmiş (yoklamanın içinde) ve gövdenin x aralığında mürekkep yok.
+    Noktanın **kesin yokluğu**: gövdenin üstünde `0,7 × harf boyu` yüksekliğindeki pencere tamamen
+    gözlenmiş (yoklamanın içinde) ve gövdenin x aralığında **nokta boyunda** (≤ 0,4 × harf boyu)
+    mürekkep yok (J1). Pencereye giren kol, alt uzantı ya da üst satırın glifi kararı engellemez.
   - `i/ı/I/İ/l`: nokta ve boy çelişkisi (noktalı harf noktasız, noktasız harf noktalı, kısa harf uzun ya
     da tersi). Kırpmanın üst kenarına değen gövdenin boyu bilinmez ve boy kararı verilmez; böyle
     gövdeler komşu boy sınıflarına da girmez.
@@ -191,7 +192,9 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
   - Karar: harfin İKİ motor konumunda da kesin çelişki varsa değer düşük güvenlidir
     (`pixel-contradicts:<harf>` notu). **Değer asla yeniden yazılmaz.** Karar verilemeyen test (gövde
     bulunamadı, pencere gözlenemedi, boy belirsiz) uzlaşmayı düşürmez.
-- **Boşluk** mürekkep aralığı ölçülerek korunur ya da atılır. İki motor da boşluk okumadığı halde iki
+- **Boşluk** mürekkep aralığı ölçülerek korunur ya da atılır. Yalnız bir motorun okuduğu boşluk pikselde
+  görülmezse boşluk atılır ve değer düşük güvenlidir (`space-rejected@i`, J4: diğer motorun harf kutusu
+  gerçek aralığı örtebilir, `su ra` → `sura`). İki motor da boşluk okumadığı halde iki
   harf arasında açıkça kelime aralığı varsa (aralık ≥ 0,23 × satır yüksekliği ve ≥ 1,75 × satırın
   medyan harf aralığı; `mavi rn` → `mavirn`) değer düşük güvenlidir (`space-missing@i`). Çelişen
   bloklar her zaman düşük güvenlidir.
@@ -245,6 +248,49 @@ yoklamasını yalnız satır başına glif kanıtı bitirebilir.*
   ikinci bir okuma aynı değeri `high` olarak vermelidir; yoksa değer düşük güvenlidir.
 - Dakika alanında eksik açıklık doğrudan düşük güven demektir (düşmüş bir rakam öbeği olabilir).
 
+### İnceleme bulguları (J1–J8, X1–X3)
+
+Yerel yoklama aileleri (aşağıda) v6'da yanlış `high` veren yolları gösterdi. Kurallar:
+
+- **J1 — nokta penceresi.** "Nokta kesin yok" kararı pencere tamamen gözlendiyse ve içinde nokta boyunda
+  mürekkep yoksa verilir (bkz. uzlaşılan harfler). v6'da pencerede herhangi bir mürekkep kararı
+  engelliyordu; iki motorun `ı` yerine okuduğu `i` yüksek güvenli kalıyordu.
+- **J2 — işaret zinciri.** Açıklık zincirine anlamlı işaretler de girer: tamamı satırın düşey kapsamında
+  (taban çizgisinden yukarı 1,35, aşağı 0,35 × büyük harf boyu), en büyük boyutu ≥ 0,2 × x-yüksekliği.
+  Gövdesiz işaretin (tırnak, derece, yıldız, nokta, virgül) iki yanındaki aralık büyük harf boyuna kadar
+  olabilir. Kırpmaya kırpılmış kopyası metin benzeri olan bileşen de metindir. Açıklanmayan işaret
+  açıklığı eksik yapar (`cemo “Ek”` → `cemo` artık `high` değil).
+- **J3 — nokta adayı.** Nokta sayılan mürekkep: boyu ≤ 0,4 × harf boyu, genişliği gövde çizgi kalınlığının
+  ±%50'si, genişliğinin en az yarısı gövdeyle örtüşür, gövde tepesine ≤ 0,6 × harf boyu yakın, kırpma ya
+  da yoklama kenarınca kesilmemiş ve başka satırın glifine ait değil (üst satırın, nokta boyundan büyük
+  bir glifine 0,25 × harf boyundan yakın ve kendi gövdesine o gliften yakın değil). Nokta olmayan küçük
+  mürekkep ya da pencereye inen büyük mürekkep noktayı **olası** yapar: noktasız harf (`ı`, `I`) onunla
+  kanıtlanamaz, tartışmalı çubukta `ı` seçilmez. Kendi gövdesine daha yakın nokta bu satırındır: sıkı
+  satır aralığında üst satırın alt uzantısı `İ` noktasının çaprazında birkaç piksel ötede kalabilir.
+- **J4 — reddedilen boşluk.** Bkz. boşluk kuralı.
+- **J5 — sıra yuvaları.** Şarkı listesinde satır aralığı sıra rakamlarından çıkar; yanlış okunmuş bir rakam
+  ("1" → "4") aralığı büyütür ve bir sıranın arama bandı başka satırın başlık/sanatçı çiftini kapsar. Bir
+  sıra satırının bandında seçilen çift o satırla düşeyde örtüşmüyorsa sıra kanıtı tutarsızdır ve listenin
+  tüm çiftleri (çıkarılan sıralar dahil) `layoutLow` olur (F5: 5. yuvaya 3. şarkı yazılıyordu). Adım başına
+  aralığın ayrışması tek başına kanıt değildir: gerçek kartlarda satırlar kademelidir.
+- **J6 — yabancı mürekkep.** İşaret adayları (`ö ü ğ` üstte, `ç ş` altta) yoklama bileşenlerinden aranır;
+  kesilmiş ya da başka satırın glifine ait parça işaret sayılmaz, yalnız işareti olası yapar (temel harf
+  onunla kanıtlanamaz). Açıklıkta uzun mürekkep sınırını aşan ya da yoklamanın üst/alt kenarına değen,
+  satır ortasını kesen mürekkep zincire bir zincir aralığından yakınsa açıklık eksiktir (`foreignInk`):
+  içinde kaynaşmış bir harf olabilir.
+- **J7 — sıra ayracı.** `RANK_LIKE_TOKEN` rakamdan sonra `” „ ‚ « » ‹ ›` da kabul eder.
+- **J8 — sıra rakamı izleme.** Sol sınırın kanıt glifi (sıra rakamı) bağlı mürekkeple izlenirken glif
+  0,75 × satır yüksekliğinden geniş olamaz ve alanın değer kutusuna taşamaz; yoksa glif alanın ilk
+  harfine yapışıktır ve sınır tahminidir.
+- **X1 — düşmüş sanatçı satırı.** Listede sanatçısı okunan giriş varsa sanatçısız giriş `layoutLow`'dur:
+  sayfa geçişi sanatçı satırını düşürmüş olabilir.
+- **X2 — uzlaşılan harfin gövdesi.** Gövde, glif kutusunun merkezi çevresinde ya da kutunun içinde
+  aranır (çubuk biçimli gövdelerin merkeze en yakını): motorun kutusu harften geniş olabilir. Çubuk
+  gövde yoksa (harf komşusuyla kaynaşmış) glif ile gövdenin kesişiminin üstündeki pencereye bakılır.
+- **X3 — komşu satır parçaları.** Kırpmanın üst kenarına değip satır kutusunun ortasından önce biten
+  (ya da alt kenarına değip ortadan sonra başlayan) parça boy sınıflarına girmez. Üst üste binen
+  satırlarda bu parçalar x-yüksekliğini yarıya indiriyor, zincir aralığı düşen kelimeye yetmiyordu.
+
 ## Varlıklar (`public/ocr/paddle/`)
 
 | Dosya | Kaynak | Depoda |
@@ -275,11 +321,37 @@ hiçbir OCR varlığı indirilmez.
 | `ocr-tall-ink` | Uzun mürekkep (`tallInkLines`, 6 yazı tipi): `mor (Live)`, `nova [bd]`, `(Live) mor`, `sus (feat. Bora)`, `nova $ky`, `KUZEY / AB`, `Kestane / AB`, `Kestane {x}` satırlarında ilk/son kelime düşer, eksik değer asla `high` değil; başlığı `(Remix)`ini yitirmiş şarkı girişi de (canlı Tesseract + Paddle) | Evet |
 | `ocr-minutes-genre-spoof` | Dakikanın düşmüş son rakamının üstüne kaymış tür sembolü (`minutesGenreSpoof`, uydurma `34821` / `Dream Folk`, Helvetica 700 76 px, aralık 14/30/80): `3482` asla `high` değil; sahte olmayan satır kanıtlı sınırla `high` (canlı Tesseract + Paddle) | Evet |
 | `ocr-agreed-pixel` | Uzlaşılan harflerin piksel denetimi (`agreedPixelLines`): Georgia `ı` → `i`, kayıp boşluk (`mavi rn`), `Mc` + çubuk, `sus` büyük harf okuması, tek başına `l`; hiçbiri yanlış `high` değil, değer yeniden yazılmaz (canlı Tesseract + Paddle) | Evet |
+| `ocr-review-lines` | İnceleme bulgularının piksel yeniden üreticileri (`reviewLines`): yoklama ailelerinin f3f18b3'te yanlış `high` veren kartları birebir çizilir (J2, J3, J1 + J3, X2, J6, X3); liste vakalarında yoklama kartının sayfa geçişi kaynağı kullanılır (canlı Tesseract + Paddle, ~1 s) | Evet |
+| `ocr-local-probes` | Yerel yoklama aileleri P1–P7 (bkz. aşağıda) | Yalnız yerelde, `OCR_SWEEPS=1` |
 | `ocr-local-sweeps` | Yerel taramalar: düşmüş kelime (18 satır × 5 yazı tipi × 2 boy × ilk/son) ve Türkçe işaretler (52 uydurma ad × 3 yazı tipi × 2 boy, düzenlenmemiş sayfa geçişiyle tam akış); sistem yazı tipleriyle çalışma anında çizilir, görsel depoya girmez | Yalnız yerelde, `OCR_SWEEPS=1` |
 | `ocr-real-replay` | Gerçek görsellerin kayıtlı motor okumalarını (`real-2026/recordings/`) yeniden oynatıp `real-2026/truth/` ile `===` karşılaştırır | Evet |
 | `ocr-real-acceptance` | Yerel gerçek görselleri canlı okur; yanlış `high` sıfır, exact kipi %100 | Yalnız yerelde (klasör yoksa atlanır) |
 | `ocr-real-metamorphic` | Yerel görsellerin bozulmuş kopyalarını canlı okur; yanlış `high` ve fazladan öğe sıfır | Yalnız yerelde, `npm run test:ocr-metamorphic` (5 varyant), `npm run test:ocr-metamorphic:full` (13 varyant) |
 | `tests/e2e/app.spec.ts` | Tarayıcıda gerçek OCR: `rec.onnx` ve ORT wasm aynı origin'den yüklenir, iki motorlu birleştirme en az bir alanı `high` verir, düzenleme sayımı | Evet |
+
+### Yerel yoklama aileleri (`ocr-local-probes`)
+
+Kartlar sistem yazı tipleriyle çalışma anında Playwright ile çizilir; görsel geçici klasörde üretilip
+okunur okunmaz silinir, depoya girmez. Tüm dizgeler uydurmadır, motorlar canlıdır.
+
+| Aile | Ne | Vaka |
+| --- | --- | --- |
+| P1 | Sanatçı listesi, `ı/i` adları; üst satırın V/Y kolu, `j` ya da alt uzantısı nokta penceresinde (5 yazı tipi, aralık 0/70, satır yüksekliği 1,0–1,2, harf aralığı 0/−0,06em) | 1600 |
+| P2 | Kapaklı şarkı listesi, `ı/i/İ` başlık ve sanatçılar | 250 |
+| P3 | Düşmüş tırnaklı/simge kelime (`“Ek”`, `‘ek’`, `°`, `%9`, `*`, `\|`, `†`, `¥`, `⟨ek⟩`; önde ve arkada; 9 yazı tipi, 56/40 px) | 648 |
+| P4 | Kayıp boşluk (`su ra`, `T ova` …) | 150 |
+| P5 | Alt uzantılı satırların altında `I/İ` ile başlayan adlar | 375 |
+| P6 | Şarkı listesinde sıra yuvaları: düzenlenmemiş sayfa geçişi ve rakamı yanlış okunmuş, düşmüş ya da yinelenmiş türevler | 365 |
+| P7 | Üst üste binen satırlar (aralık 0,9–1,0 × boy); yalnız raporlanır | 480 |
+
+```bash
+OCR_SWEEPS=1 npx vitest run tests/unit/ocr-local-probes.test.ts            # tüm aileler (~4,5 dk)
+OCR_SWEEPS=1 OCR_PROBE=P1,P3 OCR_PROBE_LOG=/tmp/probes.txt npx vitest run tests/unit/ocr-local-probes.test.ts
+```
+
+`OCR_PROBE` aileleri seçer; `OCR_PROBE_LOG` raporu dosyaya da yazar (vitest son testin konsol çıktısını
+kaybedebilir). Rapor aile başına vaka, `high`/düşük/boş ve yanlış `high` sayılarını verir. Belgelenmiş
+motor sınırları (`DOCUMENTED_LIMITS`, tam vaka anahtarı, bulanık eşleme yok) ayrı sayılır.
 
 ### Gerçek görseller ve gizlilik
 
@@ -342,6 +414,13 @@ geliştirme kısayoludur; rapor sayıları bu kip olmadan alınmalıdır.
   da işaret testinin karar veremediği durumlardır.
 - Görsel küçüldükçe (ör. %70 genişlik) daha fazla alan boş ya da düşük güvenli kalır; bu bilinçli
   tutuculuktur.
+- **Simge ikamesi (P3, 31 belgelenmiş vaka).** İki motor da simgeyi başka bir karakter okur ve pikselde
+  ayırt edilmez: açılı ayraç `⟨ek⟩` → `(ek)` (26 vaka, 9 yazı tipinin 8'inde), Georgia `¥` → `Y` (2), Avenir
+  Next kıvrık tırnak `‘ek’` → `'ek'` (2), Verdana 56 `†` → `t` (1). Bu değerler `high` olabilir.
+- **Kapsam kaybı (J1–J6, X1, X3).** Yanlış `high` yolları kapanırken yoklama ailelerinde doğru `high`
+  sayısı düştü (v6 → v7: P1 881 → 617, P2 12 → 0, P5 95 → 47, P6 100 → 40; P4 83 ve P7 90 aynı kaldı). Kapaklı şarkı listesinde (P2) hiçbir değer
+  `high` değildir; X1 kuralı sanatçısı olmayan her şarkı girişini, listede sanatçılı giriş varsa düşük
+  güvenli yapar (gerçekten sanatçısız giriş de).
 
 ## Açık ürün soruları
 
