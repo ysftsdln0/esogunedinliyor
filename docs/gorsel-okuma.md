@@ -28,7 +28,8 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
    - **Okunabilir sayfa önbellekte kalır**: aynı görsel için ikinci ücretli çağrı yapılmaz.
    - **Kapı**: birleşik taslakta hiçbir değer yoksa 3. adım açılmaz. Görsellerin hiçbirinde değer
      okunmadıysa (`nothing_read`) bu okumanın bütün görselleri önbellekten atılır; "Tekrar dene" hepsini
-     yeniden okutur.
+     yeniden okutur. Atma savunma amaçlıdır: sunucu temizlemesi anahtarı boş değeri boşalttığı için
+     böyle bir okumanın sayfaları zaten önbelleğe girmez.
    - **Çelişki durağı**: görseller değer okuduğu hâlde birleştirmede çelişip (`detectReadConflicts`:
      dakika, sanatçı, şarkı, tür) hepsi boşaldıysa öğrenci 2. adımda kalır ve `nothing_read` yerine
      çelişki mesajını görür (istemci kodu `read_conflict`). Dakikada 3. adımdaki gibi görsel numarası

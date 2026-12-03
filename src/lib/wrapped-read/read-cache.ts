@@ -8,7 +8,9 @@ import type { ReadPage } from "./types";
  * birleşirdi). Bu yüzden:
  * - Yalnız değer taşıyan Wrapped sayfası önbelleğe girer (`isReadablePage`).
  * - `nothing_read` ile biten (hiçbir görselde değer okunmayan) okumanın bütün
- *   görselleri önbellekten atılır (`evictReadRun`).
+ *   görselleri önbellekten atılır (`evictReadRun`). Bu savunma amaçlıdır: sunucu
+ *   temizlemesi anahtarı boş değeri boşalttığı için böyle bir okumada önbellekte
+ *   sayfa kalmaz.
  * - Görseller değer okuyup birleştirmede çelişkiyle hepsi boşaldıysa sayfalar
  *   okunabilirdir ve önbellekte kalır: yeniden denemek aynı sonucu verirdi; öğrenci
  *   yanlış görseli kaldırıp yeniden okutur (bkz. `runImageRead`).

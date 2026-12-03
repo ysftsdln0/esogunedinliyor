@@ -13,8 +13,9 @@ import {
 } from "@/components/upload/read-run";
 import type { ImageReadResult } from "@/lib/upload-contract";
 import { minutesUnreadMessage } from "@/lib/upload-form";
-import type { ReadCache } from "@/lib/wrapped-read/read-cache";
+import { isReadablePage, type ReadCache } from "@/lib/wrapped-read/read-cache";
 import { EMPTY_READ_PAGE, type ReadPage } from "@/lib/wrapped-read/types";
+import { sanitizeName } from "@/server/wrapped-read-sanitize";
 
 function page(overrides: Partial<ReadPage>): ReadPage {
   return { ...EMPTY_READ_PAGE, isWrapped: true, cardKinds: ["summary"], ...overrides };
@@ -198,7 +199,7 @@ describe("read run: step 3 conflict numbers", () => {
 });
 
 describe("read run: true nothing_read", () => {
-  it("evicts every image of the run and offers retry", async () => {
+  it("leaves nothing cached for unreadable pages and offers retry", async () => {
     const images = [image("img-1", "a.jpg"), image("img-2", "b.jpg")];
     const cache: ReadCache = new Map();
     const { deps } = fakeReader({ "a.jpg": BLURRED, "b.jpg": EMPTY_READ_PAGE });
@@ -210,6 +211,27 @@ describe("read run: true nothing_read", () => {
     const panel = errorPanel(renderStop(outcome, images));
     expect(panel).toContain(html(NOTHING_READ_ERROR));
     expect(panel).toContain("Tekrar dene");
+  });
+
+  // Savunma amaçlı atma: sunucu temizlemesi anahtarı boş değeri boşalttığı için gerçek
+  // okumada `nothing_read` ile biten bir okumanın önbellekte sayfası kalmaz. Bu test
+  // önbelleğe elle böyle bir sayfa koyar.
+  it("defensively evicts a cached page whose values all merge away, so retry reads every image again", async () => {
+    expect(sanitizeName("•••", true, 1)).toBe("");
+    const degenerate = page({ cardKinds: ["top_artists"], topArtists: ["•••"] });
+    expect(isReadablePage(degenerate)).toBe(true);
+    const images = [image("img-1", "a.jpg"), image("img-2", "bos.jpg")];
+    // Önceki okumadan kalan kayıt.
+    const cache: ReadCache = new Map([["img-1", degenerate]]);
+    const { deps, reads } = fakeReader({ "a.jpg": BLURRED, "bos.jpg": BLURRED });
+
+    const first = await run(images, cache, deps);
+    expect(first.outcome).toEqual({ kind: "nothing_read" });
+    expect(reads).toEqual(["bos.jpg"]);
+    expect(cache.size).toBe(0);
+
+    await run(images, cache, deps);
+    expect(reads).toEqual(["bos.jpg", "a.jpg", "bos.jpg"]);
   });
 });
 
