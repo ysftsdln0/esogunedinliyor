@@ -100,21 +100,60 @@ export function acceptArtist(norm: string, lookup: CatalogLookup<CatalogArtist>)
   return trigramSimilarity(norm, normalizeName(lookup.item.name)) >= CATALOG_ACCEPT_THRESHOLD ? lookup : { status: "not_found" };
 }
 
+/** Kullanıcının girdiği şarkı satırı: normalize başlık, ham sanatçı metni ve normalize hâli. */
+export interface TrackQuery {
+  titleNorm: string;
+  /** Ham sanatçı metni (ayraçlar normalize edilince kaybolur; künye satırı için gerekir). */
+  artist: string;
+  artistNorm: string;
+}
+
+const similar = (a: string, b: string) => trigramSimilarity(a, b) >= CATALOG_ACCEPT_THRESHOLD;
+
 /**
- * Şarkı adı ve Spotify'daki birincil sanatçı, kullanıcının girdiğiyle yeterince
- * benzer değilse sonuç (spotify_id, kapak) kullanılmaz.
+ * Spotify adının çekirdeği: boşluklarla çevrili ilk tireden (`-`, `–`, `—`)
+ * öncesi, sondaki parantez/köşeli parantez grupları atılarak. Yalnızca Spotify
+ * tarafına uygulanır: kullanıcının metni Spotify adının kısaltılmış hâli olabilir
+ * (`muamma` ↔ `muamma - ulubatlı`), tersi değil.
  */
-export function acceptTrack(
-  titleNorm: string,
-  artistNorm: string,
-  lookup: CatalogLookup<CatalogTrack>,
-): CatalogLookup<CatalogTrack> {
+export function baseTrackTitle(title: string): string {
+  const dash = title.search(/\s[-–—]\s/u);
+  let base = dash === -1 ? title : title.slice(0, dash);
+  for (;;) {
+    const stripped = base.replace(/\s*(?:\([^()]*\)|\[[^[\]]*\])\s*$/u, "");
+    if (stripped === base) return base.trim();
+    base = stripped;
+  }
+}
+
+/** Künye satırındaki ilk sanatçı: `,` `&` `;` `×` veya boşluklarla çevrili `x`/`X` öncesi, normalize. */
+export function leadArtistNorm(artist: string): string {
+  return normalizeName(artist.split(/[,&;×]|\s[xX]\s/u)[0] ?? "");
+}
+
+/**
+ * Şarkı adı ve Spotify'daki sanatçılar, kullanıcının girdiğiyle yeterince
+ * benzer değilse sonuç (spotify_id, kapak) kullanılmaz.
+ *
+ * Başlık: Spotify adının tamamı veya çekirdeği (`baseTrackTitle`) eşleşmeli.
+ * Sanatçı: birincil sanatçı bulunmalı ve şunlardan biri tutmalı: (a) girilen
+ * ad birincil sanatçıya benzer, (b) girilen ad Wrapped'ın yazdığı gibi tüm
+ * künyeye (`A, B, C`) benzer, (c) girilen künyenin ilk sanatçısı birincil
+ * sanatçıya benzer. Yalnızca konuk sanatçının yazıldığı satır kabul edilmez.
+ */
+export function acceptTrack(query: TrackQuery, lookup: CatalogLookup<CatalogTrack>): CatalogLookup<CatalogTrack> {
   if (lookup.status !== "found") return lookup;
-  const { title, primaryArtist } = lookup.item;
-  const titleMatches = trigramSimilarity(titleNorm, normalizeName(title)) >= CATALOG_ACCEPT_THRESHOLD;
-  const artistMatches = primaryArtist !== null
-    && trigramSimilarity(artistNorm, normalizeName(primaryArtist)) >= CATALOG_ACCEPT_THRESHOLD;
-  return titleMatches && artistMatches ? lookup : { status: "not_found" };
+  const { title, primaryArtist, artists: credited } = lookup.item;
+  const { titleNorm, artistNorm } = query;
+  const titleMatches = similar(titleNorm, normalizeName(title))
+    || similar(titleNorm, normalizeName(baseTrackTitle(title)));
+  if (!titleMatches || primaryArtist === null) return { status: "not_found" };
+  const primaryNorm = normalizeName(primaryArtist);
+  const lead = leadArtistNorm(query.artist);
+  const artistMatches = similar(artistNorm, primaryNorm)
+    || (credited.length > 0 && similar(artistNorm, normalizeName(credited.join(", "))))
+    || (lead !== "" && lead !== artistNorm && similar(lead, primaryNorm));
+  return artistMatches ? lookup : { status: "not_found" };
 }
 
 /**
@@ -162,7 +201,7 @@ export async function planCanonical(
       }
       lookups += 1;
       const raw = await catalog.searchTrack(title, artist);
-      const lookup = acceptTrack(titleNorm, artistPlan.norm, raw);
+      const lookup = acceptTrack({ titleNorm, artist, artistNorm: artistPlan.norm }, raw);
       if (lookup.status !== "found") {
         misses.push({ kind: "track", reason: raw.status === "found" ? "mismatch" : lookup.status });
       }

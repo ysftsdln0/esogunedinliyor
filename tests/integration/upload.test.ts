@@ -178,8 +178,8 @@ describe("submit happy path", () => {
       },
       async searchTrack(title, artist) {
         return title === "Demo"
-          ? { status: "found", item: { spotifyId: "track-cover", title: "Demo", primaryArtist: "Başka Sanatçı", imageUrl: "https://i.scdn.co/image/wrong" } }
-          : { status: "found", item: { spotifyId: "track-ok", title, primaryArtist: artist, imageUrl: "https://i.scdn.co/image/ok" } };
+          ? { status: "found", item: { spotifyId: "track-cover", title: "Demo", primaryArtist: "Başka Sanatçı", artists: ["Başka Sanatçı"], imageUrl: "https://i.scdn.co/image/wrong" } }
+          : { status: "found", item: { spotifyId: "track-ok", title, primaryArtist: artist, artists: [artist], imageUrl: "https://i.scdn.co/image/ok" } };
       },
     };
     await submitOk({

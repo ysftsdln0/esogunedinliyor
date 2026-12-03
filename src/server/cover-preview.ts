@@ -4,7 +4,7 @@ import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_LIST_ITEMS, type CoverPreviewResult } from "../lib/upload-contract";
 import { ExpiringLru, TrySemaphore } from "./bounded";
-import { acceptArtist, acceptTrack, findLocalArtist, findLocalTrack } from "./canonical";
+import { acceptArtist, acceptTrack, findLocalArtist, findLocalTrack, leadArtistNorm } from "./canonical";
 import { getKvkkController } from "./config";
 import {
   coverPath, createCoverQueue, findMissingCovers, runCoverJob,
@@ -116,7 +116,9 @@ class CachedLookups<T> {
  * Spotify aramalarının süreç içi önbelleği (katalog verisi; kişisel veri değil).
  * Aynı anahtar için uçuştaki arama paylaşılır; sonuç (bulundu veya bulunamadı)
  * arama bitince, yanıt çoktan dönmüş olsa bile LRU'ya yazılır. `unavailable`
- * önbelleğe alınmaz (bir sonraki istek yeniden dener).
+ * önbelleğe alınmaz (bir sonraki istek yeniden dener). Şarkılarda ham arama
+ * sonucu saklanır: kabul (`acceptTrack`) ham sanatçı metnine bağlı olduğundan
+ * her istekte önbellekten sonra uygulanır.
  */
 export class CatalogLookupCache {
   private readonly artists: CachedLookups<CatalogArtist>;
@@ -206,8 +208,13 @@ interface TrackRequest {
   artistNorm: string;
 }
 
-function trackKey(titleNorm: string, artistNorm: string): string {
-  return `${titleNorm}\u0000${artistNorm}`;
+/**
+ * Aynı satır sayılma anahtarı. Künyenin ilk sanatçısı da anahtardadır: kabul
+ * ham ayraçlara bağlıdır (`acceptTrack`), normalize ad aynı olsa bile farklı
+ * ayrılan künyeler ayrı değerlendirilir.
+ */
+function trackKey(title: string, artist: string): string {
+  return `${normalizeName(title)}\u0000${normalizeName(artist)}\u0000${leadArtistNorm(artist)}`;
 }
 
 /** Farklı adlar (normalize); hız sınırında bunların sayısı düşer. */
@@ -219,10 +226,8 @@ function distinctRequests(input: CoverPreviewInput) {
   }
   const tracks = new Map<string, TrackRequest>();
   for (const { title, artist } of input.tracks) {
-    const titleNorm = normalizeName(title);
-    const artistNorm = normalizeName(artist);
-    const key = trackKey(titleNorm, artistNorm);
-    if (!tracks.has(key)) tracks.set(key, { title, titleNorm, artist, artistNorm });
+    const key = trackKey(title, artist);
+    if (!tracks.has(key)) tracks.set(key, { title, titleNorm: normalizeName(title), artist, artistNorm: normalizeName(artist) });
   }
   return { artists, tracks };
 }
@@ -296,9 +301,8 @@ async function resolveCovers(
           : null);
       }),
       ...[...requests.tracks].filter(([key]) => !trackSources.has(key)).map(async ([key, track]) => {
-        const work = lookups.track(track.titleNorm, track.artistNorm, async () => acceptTrack(
-          track.titleNorm, track.artistNorm, await catalog.searchTrack(track.title, track.artist),
-        ));
+        const work = lookups.track(track.titleNorm, track.artistNorm, () => catalog.searchTrack(track.title, track.artist))
+          .then((raw) => acceptTrack(track, raw));
         const result = await Promise.race([work, timeout]);
         trackSources.set(key, result !== TIMED_OUT && result.status === "found" && result.item.imageUrl
           ? { type: "preview", key: { kind: "track", spotifyId: result.item.spotifyId }, sourceUrl: result.item.imageUrl }
@@ -393,7 +397,7 @@ export async function previewCoversCore(context: CoverPreviewContext, rawInput: 
       return {
         artists: input.artists.map((name) => paths.get(`artist:${normalizeName(name)}`) ?? null),
         tracks: input.tracks.map(({ title, artist }) => (
-          paths.get(`track:${trackKey(normalizeName(title), normalizeName(artist))}`) ?? null
+          paths.get(`track:${trackKey(title, artist)}`) ?? null
         )),
       };
     } finally {
