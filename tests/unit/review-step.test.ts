@@ -114,6 +114,12 @@ function submitButton(markup: string): string {
   return match[0];
 }
 
+/** Gönder düğmesinin yanındaki engel uyarısı (kısa nedenler listesi dahil). */
+const blockedNotice = (markup: string) =>
+  /<div[^>]*data-testid="submit-blocked-notice"[\s\S]*?<\/ul>/.exec(markup)?.[0] ?? "";
+
+const occurrences = (markup: string, text: string) => markup.split(html(text)).length - 1;
+
 const countInputs = (markup: string, label: RegExp) =>
   [...markup.matchAll(/<input[^>]*>/g)].filter(([tag]) => label.test(tag)).length;
 
@@ -191,11 +197,16 @@ describe("ReviewStep — unread sections stay closed", () => {
     expect(markup).not.toMatch(/<input[^>]*name="(minutes|topGenre)"/);
   });
 
-  it("lists both blockers next to the submit button when artists and minutes are unread", () => {
+  it("lists both blockers next to the submit button as short reasons; the long text stays in each section", () => {
     const markup = render(draft({ topArtists: [], minutes: null, topTracks: [], topGenre: null }));
-    const notice = /<div[^>]*data-testid="submit-blocked-notice"[\s\S]*?<\/ul>/.exec(markup)?.[0] ?? "";
-    expect(notice).toContain(html(ARTISTS_UNREAD_ERROR));
-    expect(notice).toContain(html(MINUTES_UNREAD_ERROR));
+    const notice = blockedNotice(markup);
+    expect(notice).toContain("<li>Sanatçılar okunamadı</li>");
+    expect(notice).toContain("<li>Dakika okunamadı</li>");
+    expect(notice).not.toContain(html(ARTISTS_UNREAD_ERROR));
+    expect(notice).not.toContain(html(MINUTES_UNREAD_ERROR));
+    // Uzun metin yalnız bir kez, bölümün kendi notunda görünür.
+    expect(occurrences(markup, ARTISTS_UNREAD_ERROR)).toBe(1);
+    expect(occurrences(markup, MINUTES_UNREAD_ERROR)).toBe(1);
     // Tek yol düğmesi üstteki “Görselleri değiştir”dir; mesajlar ona yönlendirir.
     expect(markup.match(/>Görselleri değiştir<\/button>/g)).toHaveLength(1);
     expect(markup).not.toMatch(/<input[^>]*type="text"[^>]*aria-label="\d\. (sanatçı|şarkı adı|şarkının sanatçısı)"/);
@@ -223,9 +234,11 @@ describe("ReviewStep — required sections unread because the images disagree", 
     const field = /<p[^>]*data-testid="minutes-unread"[\s\S]*?<\/p>/.exec(markup)?.[0] ?? "";
     expect(field).toContain(html(MINUTES_CONFLICT));
     expect(field).not.toContain("Dakika okunamadı");
-    const notice = /<div[^>]*data-testid="submit-blocked-notice"[\s\S]*?<\/ul>/.exec(markup)?.[0] ?? "";
-    expect(notice).toContain(html(MINUTES_CONFLICT));
-    expect(notice).not.toContain(html(MINUTES_UNREAD_ERROR));
+    const notice = blockedNotice(markup);
+    expect(notice).toContain("<li>Dakika görsellerde farklı okundu</li>");
+    expect(notice).not.toContain(html(MINUTES_CONFLICT));
+    expect(notice).not.toContain("Dakika okunamadı");
+    expect(occurrences(markup, MINUTES_CONFLICT)).toBe(1);
     expect(submitButton(markup)).toContain('disabled=""');
   });
 
@@ -235,6 +248,8 @@ describe("ReviewStep — required sections unread because the images disagree", 
     });
     expect(markup).toContain(html(ARTISTS_CONFLICT_ERROR));
     expect(markup).not.toContain(html(ARTISTS_UNREAD_ERROR));
+    expect(blockedNotice(markup)).toContain("<li>Sanatçı listeleri görsellerde birbirini tutmuyor</li>");
+    expect(occurrences(markup, ARTISTS_CONFLICT_ERROR)).toBe(1);
     expect(submitButton(markup)).toContain('disabled=""');
   });
 

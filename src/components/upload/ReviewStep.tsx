@@ -33,7 +33,7 @@ import {
   lockedTrackFields,
   minutesUnreadMessage,
   readSections,
-  requiredUnreadMessages,
+  requiredUnreadReasons,
   tracksUnreadNote,
   type PersonNameErrors,
 } from "@/lib/upload-form";
@@ -398,8 +398,9 @@ export function ReviewStep({
 
   // Okunmayan bölüm kapalıdır: satırı, ekleme düğmesi ve yazılabilir alanı yoktur.
   const sections = readSections(ocrDraft);
-  const blockingMessages = requiredUnreadMessages(sections, readConflicts);
-  const submitBlocked = blockingMessages.length > 0;
+  // Uzun mesaj bölümün kendi notunda; gönder düğmesinin yanında yalnız kısa nedenler.
+  const blockingReasons = requiredUnreadReasons(sections, readConflicts);
+  const submitBlocked = blockingReasons.length > 0;
 
   const lowConfidenceCount =
     artists.filter((a) => a.confidence === "low" && Boolean(a.value.trim())).length +
@@ -1277,8 +1278,9 @@ export function ReviewStep({
         </div>
       )}
 
-      {/* Okunmayan zorunlu bölüm yazılarak tamamlanamaz: gönderim kapalı, nedeni burada.
-          Yol: üstteki “Görselleri değiştir” ya da “← Geri” (ikisi de 2. adıma döner). */}
+      {/* Okunmayan zorunlu bölüm yazılarak tamamlanamaz: gönderim kapalı, kısa nedeni burada;
+          ayrıntı bölümün kendi notunda. Yol: üstteki “Görselleri değiştir” ya da “← Geri”
+          (ikisi de 2. adıma döner). */}
       {submitBlocked && (
         <div
           id="review-submit-blocked"
@@ -1293,8 +1295,8 @@ export function ReviewStep({
             <span>Gönderemezsin: zorunlu bilgiler görsellerden okunamadı.</span>
           </p>
           <ul className="list-disc space-y-1 pl-9 text-xs font-medium text-cream/85">
-            {blockingMessages.map((message) => (
-              <li key={message}>{message}</li>
+            {blockingReasons.map((reason) => (
+              <li key={reason}>{reason}</li>
             ))}
           </ul>
         </div>

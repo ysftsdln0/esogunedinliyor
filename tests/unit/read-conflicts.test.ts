@@ -12,6 +12,7 @@ import {
   minutesConflictMessage,
   readSections,
   requiredUnreadMessages,
+  requiredUnreadReasons,
   tracksUnreadNote,
 } from "@/lib/upload-form";
 import { detectReadConflicts, mergeReadPages } from "@/lib/wrapped-read/merge";
@@ -150,6 +151,33 @@ describe("optional section notes", () => {
     expect(genreUnreadNote(NO_READ_CONFLICTS)).toBe(GENRE_UNREAD_NOTE);
     expect(tracksUnreadNote({ ...conflicts, tracksRead: false })).toBe(TRACKS_UNREAD_NOTE);
     expect(genreUnreadNote({ ...conflicts, genreRead: false })).toBe(GENRE_UNREAD_NOTE);
+  });
+});
+
+describe("requiredUnreadReasons", () => {
+  const unread = { artists: false, tracks: false, minutes: false, genre: false };
+
+  it("gives one short reason per blocking section, in the same order as the long messages", () => {
+    expect(requiredUnreadReasons(unread)).toEqual(["Sanatçılar okunamadı", "Dakika okunamadı"]);
+    expect(
+      requiredUnreadReasons(unread, {
+        minutes: [{ image: 1, value: 10 }, { image: 3, value: 11 }],
+        artistsRead: true,
+        tracksRead: false,
+        genreRead: false,
+      }),
+    ).toEqual(["Sanatçı listeleri görsellerde birbirini tutmuyor", "Dakika görsellerde farklı okundu"]);
+    expect(requiredUnreadReasons({ ...unread, artists: true })).toEqual(["Dakika okunamadı"]);
+    expect(requiredUnreadReasons({ artists: true, tracks: false, minutes: true, genre: false })).toEqual([]);
+  });
+
+  it("blocks exactly when the long messages block", () => {
+    for (const artists of [true, false]) {
+      for (const minutes of [true, false]) {
+        const sections = { artists, tracks: false, minutes, genre: false };
+        expect(requiredUnreadReasons(sections)).toHaveLength(requiredUnreadMessages(sections).length);
+      }
+    }
   });
 });
 

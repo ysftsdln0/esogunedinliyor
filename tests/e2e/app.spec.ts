@@ -1242,7 +1242,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
     await expect(page.getByRole("button", { name: "Gönder ve kartımı oluştur" })).toBeDisabled();
-    await expect(page.getByTestId("submit-blocked-notice")).toContainText(conflict);
+    // Uzun mesaj dakika alanında; düğmenin yanında yalnız kısa neden.
+    await expect(page.getByTestId("submit-blocked-notice")).toContainText("Dakika görsellerde farklı okundu");
+    await expect(page.getByTestId("submit-blocked-notice")).not.toContainText(conflict);
     expect(submitBodies).toHaveLength(0);
 
     await context.close();

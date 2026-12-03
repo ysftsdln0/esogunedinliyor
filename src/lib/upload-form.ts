@@ -289,8 +289,9 @@ export function genreUnreadNote(conflicts: ReadConflicts = NO_READ_CONFLICTS): s
 
 /**
  * Okunmayan zorunlu bölümlerin mesajları (sanatçı, dakika). Boş değilse gönderim
- * engellenir; arayüz gönder düğmesini kapatır ve bu mesajları yanında gösterir.
- * Bölüm görseller çeliştiği için boş kaldıysa mesaj çelişkiyi söyler (`conflicts`).
+ * engellenir. Bölüm görseller çeliştiği için boş kaldıysa mesaj çelişkiyi söyler
+ * (`conflicts`). Uzun mesaj bölümün kendi notunda durur; gönder düğmesinin yanında
+ * `requiredUnreadReasons` kısa nedenleri listeler.
  */
 export function requiredUnreadMessages(
   sections: ReadSections,
@@ -300,6 +301,28 @@ export function requiredUnreadMessages(
     sections.artists ? null : artistsUnreadMessage(conflicts),
     sections.minutes ? null : minutesUnreadMessage(conflicts),
   ].filter((message): message is string => message !== null);
+}
+
+/**
+ * Gönderimi engelleyen bölümlerin kısa nedenleri (gönder düğmesinin yanındaki liste);
+ * `requiredUnreadMessages` ile aynı koşullar, aynı sıra.
+ */
+export function requiredUnreadReasons(
+  sections: ReadSections,
+  conflicts: ReadConflicts = NO_READ_CONFLICTS,
+): string[] {
+  return [
+    sections.artists
+      ? null
+      : conflicts.artistsRead
+        ? "Sanatçı listeleri görsellerde birbirini tutmuyor"
+        : "Sanatçılar okunamadı",
+    sections.minutes
+      ? null
+      : conflicts.minutes.length > 1
+        ? "Dakika görsellerde farklı okundu"
+        : "Dakika okunamadı",
+  ].filter((reason): reason is string => reason !== null);
 }
 
 /**
