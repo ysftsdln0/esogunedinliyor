@@ -143,13 +143,15 @@ function longestSingleCharRun(text: string): number {
 
 /**
  * Sıra rakamı biçimli belirteç: isteğe bağlı açılış ("(", "[", "|") ve "#" öneki, 1–5 rakamı,
- * isteğe bağlı kapanış/ayraç (".", ")", ":", "]", "-", ",", ";", "'", "’", '"', "/") ve ardından
- * belirtecin sonu ya da HARF. Eşleşenler: "3", "#3", "3.", "3)", "(3)", "3:", "3,", "3;", "3'", "3’",
- * "3/", "3-Ef", "3,Ef", "2HAYALE", "2hayale", "3EF", "3.ef", "|3Ef", "(3)Ef", "#3ef". Yan sütunun sıra
- * rakamı, birleşmiş satırda komşu adla bitişik okunabilir. "No.3" biçimi kapsam dışıdır.
+ * isteğe bağlı kapanış/ayraç (".", ")", ":", "]", "-", ",", ";", "'", "’", "‘", '"', "“", "´", "`",
+ * "·", "*", "_", "–", "—", "!", "|", "\\", "/") ve ardından belirtecin sonu ya da HARF. Eşleşenler: "3",
+ * "#3", "3.", "3)", "(3)", "3:", "3,", "3;", "3'", "3’", "3‘", "3“", "3´", "3`", "3·", "3*", "3_", "3–",
+ * "3—", "3!", "3|", "3\\", "3/", "3-Ef", "3,Ef", "2HAYALE", "2hayale", "3EF", "3.ef", "|3Ef", "(3)Ef",
+ * "#3ef". Yan sütunun sıra rakamı, birleşmiş satırda komşu adla bitişik okunabilir; rakamın ardındaki
+ * kırıntı ya da ayraç motorca herhangi bir noktalama okunabilir. "No.3" biçimi kapsam dışıdır.
  * Bilinen bedel: "2Pac", "4x4", "1st", "3D" gibi belirteçler ilk konumda değilse alan düşük güvenlidir.
  */
-export const RANK_LIKE_TOKEN = /^[(\[|]?#?[1-5][.):\]\-,;'’"\/]?(?:\p{L}|$)/u;
+export const RANK_LIKE_TOKEN = /^[(\[|]?#?[1-5][.):\]\-,;'’‘"“´`·*_–—!|\\/]?(?:\p{L}|$)/u;
 /** Tek başına simge belirteci ("•", "♪", "★"): rozet ya da yan sütunun işareti */
 export const LONE_SYMBOL_TOKEN = /^[\p{S}•·∙]+$/u;
 /**
