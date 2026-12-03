@@ -1,5 +1,5 @@
 import type { InkComponent, LineEvidence } from "./line-image";
-import type { GlyphBox, LineReading } from "./line-merge";
+import { stableTextHeight, type GlyphBox, type LineReading } from "./line-merge";
 import type { OcrBbox } from "./types";
 
 /**
@@ -14,14 +14,21 @@ import type { OcrBbox } from "./types";
  *   kutusundan belirgin uzun olmayan (≤ 1,25 × satır yüksekliği; kapak/görsel kenarı değil),
  *   gürültü eşiğinden büyük mürekkep.
  * - Açıklanan bileşen: Tesseract'ın bir harf kutusuyla ya da Paddle'ın bir harf adımıyla örtüşen.
- * - Açıklanan bileşenlerden başlayarak aralığı ≤ 0,8 × satır yüksekliği olan komşu bileşenler aynı
- *   metin zinciridir (kelime aralığı satır yüksekliğinin ~0,2–0,4'ü; sütun/kapak aralığı daha geniş).
+ * - Açıklanan bileşenlerden başlayarak aralığı ≤ 1,0 × kararlı harf boyu (büyük harf boyu; alt
+ *   uzantıdan bağımsız, `stableTextHeight`) olan komşu bileşenler aynı metin zinciridir (kelime
+ *   aralığı harf boyunun ~0,3–0,5'i; sütun/kapak aralığı daha geniş). Harf boyu ölçülemezse
+ *   0,8 × satır kutusu yüksekliği kullanılır.
  * - Zincirde açıklanmayan bileşen varsa ya da zincir yoklama bölgesinin kenarına dayanıyorsa metin
- *   eksiktir: alan yüksek güvenli olamaz (kırpma genişletilip yeniden okunur).
+ *   eksiktir: alan yüksek güvenli olamaz (kırpma genişletilip yeniden okunur). Açık kenarda (bilinen
+ *   sınır değil) "dayanmak" bir zincir aralığından yakın bitmek demektir: kenar harf ya da kelime
+ *   arasına denk gelmişse metin kenarın ötesinde sürüyor olabilir. Bilinen sınırda (sıra sütunu, yan
+ *   sütun) metin biter; orada yalnız kenara değmek sayılır.
  */
 
-/** Zincir aralığı: satır yüksekliğine oranla */
-export const SPAN_CHAIN_GAP_RATIO = 0.8;
+/** Zincir aralığı: kararlı harf boyuna (büyük harf boyu) oranla */
+export const SPAN_CHAIN_GAP_RATIO = 1.0;
+/** Harf boyu ölçülemezse zincir aralığı: satır kutusu yüksekliğine oranla */
+export const SPAN_CHAIN_GAP_LINE_RATIO = 0.8;
 /** Satırın bir harfi satır kutusundan (çıkıntı + alt uzantı) belirgin uzun olamaz */
 const SPAN_MAX_HEIGHT_RATIO = 1.25;
 /** Gürültü eşiği: bileşen alanı ≥ satır yüksekliği² / 150 */
@@ -65,8 +72,9 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
   const glyphs = [...(reading.tesseract?.glyphs ?? []), ...(reading.paddle?.glyphs ?? [])];
   const incomplete: SpanCheck = { complete: false, extent: { x0: 0, x1: 0 }, unexplained: 0, touchesProbeEdge: false };
   if (!context || glyphs.length === 0) return incomplete;
-  const lineH = lineHeightOf(evidence);
-  const gapLimit = lineH * SPAN_CHAIN_GAP_RATIO;
+  const glyphH = stableTextHeight(evidence);
+  const gapLimit =
+    glyphH !== null ? glyphH * SPAN_CHAIN_GAP_RATIO : lineHeightOf(evidence) * SPAN_CHAIN_GAP_LINE_RATIO;
 
   const comps = context.components
     .filter((c) => isTextLike(c, evidence))
@@ -94,8 +102,11 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
   const x0 = chain[0].x0;
   const x1 = chain[chain.length - 1].x1;
   const unexplained = chain.reduce((acc, cl) => acc + cl.items.filter((item) => !item.explained).length, 0);
-  // Yoklama kenarına bir zincir aralığından yakın mürekkep: metin bölgenin dışına sürüyor olabilir
-  const touchesProbeEdge = x0 - context.x0 <= 1 || context.x1 - x1 <= 1;
+  // Açık yoklama kenarına bir zincir aralığından yakın mürekkep: metin bölgenin dışına sürüyor olabilir.
+  // Bilinen sınırda (sıra sütunu, yan sütun) yalnız kenara değen mürekkep sayılır.
+  const leftReach = context.bounded?.left === true ? 1 : gapLimit;
+  const rightReach = context.bounded?.right === true ? 1 : gapLimit;
+  const touchesProbeEdge = x0 - context.x0 <= leftReach || context.x1 - x1 <= rightReach;
   return {
     complete: unexplained === 0 && !touchesProbeEdge,
     extent: { x0, x1 },

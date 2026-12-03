@@ -460,6 +460,21 @@ export interface GapMeasure {
   bodyHeight: number;
 }
 
+/**
+ * Satırın kararlı harf boyu: gövde tepelerinin yerel taban çizgisinden yüksekliklerinden büyük harf
+ * boyu (tek boy sınıflı satırda o sınıf). Alt uzantılar (g, p, y) ve satır kutusunun dikey payı bu
+ * ölçüyü değiştirmez; sayfa satır kutusu yüksekliği ise alt uzantıya göre ~%25 oynar. Ölçülemezse
+ * `null`.
+ */
+export function stableTextHeight(evidence: LineEvidence): number | null {
+  const metrics = textMetrics(evidence);
+  if (!metrics) return null;
+  const classes = heightClasses(metrics.bodies.map((c) => heightAboveBase(metrics, c)));
+  if (!classes) return null;
+  const height = classes.capHeight ?? classes.xHeight;
+  return height > 0 ? height : null;
+}
+
 export function measureGap(evidence: LineEvidence, leftCenter: number, rightCenter: number): GapMeasure {
   const { gaps, medianGap } = inkGaps(evidence);
   const within = gaps.filter((g) => g.x0 >= leftCenter - 1 && g.x1 <= rightCenter + 1);

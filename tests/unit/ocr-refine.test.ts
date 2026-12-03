@@ -50,7 +50,8 @@ function layout(text: string): { evidence: LineEvidence; glyphs: { ch: string; x
       height: 52,
       lineBox: { x0: 4, y0: 10, x1: x, y1: 40 },
       components,
-      context: { x0: 0, x1: x + 8, components },
+      // Yoklama bölgesi gerçek akıştaki gibi satır yüksekliğinin 1,5 katı (açık kenar)
+      context: { x0: 4 - 45, x1: x + 45, components },
     },
     glyphs,
   };

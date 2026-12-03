@@ -56,6 +56,12 @@ export interface InkContext {
   x0: number;
   x1: number;
   components: InkComponent[];
+  /**
+   * Bölgenin kenarı bilinen bir sınırla (sıra sütunu, yan sütun; `HorizontalBounds`) mı kesildi?
+   * Sınırda metin bitmek zorundadır; açık kenarda (görsel kenarı ya da yoklama genişliği) metin bölgenin
+   * dışına sürebilir. Eski kayıtlarda yoktur: açık kenar sayılır.
+   */
+  bounded?: { left: boolean; right: boolean };
 }
 
 /**
@@ -82,8 +88,12 @@ export interface LineCrop {
 /** Kırpma payları: satır yüksekliğine oranla */
 export const CROP_PAD_X_RATIO = 0.3;
 export const CROP_PAD_Y_RATIO = 0.2;
-/** Yoklama bölgesi: satır kutusunun iki yanında satır yüksekliğine oranla (sınırlarla kırpılır) */
-export const PROBE_X_RATIO = 1.0;
+/**
+ * Yoklama bölgesi: satır kutusunun iki yanında satır yüksekliğine oranla (sınırlarla kırpılır). Bir
+ * zincir aralığından (≈ büyük harf boyu) belirgin geniş olmalı: açık kenara bir zincir aralığından
+ * yakın biten metin eksik sayılır.
+ */
+export const PROBE_X_RATIO = 1.5;
 
 function clampInt(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
@@ -184,8 +194,14 @@ export function prepareLineCrop(
 
   // Yoklama bölgesi: aynı satır bandında, kutunun iki yanında satır yüksekliği kadar (bilinen
   // sınırlarla kırpılmış); mürekkep ölçüsü kırpmanın zemin ve metin rengiyle aynıdır
-  const probeL = clampInt(Math.max(bounds?.left ?? 0, box.x0 - lineH * PROBE_X_RATIO), 0, image.width);
-  const probeR = clampInt(Math.min(bounds?.right ?? image.width, box.x1 + lineH * PROBE_X_RATIO), 0, image.width);
+  const wantL = box.x0 - lineH * PROBE_X_RATIO;
+  const wantR = box.x1 + lineH * PROBE_X_RATIO;
+  const probeL = clampInt(Math.max(bounds?.left ?? 0, wantL), 0, image.width);
+  const probeR = clampInt(Math.min(bounds?.right ?? image.width, wantR), 0, image.width);
+  const bounded = {
+    left: bounds !== null && bounds.left !== null && bounds.left >= wantL,
+    right: bounds !== null && bounds.right !== null && bounds.right <= wantR,
+  };
   let context: InkContext = { x0: 0, x1: 0, components: [] };
   if (probeR - probeL >= 1) {
     const pw = probeR - probeL;
@@ -202,6 +218,7 @@ export function prepareLineCrop(
       x0: dx,
       x1: dx + pw,
       components: probeEvidence.components.map((c) => ({ ...c, x0: c.x0 + dx, x1: c.x1 + dx })),
+      bounded,
     };
   }
   const grayImage: GrayImage = { width: w, height: h, data: gray };

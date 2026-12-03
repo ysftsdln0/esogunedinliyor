@@ -45,9 +45,24 @@ describe("checkTextSpan", () => {
     expect(check).toMatchObject({ complete: false, unexplained: 2, extent: { x0: 4, x1: 94 } });
   });
 
-  it("does not chain ink beyond a column gap (> 0,8 × line height)", () => {
-    expect(checkTextSpan(line([letter(94 + 30, 10, 40)])).complete).toBe(true);
-    expect(checkTextSpan(line([letter(94 + 20, 10, 40)])).complete).toBe(false);
+  it("does not chain ink beyond a column gap (> 1,0 × cap height)", () => {
+    // Harf boyu 30 (tek boy sınıfı = büyük harf boyu): aralık 34 zincire girmez, 24 girer
+    expect(checkTextSpan(line([letter(94 + 34, 10, 40)])).complete).toBe(true);
+    expect(checkTextSpan(line([letter(94 + 24, 10, 40)])).complete).toBe(false);
+  });
+
+  it("measures the chain gap against the cap height, not the descender-dependent line box", () => {
+    // Aynı harfler; satır kutusu bir kez harf boyunda (y 10–40), bir kez alt uzantıyla %40 uzamış
+    // (y 10–52). Karar iki kutuda aynıdır: aralık 28 zincire girer, 32 girmez.
+    const withBox = (extra: readonly InkComponent[], y1: number): LineReading => {
+      const base = line(extra);
+      const evidence: LineEvidence = { ...base.evidence, lineBox: { ...base.evidence.lineBox, y1 } };
+      return { ...base, evidence };
+    };
+    for (const y1 of [40, 52]) {
+      expect(checkTextSpan(withBox([letter(94 + 28, 10, 40)], y1)).complete, `y1=${y1} gap 28`).toBe(false);
+      expect(checkTextSpan(withBox([letter(94 + 32, 10, 40)], y1)).complete, `y1=${y1} gap 32`).toBe(true);
+    }
   });
 
   it("ignores components taller than the line (cover edges) and ink outside the row band", () => {
@@ -122,11 +137,34 @@ describe("prepareLineCrop probe region", () => {
     const bounded = prepareLineCrop(img, box, { left: 25, right: null });
     expect(bounded?.region.x0).toBe(91);
     const context = bounded?.evidence.context;
-    // Yoklama sol sınırda başlar (kutunun 30 px solu = 70 > 25 sınırı); düşmüş kelimenin sağ ucu görünür
-    expect((context?.x0 ?? 0) + (bounded?.region.x0 ?? 0)).toBe(70);
-    const tight = prepareLineCrop(img, box, { left: 98, right: null });
+    // Yoklama 1,5 satır yüksekliği solda başlar (kutunun 45 px solu = 55 > 25 sınırı): kenar açıktır;
+    // düşmüş kelimenin sağ ucu görünür
+    expect((context?.x0 ?? 0) + (bounded?.region.x0 ?? 0)).toBe(55);
+    expect(context?.bounded).toEqual({ left: false, right: false });
+    const tight = prepareLineCrop(img, box, { left: 98, right: 230 });
     expect(tight?.region.x0).toBe(98);
     expect((tight?.evidence.context?.x0 ?? 0) + (tight?.region.x0 ?? 0)).toBe(98);
     expect(tight?.evidence.context?.components.every((c) => c.x0 + (tight?.region.x0 ?? 0) >= 98)).toBe(true);
+    // Sınırla kesilen kenarlar bilinen sınırdır
+    expect(tight?.evidence.context?.bounded).toEqual({ left: true, right: true });
+    expect((tight?.evidence.context?.x1 ?? 0) + (tight?.region.x0 ?? 0)).toBe(230);
+  });
+});
+
+describe("open and bounded probe edges", () => {
+  it("an open probe edge within one chain gap of the text means the text may continue beyond it", () => {
+    // Zincir 40–94, yoklama sağ kenarı 110 (16 px < harf boyu 30): kenar açıksa eksik, sınırsa tam
+    const open = line([], { x0: -40, x1: 110 });
+    expect(checkTextSpan(open)).toMatchObject({ complete: false, touchesProbeEdge: true });
+    const context = open.evidence.context;
+    expect(context).toBeDefined();
+    if (!context) return;
+    const bounded: LineReading = {
+      ...open,
+      evidence: { ...open.evidence, context: { ...context, bounded: { left: false, right: true } } },
+    };
+    expect(checkTextSpan(bounded)).toMatchObject({ complete: true, touchesProbeEdge: false });
+    // Açık kenar bir zincir aralığından uzaksa tam
+    expect(checkTextSpan(line([], { x0: -40, x1: 130 })).complete).toBe(true);
   });
 });
