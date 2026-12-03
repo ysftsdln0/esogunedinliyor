@@ -149,6 +149,65 @@ describe("spotify catalog block after 429", () => {
     expect(warn).toHaveBeenCalledTimes(2);
   });
 
+  it("logs again when a concurrent longer 429 extends the block", async () => {
+    let releaseLonger = () => {};
+    const longerGate = new Promise<void>((resolve) => { releaseLonger = resolve; });
+    let searches = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isTokenRequest(input)) return Response.json({ access_token: "tok-abc", expires_in: 3600 });
+      searches += 1;
+      if (searches === 1) {
+        await longerGate;
+        return quota("14480");
+      }
+      return rateLimited("60");
+    });
+    const catalog = createSpotifyCatalog(CREDENTIALS, { fetchImpl, now });
+
+    const longer = catalog.searchArtist("Tarkan");
+    await vi.waitFor(() => expect(searches).toBe(1));
+    await catalog.searchTracks(TRACK_SEARCH);
+    expect(catalog.blockedUntil()).toBe(T0 + 60_000);
+    clock = T0 + 10_000;
+    releaseLonger();
+    await longer;
+    expect(catalog.blockedUntil()).toBe(T0 + 10_000 + 14_480_000);
+    expect(warn.mock.calls).toEqual([
+      ["[esoguwrapped] spotify_blocked reason=none wait_s=60"],
+      ["[esoguwrapped] spotify_blocked reason=QUOTA_EXCEEDED wait_s=14480"],
+    ]);
+    for (const [line] of warn.mock.calls) {
+      for (const secret of ["tok-abc", CREDENTIALS.clientId, CREDENTIALS.clientSecret, "Tarkan"]) {
+        expect(String(line)).not.toContain(secret);
+      }
+    }
+  });
+
+  it("does not log again when a concurrent 429 does not extend the block", async () => {
+    let releaseShorter = () => {};
+    const shorterGate = new Promise<void>((resolve) => { releaseShorter = resolve; });
+    let searches = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (isTokenRequest(input)) return Response.json({ access_token: "tok-abc", expires_in: 3600 });
+      searches += 1;
+      if (searches === 1) {
+        await shorterGate;
+        return rateLimited("60");
+      }
+      return quota("14480");
+    });
+    const catalog = createSpotifyCatalog(CREDENTIALS, { fetchImpl, now });
+
+    const shorter = catalog.searchArtist("Tarkan");
+    await vi.waitFor(() => expect(searches).toBe(1));
+    await catalog.searchTracks(TRACK_SEARCH);
+    clock = T0 + 10_000;
+    releaseShorter();
+    await shorter;
+    expect(catalog.blockedUntil()).toBe(T0 + 14_480_000);
+    expect(warn.mock.calls).toEqual([["[esoguwrapped] spotify_blocked reason=QUOTA_EXCEEDED wait_s=14480"]]);
+  });
+
   it("does not search after a token refresh when another search was blocked meanwhile", async () => {
     let releaseSearch = () => {};
     const searchGate = new Promise<void>((resolve) => { releaseSearch = resolve; });
