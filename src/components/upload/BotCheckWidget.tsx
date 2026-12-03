@@ -224,7 +224,8 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       <p aria-live="polite" className="sr-only">
         {liveText}
       </p>
-      {state === "loading" && !slow && (
+      {/* Widget kurulunca kendi kutucuğunu gösterir; "hazırlanıyor" yazısı orada kalmaz. */}
+      {state === "loading" && !slow && !widgetMounted && (
         <p className="text-xs font-medium text-cream/75">{STATE_TEXT.loading}</p>
       )}
       {showSlow && (

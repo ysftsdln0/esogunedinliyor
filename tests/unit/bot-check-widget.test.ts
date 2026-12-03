@@ -381,6 +381,31 @@ describe("BotCheckWidget — polite live region", () => {
   });
 });
 
+describe("BotCheckWidget — visible loading text", () => {
+  const visibleLoading = () =>
+    [...host.querySelectorAll("p:not(.sr-only)")].filter((item) => item.textContent === "Doğrulama hazırlanıyor…");
+
+  it("hides “Doğrulama hazırlanıyor…” once the widget is mounted", async () => {
+    const request = pendingChallenge();
+    await render();
+    expect(visibleLoading()).toHaveLength(1);
+    await settle(() => request.resolve(success));
+    expect(widget()).not.toBeNull();
+    expect(box().dataset.state).toBe("loading");
+    expect(visibleLoading()).toHaveLength(0);
+  });
+
+  it("shows it again while an expired challenge is refreshed", async () => {
+    mocks.requestBotChallenge.mockResolvedValueOnce(success);
+    await render();
+    await advance(0);
+    expect(visibleLoading()).toHaveLength(0);
+    pendingChallenge();
+    await settle(() => widget()!.dispatchEvent(new CustomEvent("statechange", { detail: { state: "expired" } })));
+    expect(visibleLoading()).toHaveLength(1);
+  });
+});
+
 describe("BotCheckWidget — retryable error announced once", () => {
   const rateLimited = "Çok fazla doğrulama isteği. Biraz bekleyip tekrar dene.";
   const announcers = () => [...host.querySelectorAll('[aria-live], [role="alert"]')];
