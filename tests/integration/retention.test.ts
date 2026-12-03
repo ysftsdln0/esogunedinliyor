@@ -1,12 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { RATE_LIMITS } from "../../src/server/rate-limit";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RATE_LIMITS, consumeRateLimit } from "../../src/server/rate-limit";
 import { cleanupExpiredData } from "../../src/server/retention";
 import {
   botCheckReplays, events, rateLimits, submissionArtists, submissions, submissionTracks, artists, tracks,
 } from "../../src/server/schema";
-import { connectTestDb } from "./database";
+import { lockSubmissions } from "../../src/server/submit-lock";
+import { advisoryWaiters, connectTestDb, waitFor } from "./database";
+import { stubUploadEnv } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
 const now = new Date("2027-12-08T00:00:00Z");
@@ -14,8 +16,11 @@ const day = 86_400_000;
 const ago = (ms: number) => new Date(now.getTime() - ms);
 
 beforeEach(async () => {
-  await db.execute(sql`truncate rate_limits, events, bot_check_replays,
+  await db.execute(sql`truncate rate_limits, events, bot_check_replays, cover_previews,
     submission_artists, submission_tracks, submissions, tracks, artists`);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 afterAll(close);
 
@@ -28,6 +33,26 @@ describe("scheduled data retention", () => {
     await db.insert(rateLimits).values([expired, boundary, active]);
     await cleanupExpiredData(db, now);
     expect(await db.select().from(rateLimits)).toEqual([active]);
+  });
+
+  it("takes the submit lock before pruning rate limits, so a submission at the day boundary cannot deadlock it", async () => {
+    stubUploadEnv();
+    const ip = "198.51.100.7";
+    // Gönderim gün bitmeden başladı; temizlik gün döndüğünde bu sayacı süresi dolmuş sayar.
+    const submittedAt = ago(1);
+    await consumeRateLimit(db, "submit", ip, submittedAt);
+
+    let cleanup: Promise<PromiseSettledResult<void>[]> | undefined;
+    await db.transaction(async (tx) => {
+      await lockSubmissions(tx);
+      cleanup = Promise.allSettled([cleanupExpiredData(db, now)]);
+      await waitFor(async () => await advisoryWaiters(db) > 0);
+      // Kilitte bekleyen temizlik sayaca dokunmamış olmalı; dokunduysa bu upsert deadlock olur.
+      await consumeRateLimit(tx, "submit", ip, submittedAt);
+    });
+
+    expect(await cleanup).toEqual([{ status: "fulfilled", value: undefined }]);
+    expect(await db.select().from(rateLimits)).toEqual([]);
   });
 
   it("forgets used ALTCHA signatures once their challenge has expired", async () => {

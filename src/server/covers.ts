@@ -7,6 +7,7 @@ import { isMockExternalEnabled } from "./config";
 import { sha256 } from "./crypto";
 import { recordEvent } from "./events";
 import { logError } from "./log";
+import { lockSubmissions } from "./submit-lock";
 import { KeyedTaskQueue } from "./task-queue";
 import {
   MAX_COVER_BYTES, artists, coverImages, submissionArtists, submissionTracks, tracks,
@@ -252,7 +253,8 @@ export async function readCover(db: Pick<Db, "select">, id: string): Promise<Sto
   return row ?? null;
 }
 
-const COVER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Bizim ürettiğimiz kapak kimliği (`gen_random_uuid()`); başka biçim aranmaz. */
+export const COVER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Bir `id`'nin baytları hiç değişmez (satır yalnızca eklenir), bu yüzden bir yıl `immutable`. */
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
@@ -269,14 +271,20 @@ function emptyResponse(status: 404 | 503): Response {
 }
 
 /**
- * `/kapak/<id>` yanıtı. Yalnızca kendi kimliğimizle arar; biçimsiz veya bilinmeyen
- * kimlik 404, veritabanı hatası 503 (ayrıntısız) döner. ETag baytların SHA-256'sıdır.
+ * Saklı bir görselin yanıtı (`/kapak/<id>` ve `/kapak/onizleme/<id>`). Yalnızca kendi
+ * kimliğimizle arar; biçimsiz veya bilinmeyen kimlik 404, veritabanı hatası 503
+ * (ayrıntısız) döner. ETag baytların SHA-256'sıdır; `If-None-Match` eşleşirse 304.
  */
-export async function coverResponse(getDatabase: () => Pick<Db, "select">, id: string, ifNoneMatch: string | null): Promise<Response> {
+export async function storedImageResponse(
+  read: (id: string) => Promise<StoredCover | null>,
+  id: string,
+  ifNoneMatch: string | null,
+  cacheControl: string,
+): Promise<Response> {
   if (!COVER_ID.test(id)) return emptyResponse(404);
   let cover: StoredCover | null;
   try {
-    cover = await readCover(getDatabase(), id);
+    cover = await read(id);
   } catch (error) {
     logError("cover_read_failed", error);
     return emptyResponse(503);
@@ -284,12 +292,17 @@ export async function coverResponse(getDatabase: () => Pick<Db, "select">, id: s
   if (!cover) return emptyResponse(404);
 
   const etag = `"${cover.sha256.toString("base64url")}"`;
-  const headers = { "Cache-Control": IMMUTABLE, ETag: etag, "Cross-Origin-Resource-Policy": "same-origin" };
+  const headers = { "Cache-Control": cacheControl, ETag: etag, "Cross-Origin-Resource-Policy": "same-origin" };
   if (matchesEtag(ifNoneMatch, etag)) return new Response(null, { status: 304, headers });
   return new Response(new Uint8Array(cover.bytes), {
     status: 200,
     headers: { ...headers, "Content-Type": cover.contentType, "Content-Length": String(cover.bytes.length) },
   });
+}
+
+/** `/kapak/<id>` yanıtı (`cover_images`); bkz. `storedImageResponse`. */
+export async function coverResponse(getDatabase: () => Pick<Db, "select">, id: string, ifNoneMatch: string | null): Promise<Response> {
+  return storedImageResponse((coverId) => readCover(getDatabase(), coverId), id, ifNoneMatch, IMMUTABLE);
 }
 
 export interface CoverTarget {
@@ -396,7 +409,7 @@ async function hasStoredCover(db: Pick<Db, "select">, target: Pick<CoverTarget, 
 }
 
 /** Tek hedef: sırası gelince hâlâ eksikse indirir ve saklar. Asla fırlatmaz. */
-async function runCoverJob(db: CoverDb, fetcher: CoverFetcher, target: CoverTarget, now: Date): Promise<CoverJobOutcome> {
+export async function runCoverJob(db: CoverDb, fetcher: CoverFetcher, target: CoverTarget, now: Date): Promise<CoverJobOutcome> {
   try {
     // Sırada beklerken başka bir iş (veya backfill) saklamış olabilir.
     if (await hasStoredCover(db, target)) return "skipped";
@@ -486,8 +499,20 @@ export async function backfillCovers(db: Db, fetcher: CoverFetcher, now: Date): 
   return { ...summary, targets: targets.length };
 }
 
-/** Saklama ve panel silme: hiçbir gönderimin başvurmadığı kapakları siler; silinen kapak sayısını döner. */
-export async function pruneUnreferencedCovers(db: Pick<Db, "delete">): Promise<number> {
+/**
+ * Saklama ve panel silme: hiçbir gönderimin başvurmadığı kapakları siler; silinen
+ * kapak sayısını döner. Bir transaction içinde çağrılmalıdır.
+ *
+ * Silmeden önce gönderim kilidi (`lockSubmissions`) alınır. Kilitsiz hâlde şu yarış
+ * olur: gönderim transaction'ı kapağı zaten saklı bir sanatçıya sıra eklerken (henüz
+ * commit edilmemiş) budama `not exists` ile sırayı görmez ve kapağı siler; gönderim
+ * commit edip kapak senkronunda (`syncSubmissionCovers`) silinmesi henüz commit
+ * edilmemiş satırı hâlâ görür, indirmeyi atlar; sonra budama commit eder ve gönderim
+ * kapaksız kalır. Kilitle budama ya gönderimden önce biter (gönderimin senkronu eksik
+ * kapağı indirir) ya da gönderim commit edildikten sonra başlar (sırayı görür, silmez).
+ */
+export async function pruneUnreferencedCovers(db: Pick<Db, "execute" | "delete">): Promise<number> {
+  await lockSubmissions(db);
   const removed = await db.delete(coverImages).where(sql`
     (${coverImages.kind} = 'artist' and not exists (
       select 1 from ${submissionArtists} where ${submissionArtists.artistId} = ${coverImages.refId}))

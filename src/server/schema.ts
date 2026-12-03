@@ -178,6 +178,36 @@ export const coverImages = pgTable("cover_images", {
 ]);
 
 /**
+ * Kontrol ekranı önizlemesi için geçici kapak önbelleği. Yerel katalogda olmayan,
+ * Spotify'da bulunan sanatçı/şarkının kapağı burada tutulur; önizleme hiçbir zaman
+ * `artists` / `tracks` satırı yaratmaz (katalogu yalnızca gönderim büyütür).
+ *
+ * Anahtar `(kind, spotify_id)`; tarayıcı yalnızca rastgele `id` ile
+ * `/kapak/onizleme/<id>` yolunu görür, Spotify kimliği veya adresi istemciye gitmez.
+ * Süresi dolan (`expires_at`) satır sunulmaz ve saatlik saklama işinde silinir.
+ * Süresi dolmuş satır yenilenirken yeni `id` alır; aynı `id` hep aynı bayttır.
+ * Bayt kısıtları `cover_images` ile aynıdır.
+ */
+export const coverPreviews = pgTable("cover_previews", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  kind: text("kind", { enum: coverKinds }).notNull(),
+  spotifyId: text("spotify_id").notNull(),
+  contentType: text("content_type", { enum: coverContentTypes }).notNull(),
+  bytes: bytea("bytes").notNull(),
+  sha256: bytea("sha256").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [
+  unique("cover_previews_kind_spotify_id_unique").on(table.kind, table.spotifyId),
+  check("cover_previews_kind_values", sql`${table.kind} in ('artist', 'track')`),
+  check("cover_previews_content_type_values", sql`${table.contentType} in ('image/jpeg', 'image/png', 'image/webp')`),
+  check("cover_previews_bytes_size", sql`octet_length(${table.bytes}) between 1 and ${sql.raw(String(MAX_COVER_BYTES))}`),
+  check("cover_previews_sha256_length", sql`octet_length(${table.sha256}) = 32`),
+  check("cover_previews_spotify_id_length", sql`char_length(${table.spotifyId}) between 1 and 64`),
+  index("cover_previews_expires_at_idx").on(table.expiresAt),
+]);
+
+/**
  * Kullanılmış ALTCHA meydan okumaları (tekrar oynatma koruması). Anahtar imzanın
  * SHA-256 özetidir; satır meydan okumanın süresi dolunca saklama işinde silinir.
  */

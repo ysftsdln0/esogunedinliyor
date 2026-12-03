@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, type FormEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
 import * as ui from "@/components/upload/ui";
+import { useCoverPreview } from "@/components/upload/useCoverPreview";
 import { formatNumber } from "@/lib/format";
 import type { FieldConfidence, OcrDraft } from "@/lib/ocr/types";
 import {
@@ -203,6 +204,51 @@ function rowFrame({
   return "border border-cream/12 bg-night-deep/40";
 }
 
+/**
+ * Satır kapağı. Gerçek kapak (`/kapak/<id>`) önce arka planda yüklenir; yüklenene
+ * kadar ve yüklenemezse desenli kapak kalır, böylece görsel gelirken titreme veya
+ * boyut değişimi olmaz. Ad zaten yanındaki alanda yazılı olduğu için dekoratiftir.
+ */
+function ReviewCover({
+  name,
+  imageUrl,
+  kind,
+  className,
+}: {
+  name: string;
+  imageUrl: string | undefined;
+  kind: "artist" | "track";
+  className: string;
+}) {
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!imageUrl) return;
+    let cancelled = false;
+    const probe = new Image();
+    probe.onload = () => {
+      if (!cancelled) setLoadedUrl(imageUrl);
+    };
+    probe.src = imageUrl;
+    return () => {
+      cancelled = true;
+      probe.onload = null;
+    };
+  }, [imageUrl]);
+
+  const shown = imageUrl && loadedUrl === imageUrl ? imageUrl : undefined;
+  return (
+    <div
+      aria-hidden="true"
+      data-testid={`review-${kind}-cover`}
+      data-cover={shown ? "real" : "pattern"}
+      className="shrink-0"
+    >
+      <CoverArt name={name} imageUrl={shown} className={className} />
+    </div>
+  );
+}
+
 function LockIcon() {
   return (
     <svg
@@ -297,6 +343,8 @@ export function ReviewStep({
 }: ReviewStepProps) {
   const fieldErrors = submitError?.fieldErrors ?? {};
   const formRef = useRef<HTMLFormElement>(null);
+  const artistNames = artists.map((artist) => artist.value);
+  const { artistCover, trackCover } = useCoverPreview(artistNames, tracks);
   const departmentOptions =
     faculties.find((f) => f.id === facultyId)?.departments ?? [];
 
@@ -780,9 +828,11 @@ export function ReviewStep({
                     <span className="w-5 shrink-0 text-center text-sm font-semibold text-cream/80 tabular-nums">
                       {index + 1}
                     </span>
-                    <CoverArt
+                    <ReviewCover
+                      kind="artist"
                       name={artist.value || `Sanatçı ${index + 1}`}
-                      className="size-8 shrink-0 rounded-lg ring-1 ring-cream/20 sm:size-9"
+                      imageUrl={artistCover(artist.value)}
+                      className="size-10 rounded-lg ring-1 ring-cream/20 sm:size-12"
                     />
                     {lockedValue !== null ? (
                       <LockedValue
@@ -843,7 +893,7 @@ export function ReviewStep({
                 {isUnread ? (
                   <div
                     id={rowError ? errorId : hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-21"
                   >
                     <FieldBadge
                       kind="unread"
@@ -859,7 +909,7 @@ export function ReviewStep({
                 ) : rowError ? (
                   <p
                     id={errorId}
-                    className={`${ui.errorText} pl-7 sm:pl-16`}
+                    className={`${ui.errorText} pl-7 sm:pl-21`}
                   >
                     <WarningTriangleIcon />
                     <span>{rowError}</span>
@@ -867,7 +917,7 @@ export function ReviewStep({
                 ) : isLow ? (
                   <div
                     id={hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-21"
                   >
                     <FieldBadge kind="low" label="Kontrol et" />
                     <span>Okuma kesin değil — görselle karşılaştır.</span>
@@ -875,7 +925,7 @@ export function ReviewStep({
                 ) : isRequiredBlank ? (
                   <div
                     id={hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
+                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-21"
                   >
                     <FieldBadge
                       kind="missing"
@@ -965,6 +1015,14 @@ export function ReviewStep({
                     low: isLow,
                   })}`}
                 >
+                  <div className="flex gap-3">
+                    <ReviewCover
+                      kind="track"
+                      name={track.title || `Şarkı ${index + 1}`}
+                      imageUrl={trackCover(track.title, track.artist)}
+                      className="size-14 rounded-lg ring-1 ring-cream/20 sm:size-16"
+                    />
+                    <div className="min-w-0 flex-1 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-cream/80 tabular-nums">
@@ -1099,11 +1157,13 @@ export function ReviewStep({
                       )}
                     </div>
                   </div>
+                    </div>
+                  </div>
 
                   {(needsArtist || isUnread || isLow) && !artistErr && !titleErr && (
                     <p
                       id={trackHintId}
-                      className={ui.hint}
+                      className={`${ui.hint} sm:pl-19`}
                     >
                       {isUnread
                         ? mustFill

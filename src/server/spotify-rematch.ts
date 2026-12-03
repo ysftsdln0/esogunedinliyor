@@ -8,6 +8,7 @@ import { logError } from "./log";
 import { normalizeName } from "./normalize";
 import { artists, submissionArtists, submissionTracks, tracks } from "./schema";
 import type { MusicCatalog } from "./spotify";
+import { SUBMIT_LOCK } from "./submit-lock";
 
 /**
  * Spotify anahtarları yokken yazılmış sanatçı/şarkı satırları `spotify_id` ve
@@ -21,9 +22,6 @@ import type { MusicCatalog } from "./spotify";
 
 /** Spotify art arda bu kadar kez yanıt vermezse eşleştirme durur (yanlış anahtar, kesinti). */
 export const REMATCH_MAX_CONSECUTIVE_ERRORS = 5;
-
-/** Gönderim akışının kilidi (`submitWrappedCore`); aynı `spotify_id` iki satıra yazılamasın. */
-const SUBMIT_LOCK = sql`select pg_advisory_xact_lock(hashtext('esoguwrapped:submit'))`;
 
 export interface RematchSummary {
   candidates: number;
@@ -112,6 +110,7 @@ async function writeMatch(
 ): Promise<"matched" | "conflict"> {
   try {
     return await db.transaction(async (tx) => {
+      // Gönderim akışının kilidi: aynı `spotify_id` iki satıra yazılamasın.
       await tx.execute(SUBMIT_LOCK);
       const [taken] = await tx.select({ id: table.id }).from(table)
         .where(and(eq(table.spotifyId, match.spotifyId), ne(table.id, id))).limit(1);

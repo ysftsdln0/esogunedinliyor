@@ -16,8 +16,8 @@ const isDev = process.env.NODE_ENV === "development";
  * betiği paketle aynı origin'den gelir, proof-of-work `blob:` worker'larında
  * çözülür, meydan okuma bir Server Action ile alınır.
  *
- * Kapak görselleri Spotify'dan değil, aynı origin'deki `/kapak/<id>` yolundan gelir
- * (sunucu indirip saklar); `html-to-image` paylaşım görseli için onları da aynı
+ * Kapak görselleri Spotify'dan değil, aynı origin'deki `/kapak/<id>` (kontrol ekranı
+ * önizlemesinde `/kapak/onizleme/<id>`) yolundan gelir (sunucu indirip saklar); `html-to-image` paylaşım görseli için onları da aynı
  * origin'den `fetch` eder. Bu yüzden `img-src` / `connect-src` Spotify alanı içermez.
  */
 const contentSecurityPolicy = [

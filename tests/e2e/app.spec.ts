@@ -276,6 +276,122 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(submitButton).toBeEnabled();
   });
 
+  test("/yukle kontrol ekranı sanatçı ve şarkı satırlarında aynı origin /kapak/onizleme/ kapaklarını gösterir", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      extraHTTPHeaders: { "x-real-ip": "203.0.113.70" },
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    // Yerel katalogda olmayan adlar: kalıcı satır yaratılmaz, 24 saatlik önizleme kapağı döner.
+    const coverPath = /^\/kapak\/onizleme\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    const previewRequests: string[] = [];
+    const foreignHosts = new Set<string>();
+    const appOrigin = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:3100").origin;
+    page.on("request", (request: Request) => {
+      const url = new URL(request.url());
+      if (url.protocol.startsWith("http") && url.origin !== appOrigin) foreignHosts.add(url.host);
+      if (url.pathname === "/api/kapak-onizleme") previewRequests.push(request.postData() ?? "");
+    });
+
+    await goToManualEntry(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
+    const artistCovers = page.getByTestId("review-artist-cover");
+    const trackCovers = page.getByTestId("review-track-cover");
+
+    // Ad yokken desenli kapak; ad yazılınca (debounce sonrası) gerçek kapak.
+    await expect(artistCovers.first()).toHaveAttribute("data-cover", "pattern");
+    await page.getByLabel("1. sanatçı", { exact: true }).fill("E2E Kapak Bir");
+    await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
+    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Kapak İki");
+    await page.getByRole("button", { name: "+ Şarkı ekle" }).click();
+    await page.getByLabel("1. şarkı adı").fill("E2E Kapak Şarkısı");
+    await page.getByLabel("1. şarkının sanatçısı").fill("E2E Kapak Bir");
+
+    for (const cover of [artistCovers.nth(0), artistCovers.nth(1), trackCovers.nth(0)]) {
+      await expect(cover).toHaveAttribute("data-cover", "real");
+      await expect(cover).toHaveAttribute("aria-hidden", "true");
+      const image = cover.locator("img");
+      await expect(image).toHaveAttribute("src", coverPath);
+      await expect(image).toHaveAttribute("alt", "");
+      expect(await image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+    }
+    const firstArtistSrc = await artistCovers.nth(0).locator("img").getAttribute("src");
+    const secondArtistSrc = await artistCovers.nth(1).locator("img").getAttribute("src");
+    expect(firstArtistSrc).not.toBe(secondArtistSrc);
+    // Gövde yalnızca ad taşır; adres yok.
+    for (const body of previewRequests) expect(body).not.toMatch(/https?:|scdn/);
+
+    // Sıra değişince yeni istek gitmez, kapaklar satırla birlikte taşınır.
+    const requestsBeforeMove = previewRequests.length;
+    await page.getByRole("button", { name: "1. sanatçıyı aşağı taşı" }).click();
+    await expect(artistCovers.nth(0).locator("img")).toHaveAttribute("src", secondArtistSrc ?? "");
+    await expect(artistCovers.nth(1).locator("img")).toHaveAttribute("src", firstArtistSrc ?? "");
+    await page.waitForTimeout(900);
+    expect(previewRequests.length).toBe(requestsBeforeMove);
+
+    // 390 px: şarkı kapağı alanların solunda kalır, alanlar alt alta dizilir.
+    const trackCoverBox = await trackCovers.nth(0).boundingBox();
+    const titleBox = await page.getByLabel("1. şarkı adı").boundingBox();
+    const artistBox = await page.getByLabel("1. şarkının sanatçısı").boundingBox();
+    if (!trackCoverBox || !titleBox || !artistBox) throw new Error("kapak veya alan görünmüyor");
+    expect(trackCoverBox.x + trackCoverBox.width).toBeLessThanOrEqual(titleBox.x);
+    expect(artistBox.y).toBeGreaterThan(titleBox.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    expect([...foreignHosts]).toEqual([]);
+    await context.close();
+  });
+
+  test("/yukle kontrol ekranı başarısız kapak önizlemesini bir kez yeniden dener, sonra vazgeçer", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      extraHTTPHeaders: { "x-real-ip": "203.0.113.71" },
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    const calls: { at: number; artists: string[] }[] = [];
+    // İlk istek sunucu meşgul/hız sınırı gibi başarısız; "E2E Yeniden" ikinci denemede bulunur,
+    // "E2E Hiç Yok" her seferinde `null` döner.
+    await page.route("**/api/kapak-onizleme", async (route) => {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { artists?: string[] };
+      calls.push({ at: Date.now(), artists: body.artists ?? [] });
+      if (calls.length === 1) {
+        await route.fulfill({ status: 503, json: { artists: [], tracks: [] } });
+        return;
+      }
+      const response = await route.fetch();
+      const json = (await response.json()) as { artists: (string | null)[]; tracks: (string | null)[] };
+      const artists = (body.artists ?? []).map((name, index) => (name === "E2E Hiç Yok" ? null : json.artists[index] ?? null));
+      await route.fulfill({ response, json: { ...json, artists } });
+    });
+
+    await goToManualEntry(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
+    const artistCovers = page.getByTestId("review-artist-cover");
+    await page.getByLabel("1. sanatçı", { exact: true }).fill("E2E Yeniden");
+    await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
+    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Hiç Yok");
+
+    await expect(artistCovers.nth(0)).toHaveAttribute("data-cover", "real", { timeout: 10_000 });
+    await expect(artistCovers.nth(0).locator("img")).toHaveAttribute("src", /^\/kapak\/onizleme\//);
+    // İlk deneme 503 aldı; yeniden deneme ~3 sn geri çekilmeyle gelir.
+    const retried = calls.filter(({ artists }) => artists.includes("E2E Yeniden"));
+    expect(retried).toHaveLength(2);
+    expect(retried[1].at - retried[0].at).toBeGreaterThanOrEqual(2_500);
+
+    // "E2E Hiç Yok": ilk deneme + bir yeniden deneme; sonra ad değişene kadar sorulmaz.
+    await expect.poll(() => calls.filter(({ artists }) => artists.includes("E2E Hiç Yok")).length, { timeout: 10_000 }).toBe(2);
+    await page.waitForTimeout(4_500);
+    expect(calls.filter(({ artists }) => artists.includes("E2E Hiç Yok"))).toHaveLength(2);
+    await expect(artistCovers.nth(1)).toHaveAttribute("data-cover", "pattern");
+
+    // Ad değişince yeni ad yeniden sorulur.
+    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Artık Var");
+    await expect(artistCovers.nth(1)).toHaveAttribute("data-cover", "real", { timeout: 10_000 });
+    await context.close();
+  });
+
   test("/yukle elle giriş mutlu yolu, /sen/[token], tekrar gönderim ve kopya içerik reddi", async ({
     browser,
   }) => {

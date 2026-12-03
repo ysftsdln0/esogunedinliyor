@@ -71,6 +71,13 @@
       "when": 1796251179103,
       "tag": "0009_submission_deleted_event",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796253984118,
+      "tag": "0010_cover_previews",
+      "breakpoints": true
     }
   ]
 }

@@ -95,3 +95,23 @@ function botChallengeLimiter(): TokenBucketLimiter {
 export function takeBotChallengeToken(ip: string, nowMs: number, limiter = botChallengeLimiter()): TokenBucketDecision {
   return limiter.take(hmac("bot-challenge-limit", ip).toString("base64url"), nowMs);
 }
+
+/**
+ * Kapak önizlemesinde IP başına ani yük sınırı: dakikada 20 istek, 20'lik ani yük.
+ * İstemci düzenleme durunca (500 ms) tek istek atar; tek öğrenci bunu nadiren aşar.
+ * Saatlik ad bütçesi (`RATE_LIMITS.cover_preview`) ayrıca veritabanında tutulur.
+ * Konu `rateLimitSubject` çıktısıdır (IPv6'da /64).
+ */
+export const COVER_PREVIEW_BURST: TokenBucketOptions = { capacity: 20, refillPerMinute: 20, maxKeys: 10_000 };
+
+const globalPreviewLimits = globalThis as typeof globalThis & { wrappedCoverPreviewLimiter?: TokenBucketLimiter };
+
+export function coverPreviewBurstLimiter(): TokenBucketLimiter {
+  globalPreviewLimits.wrappedCoverPreviewLimiter ??= new TokenBucketLimiter(COVER_PREVIEW_BURST);
+  return globalPreviewLimits.wrappedCoverPreviewLimiter;
+}
+
+/** Ham IP bellekte de tutulmaz; anahtar `HMAC(konu)`'dur. */
+export function takeCoverPreviewToken(subject: string, nowMs: number, limiter = coverPreviewBurstLimiter()): TokenBucketDecision {
+  return limiter.take(hmac("cover-preview-burst", subject).toString("base64url"), nowMs);
+}

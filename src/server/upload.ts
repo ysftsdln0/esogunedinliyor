@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   CLASS_YEARS, ENTRY_METHODS, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES, MAX_NAME_LENGTH, MAX_OCR_CORRECTIONS,
@@ -22,6 +22,7 @@ import { consumeRateLimit, peekRateLimit, type RateLimitBucket, type RateLimitCa
 import { departments, faculties, submissionArtists, submissionTracks, submissions } from "./schema";
 import type { MusicCatalog } from "./spotify";
 import { computePersonalStats } from "./stats";
+import { lockSubmissions } from "./submit-lock";
 import type { BotCheckVerifier } from "./bot-check";
 
 /** Bu dakikanın üstü veya aynı öğelerden oluşan listeler istatistiğe girmez (`flagged`). */
@@ -39,7 +40,8 @@ export function cardPathFor(token: string): string {
 // Doğrulama
 // ---------------------------------------------------------------------------
 
-const name = z.string()
+/** Sanatçı/şarkı adı alanı; kapak önizlemesi (`cover-preview.ts`) de aynı kuralı kullanır. */
+export const nameSchema = z.string()
   .transform((value) => value.replace(/\s+/g, " ").trim())
   .pipe(z.string()
     .min(1, "Bu alan boş olamaz.")
@@ -65,10 +67,10 @@ export const submitSchema = z.object({
     .min(1, "Bölüm seç.")
     .max(MAX_DEPARTMENT_ID_LENGTH, "Geçerli bir bölüm seç."),
   classYear: z.enum(classYearValues, { error: "Geçerli bir sınıf seç." }).nullable(),
-  topArtists: z.array(name)
+  topArtists: z.array(nameSchema)
     .min(1, "En az bir sanatçı gir.")
     .max(MAX_LIST_ITEMS, `En fazla ${MAX_LIST_ITEMS} sanatçı girebilirsin.`),
-  topTracks: z.array(z.object({ title: name, artist: name }))
+  topTracks: z.array(z.object({ title: nameSchema, artist: nameSchema }))
     .max(MAX_LIST_ITEMS, `En fazla ${MAX_LIST_ITEMS} şarkı girebilirsin.`),
   minutes: z.number({ error: "Dakikayı sayı olarak gir." })
     .int("Dakika tam sayı olmalı.")
@@ -209,7 +211,7 @@ export type SubmitOutcome = { result: SubmitResult; issuedToken: string | null }
 export const COVER_WAIT_BUDGET_MS = 1_500;
 
 /** `work` bitene veya `budgetMs` dolana kadar bekler; `work`'ü iptal etmez. */
-async function waitAtMost(work: Promise<unknown>, budgetMs: number): Promise<void> {
+export async function waitAtMost(work: Promise<unknown>, budgetMs: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     work,
@@ -299,7 +301,7 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   try {
     written = await db.transaction(async (tx) => {
       // Aynı yeni sanatçı/şarkının iki eşzamanlı gönderimde iki kez yaratılmaması için gönderimler sıralanır.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('esoguwrapped:submit'))`);
+      await lockSubmissions(tx);
 
       const artistIds: string[] = [];
       for (const artistPlan of plan.artists) artistIds.push(await ensureArtist(tx, artistPlan));
