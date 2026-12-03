@@ -55,6 +55,7 @@ import {
 import {
   canAddListRows,
   canRemoveTrackRow,
+  hasAnyReadValue,
   isUnreadArtistSlot,
   isUnreadGapRow,
   isUnreadTrackSlot,
@@ -517,7 +518,8 @@ export function UploadFlow({
         }
       });
 
-      if (draft.recognizedCards.length === 0) {
+      // Kart tanınsa da (ör. bulanık görsel) hiçbir değer okunmadıysa 3. adım açılmaz.
+      if (!hasAnyReadValue(draft)) {
         setOcrError({ code: "nothing_read", message: NOTHING_READ_ERROR, retryable: true });
         return;
       }

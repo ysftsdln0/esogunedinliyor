@@ -204,6 +204,15 @@ export function readSections(draft: OcrDraft | null): ReadSections {
   };
 }
 
+/**
+ * Taslakta görselden okunan en az bir değer (sanatçı, şarkı adı ya da sanatçısı, dakika,
+ * tür) var mı? Yoksa 3. adım açılmaz; öğrenci 2. adımda `nothing_read` hatasını görür.
+ */
+export function hasAnyReadValue(draft: OcrDraft | null): boolean {
+  const sections = readSections(draft);
+  return sections.artists || sections.tracks || sections.minutes || sections.genre;
+}
+
 /** Sanatçı bölümü okunmadığında gösterilen ve gönderimi engelleyen mesaj. */
 export const ARTISTS_UNREAD_ERROR =
   "Sanatçılar okunamadı. Özet ya da Top 5 sanatçı kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
