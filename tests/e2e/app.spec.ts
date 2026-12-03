@@ -1547,6 +1547,70 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page).toHaveURL(/\/panel\/giris$/);
   });
 
+  test("/panel eski sekmede işaretleme yapılırsa tek yenileme uyarısı görünür kalır ve odağı alır", async ({
+    page,
+  }) => {
+    await page.goto("/panel/giris");
+    await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Giriş yap" }).click();
+    await expect(page).toHaveURL(/\/panel$/);
+    // İlk liste yüklemesi taklitten önce biter (yalnız yöneticinin işlemleri eski sekmeye düşer).
+    await expect(page.locator('section[aria-labelledby="submissions-heading"] [aria-busy="false"]')).toBeVisible();
+
+    // Yayından sonra sunucu eski action kimliğini tanımaz: Next `409` + `x-nextjs-action-not-found: 1`
+    // döndürür. İşaretleme (`setFlagged`: submissionId + flagged) ve gönderim listesi
+    // (`listSubmissions`: pageSize) action'ları taklit edilir.
+    let staleFlags = 0;
+    let staleLists = 0;
+    await page.route("**/panel", async (route) => {
+      const request = route.request();
+      const body = request.postData() ?? "";
+      const isFlag = body.includes('"submissionId"') && body.includes('"flagged"');
+      const isList = body.includes('"pageSize"');
+      if (request.method() !== "POST" || !request.headers()["next-action"] || !(isFlag || isList)) {
+        await route.fallback();
+        return;
+      }
+      if (isFlag) staleFlags += 1;
+      else staleLists += 1;
+      await route.fulfill({
+        status: 409,
+        headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" },
+        body: "Server Action unavailable.",
+      });
+    });
+
+    // "Son 50 gönderim" sayfanın altında; uyarı yine de görünür olmalı.
+    const row = page.locator("tbody tr[data-submission-id]").filter({ hasText: "Normal" }).first();
+    await row.scrollIntoViewIfNeeded();
+    await row.getByRole("button", { name: "İşaretle" }).click();
+
+    const notice = page.getByTestId("stale-deploy-notice");
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toHaveText(/Site güncellendi\. Devam etmek için sayfayı yenile\./);
+    await expect(notice).toBeInViewport();
+    await expect(notice.getByRole("button", { name: "Sayfayı yenile" })).toBeFocused();
+    await expect(row.getByText("Normal")).toBeVisible();
+    expect(staleFlags).toBe(1);
+
+    // Uyarı başlıkla birlikte yapışık: sayfanın en altında da görünür.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(notice).toBeInViewport();
+
+    // Gönderim listesi de eski sekmeyi bildirir: ikinci uyarı çıkmaz, liste kısa not gösterir.
+    await page.getByRole("search", { name: "Gönderim ara" }).getByRole("button", { name: "Ara" }).click();
+    await expect(page.getByTestId("submissions-stale")).toBeVisible();
+    await expect(page.getByTestId("stale-deploy-notice")).toHaveCount(1);
+    await expect(notice.getByRole("button", { name: "Sayfayı yenile" })).toBeFocused();
+    expect(staleLists).toBe(1);
+
+    // "Sayfayı yenile" sayfayı yeniden yükler; uyarı kalkar.
+    await page.unroute("**/panel");
+    await notice.getByRole("button", { name: "Sayfayı yenile" }).click();
+    await expect(page.getByText("Toplam gönderim")).toBeVisible();
+    await expect(page.getByTestId("stale-deploy-notice")).toHaveCount(0);
+  });
+
   test("/panel gönderimi /sen linkiyle bulur, onay diyaloğuyla kalıcı siler ve kart 404 olur", async ({
     browser,
     page,
