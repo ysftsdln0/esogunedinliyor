@@ -21,14 +21,29 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
    - Albüm, podcast, Spotify for Artists, dinleme yaşı gibi kartlar hiçbir değer üretmez.
    - Uygulama içi arayüz yazıları (saat, "Özetine tekrar göz at", "Diğer hikaye"…) ve görselin sağ/sol
      kenarına değen komşu kart parçaları değer sayılmaz.
+   - Düşük güven gerekçeleri alan kaynağında (`FieldSource`) ayrı tutulur:
+     - `rankInferred`: sıra rakamı okunamadı ya da gürültülü, sıra satır aralığından çıkarıldı;
+     - `layoutLow`: diğer tüm yerleşim belirsizlikleri (kapak sütunu örtüşmesi, aynı sıra için rakip
+       aday ya da rakip liste, birden çok alt satır, tek kartta eş boy aday, gürültülü dakika rakamı).
    - Sıra rakamı satır konumundan doğrulanır; satır aralığından çıkarılan sıra düşük güvenlidir.
-     Rakam kırpması üç kez okunur: beyaz listeli Tesseract (`12345`), beyaz listesiz Tesseract
-     (PSM 10) ve Paddle. Sıra yalnız beyaz listeli okuma beklenen rakamı verir **ve** bağımsız
-     okumalardan biri (Paddle ya da beyaz listesiz okuma) aynı rakamı okursa doğrulanır
-     (`isRankDigitConfirmed`); beyaz listenin bir lekeyi rakama zorlaması tek başına yetmez.
+     Rakam kırpması beyaz listeli Tesseract (`12345`) ve Paddle ile okunur. Sıra yalnız beyaz listeli
+     okuma beklenen rakamı verir **ve** bağımsız motor Paddle aynı tek rakamı okursa doğrulanır
+     (`rankDigitVerdict` → `confirmed`). Beyaz listesiz Tesseract okuması (PSM 10) aynı motorun aynı
+     görüntüsüdür, bağımsız kanıt sayılmaz: yalnız Paddle yüklenemediğinde yapılır ve en fazla `weak`
+     verir; alan düşük güvenli kalır.
+   - Doğrulama **yalnız** `rankInferred` gerekçesini kaldırır. `layoutLow` hiçbir okumayla kalkmaz: örneğin
+     sırası çıkarılmış ve kapak kırıntısına değen satır, rakam doğrulansa da düşük güvenlidir.
    - Şarkı listesinde başlık ya da sanatçı satırı kapak sütununa değiyorsa (kapak kırıntısı kelimesi
      kırpıldıysa, metin sıra sütununa bir satır yüksekliğinden yakın başlıyorsa ya da kapak
-     bölgesinde bir satır yüksekliği içinde biten bir parça varsa) satır `structuralLow` olur.
+     bölgesinde bir satır yüksekliği içinde biten bir parça varsa) satır `layoutLow` olur.
+   - **Sütun sınırı.** İki sütunlu özet kartında (aynı bantta iki başlık) sol sütun alanlarının sağ
+     sınırı, sağ sütunun sol kenarıdır (başlığın ya da satırlarının, ör. sıra rakamının, en soldaki x'i)
+     eksi küçük bir pay (`max(3 px, 0,12 × satır yüksekliği)`); sağ sütun alanlarının sol sınırı da
+     aynı kenardır. Yeniden okuma kırpması, yoklama bölgesi ve genişletme bu sınırı geçmez.
+   - **Ortadaki sıra belirteci.** Değerin içinde, iki kelimenin arasında tek başına duran 1–5 rakamı
+     (`2`, `2.`, `#2`) iki sütunun birleşmiş satırının izidir (`hasInteriorRankToken`): sayfa değerinde
+     ya da kırpma okumasında olsun alan yüksek güvenli olamaz. Değer yeniden yazılmaz. Kenardaki rakam
+     (`… 5`) bu kurala girmez.
    - Dakika yalnız dakika bağlamından alınır (sanatçıya özel dakika, dinleyici sayısı vb. alınmaz).
      Başlık satırının kendisi sanatçıya özel dakikaysa ("… birlikte … dakika") bölüm atlanır.
      Türkçe binlik ayracı `.` desteklenir.
@@ -43,9 +58,10 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
 
    İki okuma karakter düzeyinde hizalanır ve piksel kanıtıyla birleştirilir (aşağıda "Piksel
    kuralları"). `high` yalnız iki motor ve pikseller uzlaşırsa, kırpma satırdaki metnin tamamını
-   kapsıyorsa ("Metin açıklığı") ve düzen kesinse verilir. Kırpma başka bir satırı gösteriyorsa ya da
-   kenarda sayfa değerinde olmayan bir rakam/simge varsa (ör. sıra rakamına taşma) sayfa değeri
-   düşük güvenle korunur. Dakikada iki motorun da aynı tek sayıyı okuması gerekir.
+   kapsıyorsa ("Metin açıklığı") ve düzen kesinse (`rankInferred` ve `layoutLow` yok) verilir. Kırpma
+   başka bir satırı gösteriyorsa ya da kenarda sayfa değerinde olmayan bir rakam/simge varsa (ör. sıra
+   rakamına taşma) sayfa değeri düşük güvenle korunur. Dakikada iki motorun da aynı tek sayıyı okuması
+   gerekir.
 4. **Yedek:** onnxruntime-web ya da Paddle modeli yüklenemezse hata gösterilmez; yeniden okuma
    yalnız Tesseract ile yapılır ve tüm alanlar düşük güvenli kalır.
 
@@ -69,24 +85,34 @@ Sunucuya yalnızca kullanıcının "Kontrol et" ekranında onayladığı metin g
   işaretli harflerde gövde kendi boy sınıfına uyar ve üstünde boşluk vardır. Ayrıca iki motorun
   kutusu aynı gövdeye düşmelidir. Kesin olmayan yoklukta temel harf düşük güvenle, doğrulanamayan
   işarette işaretli harf düşük güvenle kalır.
+- **Kaynaşmış gövde.** `c/s` gövdesi kendi boy sınıfının (küçük harfte x-yüksekliği, büyük harfte büyük
+  harf boyu) 1,3 katından genişse birden çok harfin kaynaşmasıdır (ör. "sy"): taban çizgisinin altındaki
+  mürekkep komşu harfin alt uzantısı olabilir, çengel bu harfe yüklenmez ve test karar vermez.
 - **Boşluk** mürekkep aralığı ölçülerek korunur ya da atılır. Çelişen bloklar her zaman düşük
   güvenlidir.
 
 ### Metin açıklığı (`span-check.ts`, `refine.ts`)
 
 Sayfa geçişi bir kelimeyi düşürmüş olabilir (ör. iki kelimelik bir addan yalnız ikincisi). Bu yüzden
-kırpmanın iki yanında bir satır yüksekliği genişliğinde bir **yoklama bölgesi** de mürekkep
-bileşenlerine ayrılır. Yoklama, sıra sütunu ve kapak gibi komşu sütunlara taşmaz (alanın yatay
-sınırları, `HorizontalBounds`).
+kırpmanın iki yanında 1,5 satır yüksekliği genişliğinde bir **yoklama bölgesi** de mürekkep
+bileşenlerine ayrılır. Yoklama, sıra sütunu, kapak ve iki sütunlu kartta yan sütun gibi komşu
+sütunlara taşmaz (alanın yatay sınırları, `HorizontalBounds`).
 
-- Değerin harflerinden başlayarak, aralığı ≤ 0,8 × satır yüksekliği olan metin benzeri bileşenler
-  zincirlenir. Satırdan 1,25 kat uzun bileşenler (kapak kenarı) ve satır yüksekliğinin karesinin
-  1/150'sinden küçük kırıntılar zincire girmez.
+- Değerin harflerinden başlayarak, aralığı ≤ 1,0 × **kararlı harf boyu** olan metin benzeri bileşenler
+  zincirlenir. Kararlı harf boyu, gövde tepelerinin yerel taban çizgisinden yüksekliklerinden çıkan
+  büyük harf boyudur (`stableTextHeight`); alt uzantılar (g, p, y) ve satır kutusunun dikey payı onu
+  değiştirmez. Ölçülemezse 0,8 × satır kutusu yüksekliği kullanılır. Satırdan 1,25 kat uzun bileşenler
+  (kapak kenarı) ve satır yüksekliğinin karesinin 1/150'sinden küçük kırıntılar zincire girmez.
 - Zincirde iki motorun hiçbir harf kutusunun açıklamadığı mürekkep varsa ya da zincir yoklama
-  bölgesinin kenarına değiyorsa açıklık **eksiktir**.
+  bölgesinin kenarına dayanıyorsa açıklık **eksiktir**. Açık kenarda (görsel kenarı ya da yoklama
+  genişliği) "dayanmak", kenara bir zincir aralığından yakın bitmektir: kenar bir harf ya da kelime
+  arasına denk gelmiş olabilir. Bilinen sınırda (sıra sütunu, yan sütun) metin biter; orada yalnız
+  kenara değmek sayılır.
 - Eksik açıklıkta kırpma zincirin uçlarına genişletilip yeniden okunur (en çok 3 kez). Geniş okuma
-  `high` değilse, dar okumayı içermiyorsa ya da kenarında yabancı belirteç varsa değer düşük
-  güvenle kalır; aksi halde geniş okuma alınır.
+  `high` değilse, dar okumayı içermiyorsa, dar okumaya **eklediği** metinde (konumu ne olursa olsun)
+  salt rakam, sıra biçimli belirteç (`3`, `3.`, `#3`, `3Ef`) ya da tek başına simge varsa
+  (`addsRankOrSymbolToken`: yan sütunun sıra rakamı, rozet) ya da içinde sıra biçimli belirteç varsa
+  değer düşük güvenle kalır; aksi halde geniş okuma alınır.
 - Sayfa satırının güveni 50'nin altındaysa açıklık tam görünse bile tüm yoklama bölgesini kapsayan
   ikinci bir okuma aynı değeri `high` olarak vermelidir; yoksa değer düşük güvenlidir.
 - Dakika alanında eksik açıklık doğrudan düşük güven demektir (düşmüş bir rakam öbeği olabilir).
@@ -112,9 +138,10 @@ hiçbir OCR varlığı indirilmez.
 | `ocr-line-merge`, `ocr-refine`, `ocr-span-check`, `ocr-rank-digit`, `ocr-card-rules`, `ocr-parser-2026-layouts`, `ocr-parser-cover-column` | Kuralların birim testleri | Evet |
 | `ocr-runner-paddle-fallback` | Tarayıcı yolu: ORT/Paddle yüklenemezse Tesseract'la devam eder, alanlar düşük güvenli | Evet |
 | `ocr-synthetic-tr`, `ocr-e2e` | Uydurma adlı sentetik kartlar (`generate-fixtures.mjs`) | Evet |
+| `ocr-column-bleed` | Uydurma adlı iki sütunlu özet ızgaraları (`summaryGrids`): sütun aralığı 10/18/26 px, sol değerin kırpması genişletilince yan sütunun "3 Ef"i yutulmaz; iki sütunun birleşmiş satırı yüksek güvenli olmaz | Evet |
 | `ocr-real-replay` | Gerçek görsellerin kayıtlı motor okumalarını (`real-2026/recordings/`) yeniden oynatıp `real-2026/truth/` ile `===` karşılaştırır | Evet |
 | `ocr-real-acceptance` | Yerel gerçek görselleri canlı okur; yanlış `high` sıfır, exact kipi %100 | Yalnız yerelde (klasör yoksa atlanır) |
-| `ocr-real-metamorphic` | Yerel görsellerin bozulmuş kopyalarını canlı okur; yanlış `high` ve fazladan öğe sıfır | Yalnız yerelde, `npm run test:ocr-metamorphic` |
+| `ocr-real-metamorphic` | Yerel görsellerin bozulmuş kopyalarını canlı okur; yanlış `high` ve fazladan öğe sıfır | Yalnız yerelde, `npm run test:ocr-metamorphic` (5 varyant), `npm run test:ocr-metamorphic:full` (13 varyant) |
 | `tests/e2e/app.spec.ts` | Tarayıcıda gerçek OCR: `rec.onnx` ve ORT wasm aynı origin'den yüklenir, iki motorlu birleştirme en az bir alanı `high` verir, düzenleme sayımı | Evet |
 
 ### Gerçek görseller ve gizlilik
@@ -130,7 +157,9 @@ hiçbir OCR varlığı indirilmez.
 
 `npm run test:ocr-metamorphic` her yerel görselden sharp ile geçici klasörde beş bozulmuş kopya üretir
 (JPEG kalite 70, genişlik %85, genişlik %70, parlaklık +%1 / karşıtlık +%3, her kenardan %3 kırpma)
-ve tarayıcıdaki akışın aynısıyla okur. Değer boş ya da düşük güvenli kalabilir; ama yanlış bir
+ve tarayıcıdaki akışın aynısıyla okur. `npm run test:ocr-metamorphic:full` bunlara kurallar
+ayarlanırken bakılmamış sekiz ayrılmış varyant ekler (JPEG kalite 50, genişlik %60, genişlik %125,
+bulanıklık σ 0,6, WebP kalite 75, gama 1,3, soldan/sağdan %6 kırpma, 40 px kenarlık). Değer boş ya da düşük güvenli kalabilir; ama yanlış bir
 değer `high` olursa ya da fazladan öğe çıkarsa test başarısız olur. Sonunda varyant başına bir tablo
 yazar. Bütün yerel küme için birkaç dakika sürer; görseller yoksa atlanır.
 
@@ -152,8 +181,10 @@ geliştirme kısayoludur; rapor sayıları bu kip olmadan alınmalıdır.
 ## Bilinen sınırlar ve sonraki iş
 
 - ORT ana iş parçacığında çalışır (tek iş parçacığı, wasm). Alan başına ek okumalar (açıklık
-  genişletme, düşük güvenli satırın tam açıklık okuması, sıra rakamının üçlü okuması) süreyi
+  genişletme, düşük güvenli satırın tam açıklık okuması, sıra rakamının ikili okuması) süreyi
   uzatır. ORT'yi bir Web Worker'a taşımak ayrı bir iştir.
+- İki sütunun satırı birleşmişse değer bölünmez; ortadaki sıra belirteci yüzünden düşük güvenli kalır
+  (değer yanlış olabilir, insan onayı gerekir).
 - Görsel küçüldükçe (ör. %70 genişlik) daha fazla alan boş ya da düşük güvenli kalır; bu bilinçli
   tutuculuktur.
 
