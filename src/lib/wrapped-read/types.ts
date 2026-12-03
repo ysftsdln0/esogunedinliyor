@@ -77,7 +77,10 @@ export const EMPTY_READ_PAGE: ReadPage = Object.freeze({
 /**
  * Görseller arasındaki çelişki bilgisi. `mergeReadPages` çelişen değeri boşaltır;
  * kontrol ekranı zorunlu bölüm bu yüzden okunamadıysa "okunamadı" yerine çelişkiyi
- * söyler. Engelleme kuralı değişmez, yalnızca mesaj değişir.
+ * söyler; isteğe bağlı bölümün (şarkı, tür) notu da aynı şekilde çelişkiyi söyler.
+ * `*Read` alanları yalnızca bölüm okunmadığında anlam taşır: okuyan görsel varken
+ * bölüm boşsa birleştirme değeri çelişki (ya da tekrar) yüzünden atmıştır. Engelleme
+ * kuralı değişmez, yalnızca mesaj değişir.
  */
 export interface ReadConflicts {
   /**
@@ -87,9 +90,15 @@ export interface ReadConflicts {
   minutes: { image: number; value: number }[];
   /** En az bir Wrapped görselinde sanatçı adı okundu mu? */
   artistsRead: boolean;
+  /** En az bir Wrapped görselinde şarkı adı ya da şarkı sanatçısı okundu mu? */
+  tracksRead: boolean;
+  /** En az bir Wrapped görselinde top tür okundu mu? */
+  genreRead: boolean;
 }
 
 export const NO_READ_CONFLICTS: ReadConflicts = Object.freeze({
   minutes: [],
   artistsRead: false,
+  tracksRead: false,
+  genreRead: false,
 }) as ReadConflicts;

@@ -22,11 +22,10 @@ import {
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
-  GENRE_UNREAD_NOTE,
-  TRACKS_UNREAD_NOTE,
   artistsUnreadMessage,
   canAddListRows,
   canRemoveTrackRow,
+  genreUnreadNote,
   isUnreadGapRow,
   lockedArtistValue,
   lockedGenreValue,
@@ -35,6 +34,7 @@ import {
   minutesUnreadMessage,
   readSections,
   requiredUnreadMessages,
+  tracksUnreadNote,
   type PersonNameErrors,
 } from "@/lib/upload-form";
 
@@ -759,7 +759,7 @@ export function ReviewStep({
               data-testid="genre-unread"
               className={ui.hint}
             >
-              {GENRE_UNREAD_NOTE}
+              {genreUnreadNote(readConflicts)}
             </p>
           ) : fieldErrors.topGenre ? (
             <p
@@ -1001,7 +1001,7 @@ export function ReviewStep({
             data-testid="tracks-unread"
             className="rounded-2xl border border-dashed border-cream/30 px-4 py-3 text-xs text-cream/75"
           >
-            {TRACKS_UNREAD_NOTE}
+            {tracksUnreadNote(readConflicts)}
           </p>
         ) : (
           <ol className="space-y-3">

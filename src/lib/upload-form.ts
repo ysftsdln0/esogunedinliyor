@@ -238,6 +238,16 @@ export const ARTISTS_CONFLICT_ERROR =
   "Görsellerdeki sanatçı listeleri birbirini tutmuyor. Hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
 
 /**
+ * Görseller şarkı okuduğu hâlde bölüm boş kaldıysa gösterilen not; gönderimi engellemez.
+ */
+export const TRACKS_CONFLICT_NOTE =
+  "Görsellerdeki şarkı listeleri birbirini tutmuyor; şarkısız da gönderebilirsin. Eklemek için hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
+
+/** Görseller farklı tür okuduğunda gösterilen not; gönderimi engellemez. */
+export const GENRE_CONFLICT_NOTE =
+  "Görsellerde farklı tür okundu; türsüz de gönderebilirsin. Eklemek için yanlış olan görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
+
+/**
  * Görseller farklı dakika okuduğunda gösterilen ve gönderimi engelleyen mesaj; dakika
  * okuyan her görseli `#N` numarası ve okunan değeriyle sayar.
  */
@@ -256,6 +266,16 @@ export function artistsUnreadMessage(conflicts: ReadConflicts = NO_READ_CONFLICT
 /** Okunmayan dakikanın mesajı: görseller farklı dakika okuduysa hangisinin ne okuduğunu söyler. */
 export function minutesUnreadMessage(conflicts: ReadConflicts = NO_READ_CONFLICTS): string {
   return conflicts.minutes.length > 1 ? minutesConflictMessage(conflicts.minutes) : MINUTES_UNREAD_ERROR;
+}
+
+/** Okunmayan şarkı bölümünün notu: görseller şarkı okuduysa çelişkiyi söyler. */
+export function tracksUnreadNote(conflicts: ReadConflicts = NO_READ_CONFLICTS): string {
+  return conflicts.tracksRead ? TRACKS_CONFLICT_NOTE : TRACKS_UNREAD_NOTE;
+}
+
+/** Okunmayan top türün notu: görseller tür okuduysa (ve uzlaşmadıysa) çelişkiyi söyler. */
+export function genreUnreadNote(conflicts: ReadConflicts = NO_READ_CONFLICTS): string {
+  return conflicts.genreRead ? GENRE_CONFLICT_NOTE : GENRE_UNREAD_NOTE;
 }
 
 /**

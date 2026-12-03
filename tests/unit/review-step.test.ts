@@ -5,8 +5,10 @@ import { NO_READ_CONFLICTS, type OcrDraft } from "@/lib/wrapped-read/types";
 import {
   ARTISTS_CONFLICT_ERROR,
   ARTISTS_UNREAD_ERROR,
+  GENRE_CONFLICT_NOTE,
   GENRE_UNREAD_NOTE,
   MINUTES_UNREAD_ERROR,
+  TRACKS_CONFLICT_NOTE,
   TRACKS_UNREAD_NOTE,
   isUnreadArtistSlot,
   isUnreadTrackSlot,
@@ -216,7 +218,7 @@ describe("ReviewStep — required sections unread because the images disagree", 
 
   it("minutes disagreement names each image and value, and submit stays blocked", () => {
     const markup = render(draft({ minutes: null }), {
-      readConflicts: { minutes: [{ image: 2, value: 12_345 }, { image: 4, value: 12_346 }], artistsRead: true },
+      readConflicts: { minutes: [{ image: 2, value: 12_345 }, { image: 4, value: 12_346 }], artistsRead: true, tracksRead: false, genreRead: false },
     });
     const field = /<p[^>]*data-testid="minutes-unread"[\s\S]*?<\/p>/.exec(markup)?.[0] ?? "";
     expect(field).toContain(html(MINUTES_CONFLICT));
@@ -229,7 +231,7 @@ describe("ReviewStep — required sections unread because the images disagree", 
 
   it("artists disagreement replaces the unread message when an image read an artist", () => {
     const markup = render(draft({ topArtists: [{ value: "", confidence: "high" }] }), {
-      readConflicts: { minutes: [], artistsRead: true },
+      readConflicts: { minutes: [], artistsRead: true, tracksRead: false, genreRead: false },
     });
     expect(markup).toContain(html(ARTISTS_CONFLICT_ERROR));
     expect(markup).not.toContain(html(ARTISTS_UNREAD_ERROR));
@@ -241,19 +243,41 @@ describe("ReviewStep — required sections unread because the images disagree", 
     expect(unread).toContain(html(ARTISTS_UNREAD_ERROR));
     expect(unread).toContain(html(MINUTES_UNREAD_ERROR));
     const read = render(draft(), {
-      readConflicts: { minutes: [{ image: 1, value: 1 }, { image: 2, value: 2 }], artistsRead: true },
+      readConflicts: { minutes: [{ image: 1, value: 1 }, { image: 2, value: 2 }], artistsRead: true, tracksRead: false, genreRead: false },
     });
     expect(read).not.toContain("Görsellerde farklı dakika okundu");
     expect(read).not.toContain(html(ARTISTS_CONFLICT_ERROR));
     expect(read).not.toContain('data-testid="submit-blocked-notice"');
   });
 
-  it("leaves the tracks and genre notes unchanged", () => {
+  it("keeps the unread tracks and genre notes when no image read them", () => {
     const markup = render(draft({ topTracks: [], topGenre: null }), {
-      readConflicts: { minutes: [], artistsRead: true },
+      readConflicts: { minutes: [], artistsRead: true, tracksRead: false, genreRead: false },
     });
     expect(markup).toContain(html(TRACKS_UNREAD_NOTE));
     expect(markup).toContain(html(GENRE_UNREAD_NOTE));
+  });
+
+  it("tracks and genre disagreement: the notes say so, and submit stays allowed", () => {
+    const markup = render(draft({ topTracks: [], topGenre: null }), {
+      readConflicts: { minutes: [], artistsRead: true, tracksRead: true, genreRead: true },
+    });
+    const tracksNote = /<p[^>]*data-testid="tracks-unread"[^>]*>[\s\S]*?<\/p>/.exec(markup)?.[0] ?? "";
+    const genreNote = /<p[^>]*data-testid="genre-unread"[^>]*>[\s\S]*?<\/p>/.exec(markup)?.[0] ?? "";
+    expect(tracksNote).toContain(html(TRACKS_CONFLICT_NOTE));
+    expect(genreNote).toContain(html(GENRE_CONFLICT_NOTE));
+    expect(markup).not.toContain(html(TRACKS_UNREAD_NOTE));
+    expect(markup).not.toContain(html(GENRE_UNREAD_NOTE));
+    expect(markup).not.toContain('data-testid="submit-blocked-notice"');
+    expect(submitButton(markup)).not.toContain('disabled=""');
+  });
+
+  it("read tracks and genre show no conflict note", () => {
+    const markup = render(draft(), {
+      readConflicts: { minutes: [], artistsRead: true, tracksRead: true, genreRead: true },
+    });
+    expect(markup).not.toContain(html(TRACKS_CONFLICT_NOTE));
+    expect(markup).not.toContain(html(GENRE_CONFLICT_NOTE));
   });
 });
 

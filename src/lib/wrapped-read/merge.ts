@@ -106,8 +106,16 @@ export function detectReadConflicts(
   const minutesDisagree = minuteReads.some(({ value }) => value !== minuteReads[0].value);
   return {
     minutes: minutesDisagree ? minuteReads : [],
-    artistsRead: wrapped.some(({ page }) => page.topArtists.some((value) => normalizeName(collapse(value)) !== "")),
+    artistsRead: wrapped.some(({ page }) => page.topArtists.some(readsName)),
+    tracksRead: wrapped.some(({ page }) =>
+      page.topTracks.some((track) => readsName(track.title) || readsName(track.artist ?? ""))),
+    genreRead: wrapped.some(({ page }) => collapse(page.topGenre ?? "") !== ""),
   };
+}
+
+/** `agreeingName` ile aynı ölçüt: anahtarı boş olmayan ad okunmuş sayılır. */
+function readsName(value: string): boolean {
+  return normalizeName(collapse(value)) !== "";
 }
 
 /** Birden çok kez geçen anahtarlar (`null` sayılmaz). */

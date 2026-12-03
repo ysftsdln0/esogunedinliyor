@@ -3,10 +3,16 @@ import { locativeSuffix } from "@/lib/format";
 import {
   ARTISTS_CONFLICT_ERROR,
   ARTISTS_UNREAD_ERROR,
+  GENRE_CONFLICT_NOTE,
+  GENRE_UNREAD_NOTE,
   MINUTES_UNREAD_ERROR,
+  TRACKS_CONFLICT_NOTE,
+  TRACKS_UNREAD_NOTE,
+  genreUnreadNote,
   minutesConflictMessage,
   readSections,
   requiredUnreadMessages,
+  tracksUnreadNote,
 } from "@/lib/upload-form";
 import { detectReadConflicts, mergeReadPages } from "@/lib/wrapped-read/merge";
 import { EMPTY_READ_PAGE, NO_READ_CONFLICTS, type ReadPage } from "@/lib/wrapped-read/types";
@@ -60,6 +66,36 @@ describe("detectReadConflicts", () => {
     expect(detectReadConflicts([{ ...page({ topArtists: ["Kuzey Rüzgarı"] }), isWrapped: false }]).artistsRead).toBe(false);
   });
 
+  it("flags tracks as read when any Wrapped page read a title or track artist, even if the merge blanked them", () => {
+    // Farklı Wrapped'lerden şarkı listeleri: her sıra çelişir, bölüm okunmamış sayılır.
+    const pages = [
+      page({ cardKinds: ["top_tracks"], topTracks: [{ title: "Gece Feneri", artist: "Kuzey Rüzgarı" }] }),
+      page({ cardKinds: ["top_tracks"], topTracks: [{ title: "Sahil Yolu", artist: "Mavi İstasyon" }] }),
+    ];
+    expect(readSections(mergeReadPages(pages)).tracks).toBe(false);
+    expect(detectReadConflicts(pages).tracksRead).toBe(true);
+    // Yalnız şarkı sanatçısı okunsa da okunmuş sayılır.
+    expect(detectReadConflicts([page({ topTracks: [{ title: "", artist: "Kuzey Rüzgarı" }] })]).tracksRead).toBe(true);
+  });
+
+  it("does not flag tracks from blank slots or non-Wrapped pages", () => {
+    expect(detectReadConflicts([page({ topTracks: [{ title: " ", artist: null }, { title: "", artist: "" }] })]).tracksRead).toBe(false);
+    expect(
+      detectReadConflicts([{ ...page({ topTracks: [{ title: "Gece Feneri", artist: "Kuzey Rüzgarı" }] }), isWrapped: false }]).tracksRead,
+    ).toBe(false);
+  });
+
+  it("flags the genre as read when any Wrapped page read one, even if the merge blanked it", () => {
+    const pages = [page({ cardKinds: ["top_genre"], topGenre: "Anadolu Rock" }), page({ topGenre: "Caz" })];
+    expect(readSections(mergeReadPages(pages)).genre).toBe(false);
+    expect(detectReadConflicts(pages).genreRead).toBe(true);
+  });
+
+  it("does not flag the genre from blank values or non-Wrapped pages", () => {
+    expect(detectReadConflicts([page({ topGenre: "  " }), page({ topGenre: null })]).genreRead).toBe(false);
+    expect(detectReadConflicts([{ ...page({ topGenre: "Caz" }), isWrapped: false }]).genreRead).toBe(false);
+  });
+
   it("leaves the merge result unchanged", () => {
     const pages = [page({ minutes: 1, topArtists: ["A"] }), page({ minutes: 2, topArtists: ["B"] })];
     const before = mergeReadPages(pages);
@@ -80,7 +116,7 @@ describe("conflict messages", () => {
     expect(requiredUnreadMessages(unread)).toEqual([ARTISTS_UNREAD_ERROR, MINUTES_UNREAD_ERROR]);
     expect(requiredUnreadMessages(unread, NO_READ_CONFLICTS)).toEqual([ARTISTS_UNREAD_ERROR, MINUTES_UNREAD_ERROR]);
     expect(
-      requiredUnreadMessages(unread, { minutes: [{ image: 1, value: 10 }, { image: 3, value: 11 }], artistsRead: true }),
+      requiredUnreadMessages(unread, { minutes: [{ image: 1, value: 10 }, { image: 3, value: 11 }], artistsRead: true, tracksRead: false, genreRead: false }),
     ).toEqual([
       ARTISTS_CONFLICT_ERROR,
       "Görsellerde farklı dakika okundu: #1’de 10, #3’te 11. Yanlış olan görseli “Görselleri değiştir” ile çıkarıp yeniden okut.",
@@ -89,9 +125,31 @@ describe("conflict messages", () => {
     expect(
       requiredUnreadMessages(
         { artists: true, tracks: false, minutes: true, genre: false },
-        { minutes: [{ image: 1, value: 10 }, { image: 3, value: 11 }], artistsRead: true },
+        { minutes: [{ image: 1, value: 10 }, { image: 3, value: 11 }], artistsRead: true, tracksRead: false, genreRead: false },
       ),
     ).toEqual([]);
+  });
+});
+
+describe("optional section notes", () => {
+  const conflicts = { minutes: [], artistsRead: false, tracksRead: true, genreRead: true };
+
+  it("say the images disagree when an image read tracks or genre but the merge discarded it", () => {
+    expect(tracksUnreadNote(conflicts)).toBe(TRACKS_CONFLICT_NOTE);
+    expect(genreUnreadNote(conflicts)).toBe(GENRE_CONFLICT_NOTE);
+    for (const note of [TRACKS_CONFLICT_NOTE, GENRE_CONFLICT_NOTE]) {
+      expect(note).toContain("yanlış");
+      expect(note).toContain("çıkarıp yeniden okut");
+      // İsteğe bağlı bölüm engellemez; not bunu da söyler.
+      expect(note).toMatch(/şarkısız da gönderebilirsin|türsüz de gönderebilirsin/);
+    }
+  });
+
+  it("keep the unread notes when no image read the section", () => {
+    expect(tracksUnreadNote()).toBe(TRACKS_UNREAD_NOTE);
+    expect(genreUnreadNote(NO_READ_CONFLICTS)).toBe(GENRE_UNREAD_NOTE);
+    expect(tracksUnreadNote({ ...conflicts, tracksRead: false })).toBe(TRACKS_UNREAD_NOTE);
+    expect(genreUnreadNote({ ...conflicts, genreRead: false })).toBe(GENRE_UNREAD_NOTE);
   });
 });
 
