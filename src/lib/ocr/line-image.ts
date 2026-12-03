@@ -133,9 +133,11 @@ export const CROP_PAD_Y_RATIO = 0.2;
 /**
  * Yoklama bölgesi: satır kutusunun iki yanında satır yüksekliğine oranla (sınırlarla kırpılır). Bir
  * zincir aralığından (≈ büyük harf boyu) belirgin geniş olmalı: açık kenara bir zincir aralığından
- * yakın biten metin eksik sayılır.
+ * yakın biten metin eksik sayılır. Sağda daha geniştir: sondaki tek başına rakamın ("… 5") sağında
+ * 3 × büyük harf boyu boyunca mürekkep olmadığı görülebilmelidir (`trailingDigitClear`).
  */
 export const PROBE_X_RATIO = 1.5;
+export const PROBE_RIGHT_X_RATIO = 3.5;
 
 /**
  * Kanıt glifi denetimi payları: glif kümesi kutunun alana bakan kenarına en çok
@@ -338,8 +340,8 @@ export function prepareLineCrop(
 
   const lineBox: OcrBbox = { x0: box.x0 - L, y0: box.y0 - T, x1: box.x1 - L, y1: box.y1 - T };
 
-  // Yoklama bölgesi: aynı satır bandında, kutunun iki yanında satır yüksekliğinin PROBE_X_RATIO katı;
-  // mürekkep ölçüsü kırpmanın zemin ve metin rengiyle aynıdır. Kanıtlı
+  // Yoklama bölgesi: aynı satır bandında, kutunun solunda satır yüksekliğinin PROBE_X_RATIO, sağında
+  // PROBE_RIGHT_X_RATIO katı; mürekkep ölçüsü kırpmanın zemin ve metin rengiyle aynıdır. Kanıtlı
   // (`hard`) sınır, kanıt glifi pikselle doğrulanırsa (`checkBoundGlyph`) yoklamayı glifin mürekkep
   // kenarında bitirir. Glifi olmayan ya da doğrulanamayan kanıtlı sınır bu okuma için tahminidir.
   // Tahmini (`soft`) sınır yoklamayı BİTİRMEZ: bölge sınırın ötesine de uzanır, kenarı açık kenardır.
@@ -368,7 +370,7 @@ export function prepareLineCrop(
   const softLeft = leftSide.soft;
   const softRight = rightSide.soft;
   const wantL = Math.min(box.x0, softLeft ?? box.x0) - lineH * PROBE_X_RATIO;
-  const wantR = Math.max(box.x1, softRight ?? box.x1) + lineH * PROBE_X_RATIO;
+  const wantR = Math.max(box.x1, softRight ?? box.x1) + lineH * PROBE_RIGHT_X_RATIO;
   const probeL = clampInt(Math.max(hardLeft ?? 0, wantL), 0, image.width);
   const probeR = clampInt(Math.min(hardRight ?? image.width, wantR), 0, image.width);
   const bounded = {

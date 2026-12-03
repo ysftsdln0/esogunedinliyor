@@ -37,6 +37,11 @@ import type { OcrBbox } from "./types";
 export const SPAN_CHAIN_GAP_RATIO = 1.0;
 /** Harf boyu ölçülemezse zincir aralığı: satır kutusu yüksekliğine oranla */
 export const SPAN_CHAIN_GAP_LINE_RATIO = 0.8;
+/**
+ * Sondaki tek başına rakam ("… 5") ancak sağında bu kadar (× kararlı harf boyu) boyunca satır bandında
+ * mürekkep ve sınır yoksa yüksek güvenli olabilir (`trailingDigitClear`)
+ */
+export const TRAILING_DIGIT_CLEAR_RATIO = 3;
 
 export interface SpanCheck {
   /** Kırpma metnin tamamını kapsıyor ve tüm mürekkep açıklanıyor */
@@ -65,6 +70,12 @@ function isTextLike(c: InkComponent, evidence: LineEvidence): boolean {
   return isTextLikeComponent(c, evidence.lineBox);
 }
 
+function chainGapLimit(evidence: LineEvidence): { gapLimit: number; glyphH: number } {
+  const stable = stableTextHeight(evidence);
+  const glyphH = stable ?? lineHeightOf(evidence) * SPAN_CHAIN_GAP_LINE_RATIO;
+  return { gapLimit: stable !== null ? stable * SPAN_CHAIN_GAP_RATIO : glyphH, glyphH };
+}
+
 function overlapsAny(c: InkComponent, glyphs: readonly GlyphBox[]): boolean {
   return glyphs.some((g) => Math.min(c.x1, g.x1) - Math.max(c.x0, g.x0) > 0);
 }
@@ -86,9 +97,7 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
     outsideCrop: false,
   };
   if (!context || glyphs.length === 0) return incomplete;
-  const glyphH = stableTextHeight(evidence);
-  const gapLimit =
-    glyphH !== null ? glyphH * SPAN_CHAIN_GAP_RATIO : lineHeightOf(evidence) * SPAN_CHAIN_GAP_LINE_RATIO;
+  const { gapLimit } = chainGapLimit(evidence);
 
   const comps = context.components
     .filter((c) => isTextLike(c, evidence))
@@ -139,6 +148,26 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
     crossesSoftBound,
     outsideCrop,
   };
+}
+
+/**
+ * Sondaki tek başına rakamın ("… 5") sağı temiz mi? Rakam (tam açıklıkta zincirin sağ ucu) ile
+ * 3 × kararlı harf boyu ötesi arasında satır bandında metin benzeri mürekkep, tahmini ya da kanıtlı
+ * sınır olmamalı ve yoklama bu mesafeyi kapsamalıdır. Aksi halde rakam yan sütunun ya da düşmüş bir
+ * sonraki kelimenin önündeki sıra rakamı olabilir.
+ */
+export function trailingDigitClear(reading: LineReading, span: SpanCheck): boolean {
+  const evidence = reading.evidence;
+  const context = evidence.context;
+  if (!context || !span.complete) return false;
+  const { glyphH } = chainGapLimit(evidence);
+  const x1 = span.extent.x1;
+  const reach = x1 + glyphH * TRAILING_DIGIT_CLEAR_RATIO;
+  // Yoklama mesafeyi kapsamıyor ya da kanıtlı sınırla kesildi
+  if (context.x1 < reach || (context.bounded?.right === true && context.x1 <= reach)) return false;
+  const softRight = context.soft?.right;
+  if (softRight !== null && softRight !== undefined && softRight <= reach) return false;
+  return !context.components.some((c) => isTextLike(c, evidence) && c.x0 >= x1 && c.x0 <= reach);
 }
 
 /** Kırpma çerçevesindeki yatay aralığı kaynak görsel kutusuna çevirir (satırın düşey aralığı korunur) */

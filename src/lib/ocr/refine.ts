@@ -1,8 +1,8 @@
-import { hasInteriorRankToken, RANK_LIKE_TOKEN } from "./card-rules";
+import { BARE_RANK_DIGIT, hasInteriorRankToken, RANK_LIKE_TOKEN } from "./card-rules";
 import { isRankDigitConfirmed, type RankDigitReading } from "./line-engines";
 import type { HorizontalBounds } from "./line-image";
 import { mergeLineReadings, type LineReading, type MergedLine } from "./line-merge";
-import { checkTextSpan, extentToBox, probeBox, type SpanCheck } from "./span-check";
+import { checkTextSpan, extentToBox, probeBox, trailingDigitClear, type SpanCheck } from "./span-check";
 import type { FieldConfidence, OcrBbox } from "./types";
 import {
   foldForMatch,
@@ -250,8 +250,23 @@ async function refineText(
       return { value: merged.text, confidence: "low" };
     }
   }
+  // Sondaki tek başına 1–5 rakamı ("… 5") yalnız sağında 3 × harf boyu boyunca mürekkep ve sınır yoksa
+  // yüksek güvenli olabilir: aksi halde yan sütunun ya da düşmüş bir kelimenin sıra rakamı olabilir
+  if (endsWithBareRankDigit(final.merged.text) && !trailingDigitClear(final.reading, final.span)) {
+    return { value: final.merged.text, confidence: "low" };
+  }
   const high = final.merged.confidence === "high" && !isStructurallyLow(source);
   return { value: final.merged.text, confidence: high ? "high" : "low" };
+}
+
+/** Değer, harfli bir belirteçten sonra tek başına 1–5 rakamıyla mı bitiyor? ("Kestane 5") */
+export function endsWithBareRankDigit(text: string): boolean {
+  const tokens = text.trim().split(/\s+/u);
+  return (
+    tokens.length >= 2 &&
+    BARE_RANK_DIGIT.test(tokens[tokens.length - 1]) &&
+    tokens.slice(0, -1).some((token) => /\p{L}/u.test(token))
+  );
 }
 
 /** Metindeki sayı öbeklerinden dakika değerleri (gürültülü rakam içeren öbek dışarıda kalır) */

@@ -151,8 +151,11 @@ function longestSingleCharRun(text: string): number {
 export const RANK_LIKE_TOKEN = /^[(\[|]?#?[1-5][.):\]\-]?(?:\p{L}|$)/u;
 /** Tek başına simge belirteci ("•", "♪", "★"): rozet ya da yan sütunun işareti */
 export const LONE_SYMBOL_TOKEN = /^[\p{S}•·∙]+$/u;
-/** Son konumda izinli tek başına rakam ("Maroon 5") */
-const BARE_RANK_DIGIT = /^[1-5]$/u;
+/**
+ * Son konumda izinli tek başına rakam ("Maroon 5"). Yüksek güven için ayrıca sağında 3 × harf boyu
+ * boyunca mürekkep ve sınır olmamalıdır (`trailingDigitClear`, refine.ts).
+ */
+export const BARE_RANK_DIGIT = /^[1-5]$/u;
 
 /**
  * Değerin içinde, İLK belirteçten sonra ve önünde harf varken duran sıra biçimli belirteç ya da
