@@ -173,6 +173,7 @@ describe("submit happy path", () => {
 
   it("does not attach a Spotify track whose primary artist differs from the user's artist", async () => {
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) {
         return { status: "found", item: { spotifyId: "artist-yerel", name, imageUrl: "https://i.scdn.co/image/artist" } };
       },
@@ -197,6 +198,7 @@ describe("submit happy path", () => {
 
   it("logs an unavailable miss when the fielded candidate is rejected and the text search is unavailable", async () => {
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) {
         return { status: "found", item: { spotifyId: "artist-yerel", name, imageUrl: "https://i.scdn.co/image/artist" } };
       },
@@ -229,7 +231,7 @@ describe("submit happy path", () => {
 
   it("attaches a Spotify track found only by the free-text fallback", async () => {
     const searchTracks = vi.fn<MusicCatalog["searchTracks"]>(spotifyFallbackCatalog.searchTracks);
-    const catalog: MusicCatalog = { searchArtist: spotifyFallbackCatalog.searchArtist, searchTracks };
+    const catalog: MusicCatalog = { searchArtist: spotifyFallbackCatalog.searchArtist, searchTracks, blockedUntil: () => null };
     const { personal } = await submitOk({ topTracks: [FALLBACK_TRACK] }, 0, { catalog });
     const [row] = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId }).from(tracks);
     expect(row).toEqual({ title: "muamma - ulubatlı", spotifyId: "sp-muamma" });
@@ -330,7 +332,7 @@ describe("optional submitter name", () => {
 
 describe("manual entry is closed", () => {
   it("rejects a manual submission with manual_entry_closed and stores nothing", async () => {
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks), blockedUntil: () => null };
     const outcome = await submitWrappedCore(
       submitContext(db, { catalog }),
       submitInput({ entryMethod: "manual", ocrCorrections: 0 }),
@@ -383,7 +385,7 @@ describe("manual entry is closed", () => {
 describe("duplicate content", () => {
   it("rejects the same ordered content from another device before any Spotify lookup", async () => {
     await submitOk();
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks), blockedUntil: () => null };
     // Fakülte, sınıf, tür ve düzeltme sayısı parmak izine girmez; yazım farkları normalize edilir.
     const again = await submitWrappedCore(submitContext(db, { ip: "198.51.100.20", catalog }), submitInput({
       facultyId: "tip", departmentId: "tip", classYear: null, topGenre: "Rock", ocrCorrections: 0,
@@ -417,6 +419,7 @@ describe("duplicate content", () => {
     let release: () => void = () => {};
     const bothChecked = new Promise<void>((resolve) => { release = resolve; });
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) {
         if (name === "Yarış Grubu") {
           arrived += 1;
@@ -493,7 +496,7 @@ describe("rate limits", () => {
     await submitOk({}, 2, { rateLimitCaps });
     expect(await bucketCounts()).toEqual({ submit: 2, rejected: 4 });
 
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks), blockedUntil: () => null };
     const capped = await submitWrappedCore(submitContext(db, { rateLimitCaps, catalog }), submitInput({}, 3));
     expect(capped).toEqual({
       result: {
@@ -517,6 +520,7 @@ describe("rate limits", () => {
     let release: () => void = () => {};
     const bothChecked = new Promise<void>((resolve) => { release = resolve; });
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) {
         arrived += 1;
         if (arrived === 2) release();
@@ -552,7 +556,7 @@ describe("rate limits", () => {
       const invalid = await submitWrappedCore(submitContext(db), submitInput({ topArtists: [] }));
       expect(invalid.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     }
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks), blockedUntil: () => null };
     const blocked = await submitWrappedCore(submitContext(db, { catalog }), submitInput());
     expect(blocked.result).toMatchObject({ ok: false, error: { code: "rate_limited", retryAfterSeconds: 3600 } });
     expect(catalog.searchArtist).not.toHaveBeenCalled();

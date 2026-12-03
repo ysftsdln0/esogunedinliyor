@@ -36,17 +36,17 @@ describe("spotify catalog retries (re-match only)", () => {
     expect(sleep.mock.calls).toEqual([[7_000]]);
   });
 
-  it("caps a long Retry-After and backs off exponentially on 5xx and network errors", async () => {
+  it("backs off exponentially on 5xx and network errors", async () => {
     const sleep = vi.fn(async () => {});
     const fetchImpl = scriptedFetch([
-      () => new Response(null, { status: 429, headers: { "Retry-After": "3600" } }),
+      () => new Response(null, { status: 503 }),
       () => { throw new TypeError("fetch failed"); },
       () => new Response(null, { status: 503 }),
       () => Response.json(ARTIST_BODY),
     ]);
     const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, retry: retryOptions(sleep) });
     expect(await catalog.searchArtist("Tarkan")).toMatchObject({ status: "found" });
-    expect(sleep.mock.calls).toEqual([[30_000], [2_000], [4_000]]);
+    expect(sleep.mock.calls).toEqual([[1_000], [2_000], [4_000]]);
   });
 
   it("gives up as unavailable after the retry budget without throwing", async () => {

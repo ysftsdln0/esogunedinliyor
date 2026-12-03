@@ -40,7 +40,8 @@ async function submitLegacy(seed = 0, overrides: Record<string, unknown> = {}) {
 function spyCatalog(overrides: Partial<MusicCatalog> = {}) {
   const searchArtist = vi.fn<MusicCatalog["searchArtist"]>(overrides.searchArtist ?? mockCatalog.searchArtist);
   const searchTracks = vi.fn<MusicCatalog["searchTracks"]>(overrides.searchTracks ?? mockCatalog.searchTracks);
-  return { searchArtist, searchTracks };
+  const blockedUntil = vi.fn<MusicCatalog["blockedUntil"]>(overrides.blockedUntil ?? (() => null));
+  return { searchArtist, searchTracks, blockedUntil };
 }
 
 function quietLog() {
