@@ -1248,8 +1248,12 @@ export function ReviewStep({
             kapsamında işlenmesini onaylıyorum.
           </span>
         </label>
-        {!kvkkConsent && (
-          <p className="mt-2 pl-8 text-xs font-medium text-cream/75">
+        {/* Gönderim başka nedenle engelliyken kutu tek başına bir şey açmaz: ipucu gizlenir. */}
+        {!kvkkConsent && blockedNoticeId === null && (
+          <p
+            data-testid="kvkk-consent-hint"
+            className="mt-2 pl-8 text-xs font-medium text-cream/75"
+          >
             Göndermek için KVKK onay kutusunu işaretle.
           </p>
         )}

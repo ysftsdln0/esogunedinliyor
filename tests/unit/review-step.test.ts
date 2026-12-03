@@ -332,3 +332,33 @@ describe("ReviewStep — stale tab after a deploy", () => {
     expectOpenSubmit(markup);
   });
 });
+
+describe("ReviewStep — KVKK hint", () => {
+  const HINT = "Göndermek için KVKK onay kutusunu işaretle.";
+
+  it("asks for the KVKK box when it is the only thing left", () => {
+    const markup = render(draft(), { kvkkConsent: false });
+    expect(markup).toContain(HINT);
+    // Onay ve bot doğrulaması eksikken düğme doğal olarak kapalıdır (engel uyarısı yok).
+    expect(submitButton(markup)).toContain('disabled=""');
+    expect(submitButton(markup)).not.toContain("aria-disabled=");
+  });
+
+  it("hides the hint once the box is ticked", () => {
+    expect(render(draft(), { kvkkConsent: true })).not.toContain(HINT);
+  });
+
+  it("hides the hint while required sections block submit, since ticking the box enables nothing", () => {
+    for (const ocrDraft of [draft({ topArtists: [] }), draft({ minutes: null })]) {
+      const markup = render(ocrDraft, { kvkkConsent: false });
+      expect(markup).not.toContain(HINT);
+      expectBlockedSubmit(markup);
+    }
+  });
+
+  it("hides the hint while the stale-deploy notice blocks submit", () => {
+    const markup = render(draft(), { kvkkConsent: false, staleDeploy: true });
+    expect(markup).not.toContain(HINT);
+    expectBlockedSubmit(markup, "review-stale-deploy");
+  });
+});
