@@ -189,37 +189,75 @@
   outline-offset: 6px;
 }
 
+/*
+ * Tap affordance: a small glass chip in the story header row, right of the "ESOGÜ Wrapped"
+ * label. Every card pads its content below this row, so the chip never covers card text, and
+ * it stays above the fold on phones where the bottom of the hero phone is cropped.
+ * The attract header row and the chip share --story-header-row so their centres line up.
+ */
+.story-attract,
+.story-phone-cta {
+  --story-header-row: clamp(20px, 8.8cqw, 27px);
+}
+
 .story-phone-cta {
   position: absolute;
-  left: 50%;
-  bottom: 24%;
+  top: calc(var(--story-safe-top) + 2.8cqw + clamp(3px, 0.8cqw, 4px) + 1cqw);
+  right: 4cqw;
   z-index: 30;
   display: inline-flex;
-  min-height: 44px;
+  height: var(--story-header-row);
+  min-width: var(--story-header-row);
   align-items: center;
-  gap: 8px;
-  translate: -50% 0;
+  justify-content: center;
+  gap: max(4px, 1.6cqw);
   white-space: nowrap;
   border-radius: 9999px;
-  padding: 10px max(18px, 6cqw);
-  background: var(--color-salmon);
-  color: var(--color-night);
-  font-size: clamp(13px, 4.6cqw, 17px);
+  padding-inline: max(7px, 2.8cqw);
+  background: rgb(18 17 16 / 66%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--color-cream);
+  font-size: clamp(10px, 3.4cqw, 12px);
   font-weight: 600;
   line-height: 1;
   box-shadow:
-    0 0 0 1px rgb(29 27 26 / 35%),
-    0 10px 28px rgb(10 8 24 / 45%);
+    inset 0 0 0 1px rgb(244 241 234 / 30%),
+    0 4px 14px rgb(10 8 24 / 35%);
   transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* The chip makes the header row taller than its label: push attract card content below it. */
+.story-attract-card {
+  --story-safe-top: 13cqw; /* screen default is 10.6cqw */
+}
+
+/* Very small screens (short landscape): only the play glyph fits beside the label. */
+@container (max-width: 199px) {
+  .story-attract,
+  .story-phone-cta {
+    --story-header-row: 15px;
+  }
+
+  .story-phone-cta {
+    padding-inline: 0;
+  }
+
+  .story-phone-cta-label {
+    display: none;
+  }
+}
+
 .story-phone-cta-icon {
+  width: clamp(8px, 3cqw, 10px);
+  height: clamp(8px, 3cqw, 10px);
+  color: var(--color-salmon);
   transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .story-phone-frame:has(.story-phone-play-hit:hover) .story-phone-cta {
-  background-color: #f8b8ae;
+  background-color: rgb(18 17 16 / 90%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -228,7 +266,7 @@
   }
 
   .story-phone-frame:has(.story-phone-play-hit:active) .story-phone-cta {
-    transform: scale(0.98);
+    transform: scale(0.96);
   }
 }
 
@@ -240,21 +278,6 @@
 @media (min-width: 1024px) {
   .story-phone-frame {
     --phone-h: clamp(480px, calc(100svh - 196px), 700px);
-  }
-
-  .story-phone-cta {
-    bottom: 6.5%;
-  }
-
-  /* Bottom scrim so the tap affordance reads over any attract card. */
-  .story-phone-screen:has(.story-attract)::before {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    z-index: 25;
-    height: 30%;
-    pointer-events: none;
-    background: linear-gradient(to top, rgb(18 17 16 / 88%), rgb(18 17 16 / 55%) 45%, transparent);
   }
 
   /* Resting three-quarter pose; flattens when the real story starts. */

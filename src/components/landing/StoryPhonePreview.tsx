@@ -323,8 +323,6 @@ export function StoryPhonePreview() {
                 )}
                 <span aria-hidden="true" className="story-phone-cta">
                   <svg
-                    width="16"
-                    height="16"
                     viewBox="0 0 16 16"
                     fill="currentColor"
                     aria-hidden="true"
@@ -332,7 +330,7 @@ export function StoryPhonePreview() {
                   >
                     <path d="M4 2.5v11L13 8z" />
                   </svg>
-                  Dokun, başlat
+                  <span className="story-phone-cta-label">Dokun, başlat</span>
                 </span>
               </>
             )}

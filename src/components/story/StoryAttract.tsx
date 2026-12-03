@@ -75,7 +75,7 @@ export function StoryAttract({ playing }: StoryAttractProps) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.5 }}
-              className="absolute inset-0"
+              className="story-attract-card absolute inset-0"
             >
               {card.render({ restart: noop })}
             </m.div>
@@ -86,6 +86,7 @@ export function StoryAttract({ playing }: StoryAttractProps) {
               {cards.map((item, i) => (
                 <div
                   key={item.id}
+                  data-testid="story-attract-segment"
                   className="h-[0.8cqw] max-h-1 min-h-[3px] flex-1 overflow-hidden rounded-full bg-current/25"
                 >
                   {i < index && <div className="h-full w-full bg-current" />}
@@ -100,7 +101,7 @@ export function StoryAttract({ playing }: StoryAttractProps) {
                 </div>
               ))}
             </div>
-            <div className="mt-[2cqw] flex items-center gap-[1.8cqw]">
+            <div className="mt-[1cqw] flex h-(--story-header-row) items-center gap-[1.8cqw]">
               <EqualizerBars
                 count={3}
                 paused={!running}
