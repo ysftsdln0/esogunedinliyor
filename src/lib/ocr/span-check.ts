@@ -21,8 +21,16 @@ import type { OcrBbox } from "./types";
  * - Zincirde açıklanmayan bileşen varsa ya da zincir yoklama bölgesinin kenarına dayanıyorsa metin
  *   eksiktir: alan yüksek güvenli olamaz (kırpma genişletilip yeniden okunur). Açık kenarda (bilinen
  *   sınır değil) "dayanmak" bir zincir aralığından yakın bitmek demektir: kenar harf ya da kelime
- *   arasına denk gelmişse metin kenarın ötesinde sürüyor olabilir. Bilinen sınırda (sıra sütunu, yan
- *   sütun) metin biter; orada yalnız kenara değmek sayılır.
+ *   arasına denk gelmişse metin kenarın ötesinde sürüyor olabilir. Kanıtlı (`hard`) sınırda (satırın
+ *   kendi sıra rakamı, yan sütunun aynı satırdaki ilk glifi) metin biter; orada yalnız kenara değmek
+ *   sayılır.
+ * - Tahmini (`soft`) sınır (satırlar arası sütun kenarı) yoklamayı bitirmez: yoklama onun ötesine açık
+ *   kenar olarak uzanır. Değer zinciri tahmini sınırı geçiyorsa (sınırın ötesinde, zincirden bir
+ *   zincir aralığı içinde mürekkep varsa) metin eksiktir; okuma ve genişletme sınırı geçemediğinden
+ *   alan düşük güvenli kalır.
+ *
+ * Değişmez: bir sütun sınırı okunanı sınırlayabilir, denetleneni asla. Tamlık yoklamasını yalnız satır
+ * başına glif kanıtı bitirebilir.
  */
 
 /** Zincir aralığı: kararlı harf boyuna (büyük harf boyu) oranla */
@@ -43,6 +51,8 @@ export interface SpanCheck {
   unexplained: number;
   /** Zincir yoklama bölgesinin kenarına dayanıyor (metin bölgenin dışına sürebilir) */
   touchesProbeEdge: boolean;
+  /** Zincir tahmini (`soft`) bir sütun sınırını geçiyor: okuma sınırda kesilir, metin eksik kalır */
+  crossesSoftBound: boolean;
 }
 
 function lineHeightOf(evidence: LineEvidence): number {
@@ -70,7 +80,13 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
   const evidence = reading.evidence;
   const context = evidence.context;
   const glyphs = [...(reading.tesseract?.glyphs ?? []), ...(reading.paddle?.glyphs ?? [])];
-  const incomplete: SpanCheck = { complete: false, extent: { x0: 0, x1: 0 }, unexplained: 0, touchesProbeEdge: false };
+  const incomplete: SpanCheck = {
+    complete: false,
+    extent: { x0: 0, x1: 0 },
+    unexplained: 0,
+    touchesProbeEdge: false,
+    crossesSoftBound: false,
+  };
   if (!context || glyphs.length === 0) return incomplete;
   const glyphH = stableTextHeight(evidence);
   const gapLimit =
@@ -103,15 +119,23 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
   const x1 = chain[chain.length - 1].x1;
   const unexplained = chain.reduce((acc, cl) => acc + cl.items.filter((item) => !item.explained).length, 0);
   // Açık yoklama kenarına bir zincir aralığından yakın mürekkep: metin bölgenin dışına sürüyor olabilir.
-  // Bilinen sınırda (sıra sütunu, yan sütun) yalnız kenara değen mürekkep sayılır.
+  // Kanıtlı sınırda (satırın sıra rakamı, yan sütunun aynı satırdaki ilk glifi) yalnız kenara değen
+  // mürekkep sayılır.
   const leftReach = context.bounded?.left === true ? 1 : gapLimit;
   const rightReach = context.bounded?.right === true ? 1 : gapLimit;
   const touchesProbeEdge = x0 - context.x0 <= leftReach || context.x1 - x1 <= rightReach;
+  // Tahmini sınır yoklamayı bitirmez: zincir (aralığı ≤ bir zincir aralığı olan mürekkep) sınırın
+  // ötesine geçiyorsa metin sınırın ötesinde sürüyor demektir
+  const soft = context.soft;
+  const crossesSoftBound =
+    (soft?.left !== null && soft?.left !== undefined && x0 < soft.left) ||
+    (soft?.right !== null && soft?.right !== undefined && x1 > soft.right);
   return {
-    complete: unexplained === 0 && !touchesProbeEdge,
+    complete: unexplained === 0 && !touchesProbeEdge && !crossesSoftBound,
     extent: { x0, x1 },
     unexplained,
     touchesProbeEdge,
+    crossesSoftBound,
   };
 }
 

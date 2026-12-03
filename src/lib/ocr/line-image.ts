@@ -57,21 +57,46 @@ export interface InkContext {
   x1: number;
   components: InkComponent[];
   /**
-   * Bölgenin kenarı bilinen bir sınırla (sıra sütunu, yan sütun; `HorizontalBounds`) mı kesildi?
-   * Sınırda metin bitmek zorundadır; açık kenarda (görsel kenarı ya da yoklama genişliği) metin bölgenin
-   * dışına sürebilir. Eski kayıtlarda yoktur: açık kenar sayılır.
+   * Bölgenin kenarı KANITLI bir sınırla (`hard`: aynı satırın sıra rakamı, yan sütunun aynı satırdaki
+   * ilk glifi) mı kesildi? Kanıtlı sınırda metin bitmek zorundadır; açık kenarda (görsel kenarı,
+   * yoklama genişliği) metin bölgenin dışına sürebilir. Eski kayıtlarda yoktur: açık kenar sayılır.
    */
   bounded?: { left: boolean; right: boolean };
+  /**
+   * TAHMİNİ (`soft`) sınırların konumu (kırpma çerçevesinde). Yoklama bu sınırların ötesine açık kenar
+   * olarak en az bir zincir aralığı uzanır; değer zinciri sınırı geçiyorsa metin eksiktir (okuma ve
+   * genişletme sınırı geçemez). Eski kayıtlarda yoktur.
+   */
+  soft?: { left: number | null; right: number | null };
 }
 
 /**
- * Alanın yatay sınırları (kaynak görsel koordinatı): solda sıra sütununun sağ kenarı gibi, metnin
- * geçemeyeceği bilinen kenarlar. `null`: bilinmiyor (görsel kenarı).
+ * Sınırın türü:
+ * - `hard`: aynı satırın sayfa geçişi glif kutularından çıkan kanıt (satırın kendi sıra rakamı, yan
+ *   sütunun aynı satırdaki ilk glifi). Metin orada biter: yoklama sınırda durur, sınıra değen mürekkep
+ *   metni eksik yapar.
+ * - `soft`: satırlar arası tahmin (iki sütunlu kartta sütun kenarı, dakika/tür sütunu). Yalnız OKUNANI
+ *   sınırlar (kırpma ve genişletme geçmez), YOKLANANI asla: yoklama sınırın ötesine açık kenar olarak
+ *   uzanır.
+ *
+ * Değişmez: bir sütun sınırı okunanı sınırlayabilir, denetleneni asla. Tamlık yoklamasını yalnız satır
+ * başına glif kanıtı bitirebilir.
+ */
+export type BoundKind = "hard" | "soft";
+
+/**
+ * Alanın yatay sınırları (kaynak görsel koordinatı): solda sıra sütununun sağ kenarı, iki sütunlu
+ * kartta yan sütunun kenarı gibi. `null`: sınır yok (görsel kenarı); tür o zaman anlamsızdır.
  */
 export interface HorizontalBounds {
   left: number | null;
   right: number | null;
+  leftKind: BoundKind;
+  rightKind: BoundKind;
 }
+
+/** Sınırsız alan */
+export const NO_BOUNDS: HorizontalBounds = { left: null, right: null, leftKind: "soft", rightKind: "soft" };
 
 export interface LineCrop {
   /** Kaynak görseldeki kırpma bölgesi (tam sayı, x1/y1 hariç) */
@@ -106,8 +131,8 @@ function median(values: number[]): number {
 }
 
 /**
- * Satır kutusunu (kaynak görsel koordinatı) payla genişletip kırpar (pay `bounds` sınırlarını
- * geçmez); arka plan, kırpmanın 2 px'lik
+ * Satır kutusunu (kaynak görsel koordinatı) payla genişletip kırpar (pay `bounds` sınırlarını, türü
+ * ne olursa olsun, geçmez); arka plan, kırpmanın 2 px'lik
  * kenar halkasının medyan rengidir. Gri değer = arka plana RGB uzaklığı (normalize, ters çevrilmiş):
  * metin rengi ne olursa olsun mürekkep koyu, zemin beyaz olur.
  */
@@ -192,15 +217,25 @@ export function prepareLineCrop(
 
   const lineBox: OcrBbox = { x0: box.x0 - L, y0: box.y0 - T, x1: box.x1 - L, y1: box.y1 - T };
 
-  // Yoklama bölgesi: aynı satır bandında, kutunun iki yanında satır yüksekliği kadar (bilinen
-  // sınırlarla kırpılmış); mürekkep ölçüsü kırpmanın zemin ve metin rengiyle aynıdır
-  const wantL = box.x0 - lineH * PROBE_X_RATIO;
-  const wantR = box.x1 + lineH * PROBE_X_RATIO;
-  const probeL = clampInt(Math.max(bounds?.left ?? 0, wantL), 0, image.width);
-  const probeR = clampInt(Math.min(bounds?.right ?? image.width, wantR), 0, image.width);
+  // Yoklama bölgesi: aynı satır bandında, kutunun iki yanında satır yüksekliğinin PROBE_X_RATIO katı;
+  // mürekkep ölçüsü kırpmanın zemin ve metin rengiyle aynıdır. Kanıtlı (`hard`) sınır yoklamayı
+  // bitirir. Tahmini (`soft`) sınır yoklamayı BİTİRMEZ: bölge sınırın ötesine de PROBE_X_RATIO satır
+  // yüksekliği (bir zincir aralığından geniş) uzanır, kenarı açık kenardır.
+  const hardLeft = bounds !== null && bounds.left !== null && bounds.leftKind === "hard" ? bounds.left : null;
+  const hardRight = bounds !== null && bounds.right !== null && bounds.rightKind === "hard" ? bounds.right : null;
+  const softLeft = bounds !== null && bounds.left !== null && bounds.leftKind === "soft" ? bounds.left : null;
+  const softRight = bounds !== null && bounds.right !== null && bounds.rightKind === "soft" ? bounds.right : null;
+  const wantL = Math.min(box.x0, softLeft ?? box.x0) - lineH * PROBE_X_RATIO;
+  const wantR = Math.max(box.x1, softRight ?? box.x1) + lineH * PROBE_X_RATIO;
+  const probeL = clampInt(Math.max(hardLeft ?? 0, wantL), 0, image.width);
+  const probeR = clampInt(Math.min(hardRight ?? image.width, wantR), 0, image.width);
   const bounded = {
-    left: bounds !== null && bounds.left !== null && bounds.left >= wantL,
-    right: bounds !== null && bounds.right !== null && bounds.right <= wantR,
+    left: hardLeft !== null && hardLeft >= wantL,
+    right: hardRight !== null && hardRight <= wantR,
+  };
+  const soft = {
+    left: softLeft === null ? null : softLeft - L,
+    right: softRight === null ? null : softRight - L,
   };
   let context: InkContext = { x0: 0, x1: 0, components: [] };
   if (probeR - probeL >= 1) {
@@ -219,6 +254,7 @@ export function prepareLineCrop(
       x1: dx + pw,
       components: probeEvidence.components.map((c) => ({ ...c, x0: c.x0 + dx, x1: c.x1 + dx })),
       bounded,
+      ...(soft.left !== null || soft.right !== null ? { soft } : {}),
     };
   }
   const grayImage: GrayImage = { width: w, height: h, data: gray };

@@ -83,8 +83,9 @@ describe("2026 card layouts", () => {
       expect(item.titleSource?.bounds.right).toBeNull();
       expect(item.titleSource?.bounds.left ?? 0).toBeGreaterThanOrEqual(476);
     }
-    expect(page.minutes?.source?.bounds).toEqual({ left: null, right: 474 });
-    expect(page.topGenre?.source?.bounds).toEqual({ left: 474, right: null });
+    // Sayfa satırlarında kelime kutusu yok: satır başına kanıt yok, sütun kenarları tahmini (`soft`)
+    expect(page.minutes?.source?.bounds).toEqual({ left: null, right: 474, leftKind: "soft", rightKind: "soft" });
+    expect(page.topGenre?.source?.bounds).toEqual({ left: 474, right: null, leftKind: "soft", rightKind: "soft" });
   });
 
   it("never HIGH for a row merged across both columns ('2 Mavi Okyanus 2 Gece Yarısı')", () => {

@@ -107,7 +107,7 @@ describe("two-column summary grids with a narrow column gap", () => {
       };
       const reader = createLiveLineReader(image, { tesseract: createNodeTesseractRecognizer(worker), paddle });
       const value = grid.topArtists[2];
-      for (const bounds of [second.bounds, { left: second.bounds.left, right: null }]) {
+      for (const bounds of [second.bounds, { ...second.bounds, right: null }]) {
         const page: ParsedPage = {
           ...parsed,
           topArtists: [{ value, confidence: "low", source: { ...second, box, bounds } }],

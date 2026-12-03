@@ -27,8 +27,9 @@ import {
  */
 export interface LineReader {
   /**
-   * Alan kutusunun iki motorlu okuması; kırpma yapılamazsa `null`. `bounds`: yoklama bölgesinin
-   * geçemeyeceği yatay sınırlar (ör. sıra sütunu).
+   * Alan kutusunun iki motorlu okuması; kırpma yapılamazsa `null`. `bounds`: alanın yatay sınırları.
+   * Kırpma ikisini de geçmez; yoklama yalnız kanıtlı (`hard`) sınırda durur, tahmini (`soft`) sınırın
+   * ötesine uzanır (bkz. `BoundKind`).
    */
   readLine(box: OcrBbox, bounds: HorizontalBounds | null): Promise<LineReading | null>;
   /** Sıra sütunundaki tek rakamın (1–5) üç yeniden okuması; kırpılamazsa `null` */
@@ -40,11 +41,26 @@ export function boxKey(box: OcrBbox): string {
   return [box.x0, box.y0, box.x1, box.y1].map((v) => Math.round(v)).join(",");
 }
 
-/** Satır okuması anahtarı: kutu ve (varsa) yatay sınırlar */
+/**
+ * Satır okuması anahtarı: kutu ve (varsa) yatay sınırlar. Tahmini (`soft`) sınır "~" önekiyle yazılır:
+ * yoklama geometrisi kanıtlı sınırınkinden farklıdır.
+ */
 export function lineKey(box: OcrBbox, bounds: HorizontalBounds | null): string {
   if (!bounds || (bounds.left === null && bounds.right === null)) return boxKey(box);
-  const edge = (v: number | null) => (v === null ? "" : String(Math.round(v)));
-  return `${boxKey(box)}|${edge(bounds.left)},${edge(bounds.right)}`;
+  const edge = (v: number | null, kind: HorizontalBounds["leftKind"]) =>
+    v === null ? "" : `${kind === "soft" ? "~" : ""}${Math.round(v)}`;
+  return `${boxKey(box)}|${edge(bounds.left, bounds.leftKind)},${edge(bounds.right, bounds.rightKind)}`;
+}
+
+/**
+ * Kutuyu alanın okuma sınırlarıyla kırpar (tür ne olursa olsun: tahmini sınır da okunanı sınırlar).
+ * Özgün alan kutusu (`base`) hiçbir zaman daraltılmaz.
+ */
+function clipToBounds(next: OcrBbox, base: OcrBbox, bounds: HorizontalBounds | null): OcrBbox {
+  if (bounds === null) return next;
+  const x0 = bounds.left === null ? next.x0 : Math.min(base.x0, Math.max(next.x0, Math.floor(bounds.left)));
+  const x1 = bounds.right === null ? next.x1 : Math.max(base.x1, Math.min(next.x1, Math.ceil(bounds.right)));
+  return { ...next, x0, x1 };
 }
 
 /**
@@ -142,8 +158,9 @@ function sameBox(a: OcrBbox, b: OcrBbox): boolean {
 
 /**
  * Kırpma metnin tamamını kapsamıyorsa (yanında açıklanmayan mürekkep var) kutu metin zincirinin
- * açıklığına genişletilip yeniden okunur. Genişletme yapılamıyorsa (açıklanmayan mürekkep kutunun
- * içinde) ya da tam açıklığa ulaşılamıyorsa `null`.
+ * açıklığına genişletilip yeniden okunur. Genişletme alanın sınırlarını (tahmini olanlar dahil)
+ * geçmez. Genişletme yapılamıyorsa (açıklanmayan mürekkep kutunun içinde ya da sınırın ötesinde) ya da
+ * tam açıklığa ulaşılamıyorsa `null`.
  */
 async function completeSpan(
   first: SpanRead,
@@ -152,7 +169,11 @@ async function completeSpan(
 ): Promise<SpanRead | null> {
   let current = first;
   for (let attempt = 0; attempt < MAX_SPAN_WIDENING && !current.span.complete; attempt += 1) {
-    const next = extentToBox(current.box, current.reading.evidence, current.span.extent);
+    const next = clipToBounds(
+      extentToBox(current.box, current.reading.evidence, current.span.extent),
+      current.box,
+      bounds,
+    );
     if (sameBox(next, current.box)) return null;
     const read = await readSpan(reader, next, bounds);
     if (read === null) return null;
@@ -161,10 +182,14 @@ async function completeSpan(
   return current.span.complete ? current : null;
 }
 
-/** Yoklama bölgesinin tamamını kapsayan doğrulama okuması (düşük güvenli sayfa satırı için) */
+/**
+ * Yoklama bölgesinin tamamını (alanın sınırlarıyla kırpılmış) kapsayan doğrulama okuması (düşük
+ * güvenli sayfa satırı için)
+ */
 async function readFullSpan(first: SpanRead, bounds: HorizontalBounds | null, reader: LineReader): Promise<SpanRead | null> {
-  const full = probeBox(first.box, first.reading.evidence);
-  if (full === null) return null;
+  const probe = probeBox(first.box, first.reading.evidence);
+  if (probe === null) return null;
+  const full = clipToBounds(probe, first.box, bounds);
   const read = await readSpan(reader, full, bounds);
   return read !== null && read.span.complete ? read : null;
 }

@@ -134,14 +134,14 @@ describe("prepareLineCrop probe region", () => {
     const free = prepareLineCrop(img, box);
     expect(free?.evidence.context?.components.some((c) => c.x1 + (free?.region.x0 ?? 0) === 80)).toBe(true);
 
-    const bounded = prepareLineCrop(img, box, { left: 25, right: null });
+    const bounded = prepareLineCrop(img, box, { left: 25, right: null, leftKind: "hard", rightKind: "hard" });
     expect(bounded?.region.x0).toBe(91);
     const context = bounded?.evidence.context;
     // Yoklama 1,5 satır yüksekliği solda başlar (kutunun 45 px solu = 55 > 25 sınırı): kenar açıktır;
     // düşmüş kelimenin sağ ucu görünür
     expect((context?.x0 ?? 0) + (bounded?.region.x0 ?? 0)).toBe(55);
     expect(context?.bounded).toEqual({ left: false, right: false });
-    const tight = prepareLineCrop(img, box, { left: 98, right: 230 });
+    const tight = prepareLineCrop(img, box, { left: 98, right: 230, leftKind: "hard", rightKind: "hard" });
     expect(tight?.region.x0).toBe(98);
     expect((tight?.evidence.context?.x0 ?? 0) + (tight?.region.x0 ?? 0)).toBe(98);
     expect(tight?.evidence.context?.components.every((c) => c.x0 + (tight?.region.x0 ?? 0) >= 98)).toBe(true);

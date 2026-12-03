@@ -22,6 +22,7 @@ import type {
   OcrMinutesField,
   OcrPage,
   OcrTrackItem,
+  OcrWord,
   RecognizedCardKind,
 } from "./types";
 
@@ -49,9 +50,14 @@ interface HeadingAnchor {
  *   kırpmasının bağımsız okumayla doğrulanması (`isRankDigitConfirmed`) YALNIZ bu gerekçeyi kaldırır.
  * - `layoutLow`: diğer tüm yerleşim belirsizlikleri (kapak sütunu örtüşmesi, rakip liste/aday, çok
  *   satırlı alt satır, tek kartta eş boy aday). Hiçbir okuma bunu kaldıramaz; alan düşük güvenlidir.
- * `bounds`: metnin geçemeyeceği bilinen yatay sınırlar (solda sıra sütununun sağ kenarı, iki sütunlu
- * özet kartında yan sütunun kenarı); kırpmanın yanındaki yoklama bölgesi ve genişletme bunlarla
- * kırpılır.
+ * `bounds`: alanın yatay sınırları ve türleri (`BoundKind`):
+ * - kanıtlı (`hard`): satırın kendi sıra rakamının sağ kenarı (`rankLeftBound`), iki sütunlu kartta yan
+ *   sütunun AYNI satırdaki ilk glifinin (sıra rakamı, dakika sayısı, tür kelimesi) sol kenarı
+ *   (`rowNeighbourEdge`). Yoklama bu sınırda biter.
+ * - tahmini (`soft`): satırlar arası sütun kenarı (iki sütunlu kartta yan sütunun en soldaki x'i eksi
+ *   pay). Kırpma ve genişletme bunu geçmez; yoklama geçer.
+ * Değişmez: bir sütun sınırı okunanı sınırlayabilir, denetleneni asla. Tamlık yoklamasını yalnız satır
+ * başına glif kanıtı bitirebilir.
  * `pageConfidence`: sayfa geçişinin bu satıra verdiği güven (0–100); düşükse (kelime düşmüş
  * olabilir) yüksek güven yalnız tam açıklık yeniden okumasıyla verilir.
  */
@@ -76,7 +82,10 @@ export function isStructurallyLow(source: FieldSource): boolean {
   return source.rankInferred || source.layoutLow;
 }
 
-/** İki sütunlu kartta sütunun yatay sınırları (kaynak görsel koordinatı); bilinmiyorsa `null` */
+/**
+ * İki sütunlu kartta sütunun yatay sınırları (kaynak görsel koordinatı); bilinmiyorsa `null`. Satırlar
+ * arası tahmindir: alan kaynağına tahmini (`soft`) sınır olarak geçer.
+ */
 export interface ColumnBounds {
   left: number | null;
   right: number | null;
@@ -87,6 +96,11 @@ const NO_COLUMN: ColumnBounds = { left: null, right: null };
 const COLUMN_EDGE_MARGIN_RATIO = 0.12;
 const COLUMN_EDGE_MIN_MARGIN = 3;
 
+/** Sütun kenarları tahmini (`soft`) sınır olarak */
+function columnSoftBounds(column: ColumnBounds): HorizontalBounds {
+  return { left: column.left, right: column.right, leftKind: "soft", rightKind: "soft" };
+}
+
 function fieldSource(
   box: OcrBbox,
   reasons: LowReasons,
@@ -94,13 +108,20 @@ function fieldSource(
   rankLeft: number | null = null,
   column: ColumnBounds = NO_COLUMN,
 ): FieldSource {
-  const left =
-    rankLeft === null ? column.left : column.left === null ? rankLeft : Math.max(rankLeft, column.left);
+  // Satırın kendi sıra rakamı kanıttır (`hard`); yoksa ya da tahmini sütun kenarının solunda kalıyorsa
+  // (tutarsız) tahmini kenar kullanılır
+  const rankIsHard = rankLeft !== null && (column.left === null || rankLeft >= column.left);
+  const bounds: HorizontalBounds = {
+    left: rankIsHard ? rankLeft : column.left,
+    right: column.right,
+    leftKind: rankIsHard ? "hard" : "soft",
+    rightKind: "soft",
+  };
   return {
     box,
     rankInferred: reasons.rankInferred,
     layoutLow: reasons.layoutLow,
-    bounds: { left, right: column.right },
+    bounds,
     pageConfidence,
   };
 }
@@ -2022,6 +2043,122 @@ function splitMergedMinutesGenreLine(
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Satır başına komşu sütun kanıtı (kanıtlı sağ sınır)
+// ---------------------------------------------------------------------------
+
+/** İki sütunlu bantta sol sütunun komşusu: sağ sütunun türü ve satırları (bölünmüş satır parçaları dahil) */
+interface RowNeighbour {
+  kind: SectionKind;
+  lines: OcrLine[];
+}
+
+/** Liste sütununun satırı sıra rakamıyla başlar: "3", "#3", "3.", "3)" */
+const NEIGHBOUR_RANK_TOKEN = /^#?[1-5][.)]?$/u;
+/** Tür sütununun satırı bir kelimeyle başlar (en az iki harf; tire, kesme ve "&" olabilir) */
+const NEIGHBOUR_GENRE_WORD = /^\p{L}[\p{L}&'’-]*\p{L}$/u;
+/** Sıra belirteci kutusu satır yüksekliğinin bu katından geniş olamaz (kırıntıyla kaynaşmış kutu) */
+const NEIGHBOUR_RANK_MAX_WIDTH_RATIO = 1.2;
+/** Sıra rakamları sola hizalıdır: satırın rakamı sütunun medyanından bu kadar (× satır yüksekliği) solda olamaz */
+const NEIGHBOUR_RANK_ALIGN_RATIO = 0.25;
+/** Aynı satır: düşey örtüşme, küçük yüksekliğin en az bu oranı */
+const SAME_ROW_OVERLAP_RATIO = 0.5;
+/** Kanıtlı sınırın komşu glifinden payı (kenar yumuşatması): en az px, satır yüksekliğine oranla */
+const ROW_EDGE_MIN_MARGIN = 2;
+const ROW_EDGE_MARGIN_RATIO = 0.04;
+
+/** Kelimenin soldaki ilk mürekkebi: ilk sembol ya da kelime kutusu (büyük olanı; tutucu) */
+function wordInkX0(word: OcrWord): number {
+  const first = word.symbols?.[0];
+  return first ? Math.max(word.bbox.x0, first.x0) : word.bbox.x0;
+}
+
+function sortedWords(line: OcrLine): OcrWord[] {
+  return [...(line.words ?? [])].filter((word) => word.text.trim().length > 0).sort((a, b) => a.bbox.x0 - b.bbox.x0);
+}
+
+/**
+ * Komşu sütunun satırı, o sütunun başlaması gereken belirteçle mi başlıyor? Liste sütunu: sıra rakamı
+ * (kutu dar, ardından harfli bir kelime). Dakika sütunu: gürültüsüz dakika sayısı. Tür sütunu: kelime.
+ */
+function startsNeighbourColumn(words: readonly OcrWord[], kind: SectionKind, lineH: number): boolean {
+  const first = words[0];
+  if (first === undefined) return false;
+  const text = first.text.trim();
+  if (kind === "top_artists" || kind === "top_tracks") {
+    return (
+      NEIGHBOUR_RANK_TOKEN.test(text) &&
+      first.bbox.x1 - first.bbox.x0 <= lineH * NEIGHBOUR_RANK_MAX_WIDTH_RATIO &&
+      words.length >= 2 &&
+      /\p{L}/u.test(words[1].text)
+    );
+  }
+  if (kind === "minutes") {
+    if (!/^\d/u.test(text)) return false;
+    const parsed = parseMinutesToken(text);
+    return parsed !== null && !parsed.noisyDigits;
+  }
+  return NEIGHBOUR_GENRE_WORD.test(text);
+}
+
+/**
+ * Alanın satırındaki komşu sütun kanıtı. Komşu sütunun bu satırla düşeyde örtüşen (küçük yüksekliğin
+ * ≥ %50'si) satırları bulunur; HER biri komşu sütunun başlaması gereken belirteçle başlamalıdır (liste
+ * sütununda ayrıca rakam, sütunun diğer sıra rakamlarıyla sola hizalı olmalıdır). Kanıt varsa sınır, o
+ * belirtecin ilk glifinin sol kenarı eksi küçük bir paydır (`hard`). Komşu satır yoksa ya da biri
+ * kanıt değilse `null`: sınır tahmini kalır. Komşunun ilk glifi alanın kutusu bitmeden başlıyorsa
+ * yerleşim tutarsızdır (`inconsistent`).
+ */
+function rowNeighbourEdge(box: OcrBbox, neighbour: RowNeighbour): { edge: number; inconsistent: boolean } | null {
+  const boxH = bboxHeight(box);
+  const sameRow = neighbour.lines.filter((line) => {
+    const overlap = Math.min(box.y1, line.bbox.y1) - Math.max(box.y0, line.bbox.y0);
+    return overlap >= Math.min(boxH, bboxHeight(line.bbox)) * SAME_ROW_OVERLAP_RATIO;
+  });
+  if (sameRow.length === 0) return null;
+  const isList = neighbour.kind === "top_artists" || neighbour.kind === "top_tracks";
+  // Liste sütununun sıra rakamları sola hizalıdır: hizayı en az iki satırın rakamı kurar
+  const rankX0s = isList
+    ? neighbour.lines
+        .map((line) => ({ line, words: sortedWords(line) }))
+        .filter(({ line, words }) => startsNeighbourColumn(words, neighbour.kind, bboxHeight(line.bbox)))
+        .map(({ words }) => wordInkX0(words[0]))
+    : [];
+  if (isList && rankX0s.length < 2) return null;
+  const rankColumnX0 = isList ? medianOf(rankX0s) : null;
+  let edge = Number.POSITIVE_INFINITY;
+  let inconsistent = false;
+  for (const line of sameRow) {
+    const words = sortedWords(line);
+    const lineH = bboxHeight(line.bbox);
+    if (!startsNeighbourColumn(words, neighbour.kind, lineH)) return null;
+    const x0 = wordInkX0(words[0]);
+    if (rankColumnX0 !== null && x0 < rankColumnX0 - lineH * NEIGHBOUR_RANK_ALIGN_RATIO) return null;
+    const margin = Math.max(ROW_EDGE_MIN_MARGIN, Math.round(lineH * ROW_EDGE_MARGIN_RATIO));
+    edge = Math.min(edge, x0 - margin);
+    if (x0 < box.x1) inconsistent = true;
+  }
+  return { edge, inconsistent };
+}
+
+/**
+ * Sol sütun alanının sağ sınırını aynı satırın komşu kanıtıyla değiştirir: kanıt varsa sınır kanıtlı
+ * (`hard`) olur; tutarsız yerleşimde alan `layoutLow` olur ve sınır tahmini kalır; kanıt yoksa
+ * değişmez.
+ */
+function withRowEvidence(source: FieldSource | null, neighbour: RowNeighbour | undefined): FieldSource | null {
+  if (source === null || neighbour === undefined) return source;
+  const evidence = rowNeighbourEdge(source.box, neighbour);
+  if (evidence === null) return source;
+  if (evidence.inconsistent) return { ...source, layoutLow: true };
+  return { ...source, bounds: { ...source.bounds, right: evidence.edge, rightKind: "hard" } };
+}
+
+/** Kaynaklardan biri yerleşim gerekçesi taşıyorsa güven düşüktür */
+function lowIfStructural(confidence: FieldConfidence, ...sources: (FieldSource | null)[]): FieldConfidence {
+  return sources.some((source) => source !== null && isStructurallyLow(source)) ? "low" : confidence;
+}
+
 interface HeadingBand {
   topY: number;
   bottomY: number;
@@ -2302,8 +2439,11 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
 
   const sectionLines = new Map<SectionKind, OcrLine[]>();
   const sectionAnchor = new Map<SectionKind, HeadingAnchor>();
-  // İki sütunlu bantta her bölümün sütun sınırı: yeniden okuma, yoklama ve genişletme bunu geçmez
+  // İki sütunlu bantta her bölümün sütun sınırı (tahmini): yeniden okuma ve genişletme bunu geçmez,
+  // yoklama geçer
   const sectionColumn = new Map<SectionKind, ColumnBounds>();
+  // Sol sütun bölümünün komşusu: satır başına kanıtlı sağ sınır buradan çıkar
+  const rowNeighbours = new Map<SectionKind, RowNeighbour>();
   for (const a of anchors) {
     if (!sectionAnchor.has(a.kind)) {
       sectionAnchor.set(a.kind, a);
@@ -2352,6 +2492,8 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
         const rightTarget = sectionLines.get(rightAnchor.kind);
         const columnBoundaryX = rightAnchor.x0;
         const rightColumnLines: OcrLine[] = [];
+        // Sağ sütunun tüm satırları (bölünmüş satırın sağ parçası dahil): satır başına kanıt
+        const neighbourLines: OcrLine[] = [];
 
         for (const line of bandLines) {
           const crossMargin = Math.max(10, Math.round(bboxHeight(line.bbox) * 0.35));
@@ -2369,6 +2511,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
               if (split) {
                 leftTarget?.push(split[0]);
                 rightTarget?.push(split[1]);
+                neighbourLines.push(split[1]);
                 continue;
               }
             }
@@ -2381,6 +2524,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
               if (split) {
                 leftTarget?.push(split[0]);
                 rightTarget?.push(split[1]);
+                neighbourLines.push(split[1]);
                 continue;
               }
             }
@@ -2399,11 +2543,16 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
           const columnAnchor = toRight ? rightAnchor : leftAnchor;
           if (bboxCenterY(line.bbox) <= columnAnchor.y1 - 4) continue;
           (toRight ? rightTarget : leftTarget)?.push(line);
-          if (toRight) rightColumnLines.push(line);
+          if (toRight) {
+            rightColumnLines.push(line);
+            neighbourLines.push(line);
+          }
         }
 
         // Sağ sütunun sol kenarı (başlık ya da satırlarının, ör. sıra rakamının, en soldaki x'i) eksi
-        // küçük bir pay: sol sütun alanları bu kenarın sağına, sağ sütun alanları soluna geçemez
+        // küçük bir pay. Satırlar arası TAHMİNDİR (`soft`): sol sütun alanlarının okuması bu kenarın
+        // sağına, sağ sütun alanlarınınki soluna geçemez; tamlık yoklaması geçer. Kenar bir satırın
+        // kırıntısıyla sola kaymış olabilir; yoklamayı yalnız satır başına glif kanıtı bitirir
         const rightEdge = Math.min(rightAnchor.x0, ...rightColumnLines.map((line) => line.bbox.x0));
         const rowHeight = medianOf(
           (rightColumnLines.length > 0 ? rightColumnLines : bandLines).map((line) => bboxHeight(line.bbox)),
@@ -2413,6 +2562,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
         if (edge > leftAnchor.x0) {
           sectionColumn.set(leftAnchor.kind, { left: null, right: edge });
           sectionColumn.set(rightAnchor.kind, { left: edge, right: null });
+          rowNeighbours.set(leftAnchor.kind, { kind: rightAnchor.kind, lines: neighbourLines });
         }
       }
     }
@@ -2439,31 +2589,61 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
     ? parseMinutesSection(sectionLines.get("minutes") ?? [], minutesAnchor)
     : null;
   const minutesColumn = sectionColumn.get("minutes") ?? NO_COLUMN;
-  const minutes =
+  const minutesSource =
     parsedMinutes && parsedMinutes.source
+      ? withRowEvidence(
+          { ...parsedMinutes.source, bounds: columnSoftBounds(minutesColumn) },
+          rowNeighbours.get("minutes")
+        )
+      : null;
+  const minutes: DetailedMinutes | null =
+    parsedMinutes && minutesSource
       ? {
           ...parsedMinutes,
-          source: {
-            ...parsedMinutes.source,
-            bounds: { left: minutesColumn.left, right: minutesColumn.right },
-          },
+          source: minutesSource,
+          confidence: lowIfStructural(parsedMinutes.confidence, minutesSource),
         }
       : parsedMinutes;
 
   const genreAnchor = sectionAnchor.get("top_genre");
-  const topGenre = genreAnchor
-    ? gateGenre(
-        parseGenreSection(
-          sectionLines.get("top_genre") ?? [],
-          genreAnchor.inlineRemainder,
-          genreAnchor.confidence,
-          sectionColumn.get("top_genre") ?? NO_COLUMN,
-        ),
+  const parsedGenre = genreAnchor
+    ? parseGenreSection(
+        sectionLines.get("top_genre") ?? [],
+        genreAnchor.inlineRemainder,
+        genreAnchor.confidence,
+        sectionColumn.get("top_genre") ?? NO_COLUMN,
       )
     : null;
+  const genreSource = parsedGenre ? withRowEvidence(parsedGenre.source, rowNeighbours.get("top_genre")) : null;
+  const topGenre = parsedGenre
+    ? gateGenre({
+        ...parsedGenre,
+        source: genreSource,
+        confidence: lowIfStructural(parsedGenre.confidence, genreSource),
+      })
+    : null;
 
-  const topArtists = gateArtists(artistsParsed.items);
-  const topTracks = gateTracks(tracksParsed.items);
+  // Sol sütun alanlarının sağ sınırı: aynı satırın komşu kanıtı varsa kanıtlı (`hard`)
+  const artistNeighbour = rowNeighbours.get("top_artists");
+  const topArtists = gateArtists(
+    artistsParsed.items.map((item) => {
+      const source = withRowEvidence(item.source, artistNeighbour);
+      return { ...item, source, confidence: lowIfStructural(item.confidence, source) };
+    }),
+  );
+  const trackNeighbour = rowNeighbours.get("top_tracks");
+  const topTracks = gateTracks(
+    tracksParsed.items.map((item) => {
+      const titleSource = withRowEvidence(item.titleSource, trackNeighbour);
+      const artistSource = withRowEvidence(item.artistSource, trackNeighbour);
+      return {
+        ...item,
+        titleSource,
+        artistSource,
+        confidence: lowIfStructural(item.confidence, titleSource, artistSource),
+      };
+    }),
+  );
   const hasAnyData =
     topArtists.some((item) => item.value.length > 0) ||
     topTracks.some((item) => item.title.length > 0) ||

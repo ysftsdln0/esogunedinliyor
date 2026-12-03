@@ -128,7 +128,7 @@ const src = (b: OcrBbox, low: "none" | "rank" | "layout", pageConfidence = 90): 
   box: b,
   rankInferred: low === "rank",
   layoutLow: low === "layout",
-  bounds: { left: null, right: null },
+  bounds: { left: null, right: null, leftKind: "soft", rightKind: "soft" },
   pageConfidence,
 });
 
