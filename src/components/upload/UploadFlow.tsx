@@ -42,6 +42,7 @@ import {
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
+  NO_UNLOCKED_FIELDS,
   canAddListRows,
   isUnreadArtistSlot,
   isUnreadTrackSlot,
@@ -50,7 +51,11 @@ import {
   lockedMinutesValue,
   lockedTrackFields,
   remapServerFieldErrors,
+  unlockKeysForFieldErrors,
   validateUploadForm,
+  withUnlockedFields,
+  type UnlockedFields,
+  type UploadFormValues,
 } from "@/lib/upload-form";
 import { submitWrapped } from "@/server/actions/upload";
 
@@ -149,6 +154,8 @@ export function UploadFlow({
   // Step 3 (Review)
   const [entryMethod, setEntryMethod] = useState<EntryMethod>("manual");
   const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null);
+  // Doğrulamadan geçemeyen kilitli OCR alanları kalıcı olarak açılır (yeni okumada sıfırlanır).
+  const [unlockedFields, setUnlockedFields] = useState<UnlockedFields>(NO_UNLOCKED_FIELDS);
   const [unreadableNotices, setUnreadableNotices] = useState<string[]>([]);
   const [kvkkConsent, setKvkkConsent] = useState(false);
   const [artists, setArtists] = useState<EditableArtist[]>([
@@ -442,6 +449,7 @@ export function UploadFlow({
       // Adım 3 alanlarını OcrDraft ile doldur
       setEntryMethod("ocr");
       setOcrDraft(draft);
+      setUnlockedFields(NO_UNLOCKED_FIELDS);
       setUnreadableNotices(unreadableList);
       setArtists(
         draft.topArtists.length > 0
@@ -627,6 +635,7 @@ export function UploadFlow({
     setOcrProgress(null);
     setEntryMethod("manual");
     setOcrDraft(null);
+    setUnlockedFields(NO_UNLOCKED_FIELDS);
     setUnreadableNotices([]);
     setArtists([
       { id: nextId("artist"), value: "", confidence: null, ocrSlot: null, unread: false },
@@ -648,28 +657,34 @@ export function UploadFlow({
     event.preventDefault();
     if (!kvkkConsent || submitting) return;
 
-    const validation = validateUploadForm(
-      {
-        facultyId,
-        departmentId,
-        classYear,
-        artists: artists.map((a) => ({ value: a.value, ocrSlot: a.ocrSlot })),
-        tracks: tracks.map((t) => ({
-          title: t.title,
-          artist: t.artist,
-          ocrSlot: t.ocrSlot,
-        })),
-        minutesInput,
-        topGenre,
-        kvkkConsent,
-        botCheckPayload,
-        entryMethod,
-        ocrDraft,
-      },
-      faculties,
-    );
+    const formValues: UploadFormValues = {
+      facultyId,
+      departmentId,
+      classYear,
+      artists: artists.map((a) => ({ value: a.value, ocrSlot: a.ocrSlot })),
+      tracks: tracks.map((t) => ({
+        title: t.title,
+        artist: t.artist,
+        ocrSlot: t.ocrSlot,
+      })),
+      minutesInput,
+      topGenre,
+      kvkkConsent,
+      botCheckPayload,
+      entryMethod,
+      ocrDraft,
+      unlockedFields,
+    };
+    // Hata kilitli bir alana düşerse o alan açılır; aksi hâlde öğrenci düzeltemezdi.
+    const unlockErroredFields = (fieldErrors: Record<string, string> | undefined) => {
+      const keys = unlockKeysForFieldErrors(formValues, fieldErrors);
+      if (keys.length > 0) setUnlockedFields((prev) => withUnlockedFields(prev, keys));
+    };
+
+    const validation = validateUploadForm(formValues, faculties);
 
     if (!validation.ok) {
+      unlockErroredFields(validation.error.fieldErrors);
       setSubmitError(validation.error);
       setErrorFocusKey((k) => k + 1);
       return;
@@ -691,6 +706,7 @@ export function UploadFlow({
             validation.trackIndexMap,
           ),
         };
+        unlockErroredFields(remappedError.fieldErrors);
         setSubmitError(remappedError);
         if (remappedError.fieldErrors) setErrorFocusKey((k) => k + 1);
         setBotCheckResetKey((k) => k + 1);
@@ -1034,6 +1050,7 @@ export function UploadFlow({
           faculties={faculties}
           entryMethod={entryMethod}
           ocrDraft={ocrDraft}
+          unlockedFields={unlockedFields}
           ocrYear={ocrDraft?.year ?? null}
           unreadableNotices={unreadableNotices}
           facultyId={facultyId}
@@ -1066,20 +1083,22 @@ export function UploadFlow({
             clearFieldError(["classYear"]);
           }}
           onMinutesChange={(value) => {
-            if (lockedMinutesValue(lockDraft) !== null) return;
+            if (lockedMinutesValue(lockDraft, unlockedFields) !== null) return;
             setMinutesInput(value);
             setMinutesConfidence("high");
             clearFieldError(["minutes"]);
           }}
           onTopGenreChange={(value) => {
-            if (lockedGenreValue(lockDraft) !== null) return;
+            if (lockedGenreValue(lockDraft, unlockedFields) !== null) return;
             setTopGenre(value);
             setTopGenreConfidence("high");
             clearFieldError(["topGenre"]);
           }}
           onArtistChange={(id, value) => {
             const idx = artists.findIndex((item) => item.id === id);
-            if (idx < 0 || lockedArtistValue(lockDraft, artists[idx].ocrSlot) !== null) return;
+            if (idx < 0 || lockedArtistValue(lockDraft, artists[idx].ocrSlot, unlockedFields) !== null) {
+              return;
+            }
             setArtists((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1104,7 +1123,7 @@ export function UploadFlow({
           }}
           onArtistRemove={(id) => {
             const row = artists.find((item) => item.id === id);
-            if (!row || lockedArtistValue(lockDraft, row.ocrSlot) !== null) return;
+            if (!row || lockedArtistValue(lockDraft, row.ocrSlot, unlockedFields) !== null) return;
             setArtists((prev) => prev.filter((item) => item.id !== id));
             setSubmitError((prev) =>
               prev?.code === "invalid_input" ? null : prev,
@@ -1112,7 +1131,9 @@ export function UploadFlow({
           }}
           onTrackTitleChange={(id, value) => {
             const idx = tracks.findIndex((item) => item.id === id);
-            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot).title !== null) return;
+            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot, unlockedFields).title !== null) {
+              return;
+            }
             setTracks((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1127,7 +1148,9 @@ export function UploadFlow({
           }}
           onTrackArtistChange={(id, value) => {
             const idx = tracks.findIndex((item) => item.id === id);
-            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot).artist !== null) return;
+            if (idx < 0 || lockedTrackFields(lockDraft, tracks[idx].ocrSlot, unlockedFields).artist !== null) {
+              return;
+            }
             setTracks((prev) =>
               prev.map((item) =>
                 item.id === id
@@ -1163,7 +1186,7 @@ export function UploadFlow({
           onTrackRemove={(id) => {
             const row = tracks.find((item) => item.id === id);
             if (!row) return;
-            const locks = lockedTrackFields(lockDraft, row.ocrSlot);
+            const locks = lockedTrackFields(lockDraft, row.ocrSlot, unlockedFields);
             if (locks.title !== null && locks.artist !== null) return;
             setTracks((prev) => prev.filter((item) => item.id !== id));
             setSubmitError((prev) =>
