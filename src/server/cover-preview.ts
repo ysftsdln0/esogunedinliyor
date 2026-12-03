@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MAX_LIST_ITEMS, type CoverPreviewResult } from "../lib/upload-contract";
 import { ExpiringLru, TrySemaphore } from "./bounded";
 import {
-  acceptArtist, acceptTrack, artistPartsNorm, findLocalArtist, findLocalTrack, hasTrailingEllipsis,
+  acceptArtist, artistPartsNorm, findCatalogTrack, findLocalArtist, findLocalTrack, hasTrailingEllipsis,
 } from "./canonical";
 import { getKvkkController } from "./config";
 import {
@@ -21,7 +21,7 @@ import {
 } from "./preview-covers";
 import { consumeRateLimit, rateLimitSubject, type RateLimitCaps } from "./rate-limit";
 import { coverImages } from "./schema";
-import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog } from "./spotify";
+import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog, TrackSearch } from "./spotify";
 import { nameSchema, waitAtMost } from "./upload";
 
 /**
@@ -44,8 +44,9 @@ import { nameSchema, waitAtMost } from "./upload";
  *   ve `/kapak/onizleme/<id>` döner. Gönderim bu önbelleği kullanmaz; satırı ve
  *   kalıcı kapağı her zamanki gibi kendisi yaratır.
  * - Şarkının sanatçısı için ayrıca sanatçı araması yapılmaz: şarkı araması sanatçı
- *   adıyla yapılır ve sonuç sanatçı benzerliğiyle doğrulanır. Bir istek en fazla 10
- *   ad (5 sanatçı + 5 şarkı) ve en fazla 10 Spotify araması demektir.
+ *   adıyla yapılır ve sonuç sanatçı benzerliğiyle doğrulanır (`findCatalogTrack`:
+ *   alan süzgeçli arama, kabul edilen aday yoksa serbest metin araması). Bir istek
+ *   en fazla 10 ad (5 sanatçı + 5 şarkı) ve en fazla 15 Spotify araması demektir.
  * - Bulunamadı, Spotify'a ulaşılamadı, süre doldu, sınır veya meşguliyet: `null`.
  *
  * Kaynak koruması:
@@ -119,12 +120,13 @@ class CachedLookups<T> {
  * Aynı anahtar için uçuştaki arama paylaşılır; sonuç (bulundu veya bulunamadı)
  * arama bitince, yanıt çoktan dönmüş olsa bile LRU'ya yazılır. `unavailable`
  * önbelleğe alınmaz (bir sonraki istek yeniden dener). Şarkılarda ham arama
- * sonucu saklanır: kabul (`acceptTrack`) ham sanatçı metnine bağlı olduğundan
- * her istekte önbellekten sonra uygulanır.
+ * sonucu (aday listesi) arama türü ve normalize sorgu başına saklanır: kabul
+ * (`acceptTrack`) ham başlığa ve ham sanatçı metnine bağlı olduğundan her
+ * istekte önbellekten sonra uygulanır.
  */
 export class CatalogLookupCache {
   private readonly artists: CachedLookups<CatalogArtist>;
-  private readonly tracks: CachedLookups<CatalogTrack>;
+  private readonly trackSearches: CachedLookups<CatalogTrack[]>;
 
   constructor(options: { ttlMs?: number; maxEntries?: number; now?: () => number } = {}) {
     const lru = {
@@ -133,19 +135,20 @@ export class CatalogLookupCache {
       now: options.now,
     };
     this.artists = new CachedLookups(lru);
-    this.tracks = new CachedLookups(lru);
+    this.trackSearches = new CachedLookups(lru);
   }
 
   get size(): number {
-    return this.artists.size + this.tracks.size;
+    return this.artists.size + this.trackSearches.size;
   }
 
   artist(norm: string, run: () => Promise<CatalogLookup<CatalogArtist>>): Promise<CatalogLookup<CatalogArtist>> {
     return this.artists.lookup(norm, run);
   }
 
-  track(titleNorm: string, artistNorm: string, run: () => Promise<CatalogLookup<CatalogTrack>>): Promise<CatalogLookup<CatalogTrack>> {
-    return this.tracks.lookup(`${titleNorm}\u0000${artistNorm}`, run);
+  tracks(search: TrackSearch, run: () => Promise<CatalogLookup<CatalogTrack[]>>): Promise<CatalogLookup<CatalogTrack[]>> {
+    const key = `${search.kind}\u0000${normalizeName(search.title)}\u0000${normalizeName(search.artist)}`;
+    return this.trackSearches.lookup(key, run);
   }
 }
 
@@ -306,10 +309,8 @@ async function resolveCovers(
           : null);
       }),
       ...[...requests.tracks].filter(([key]) => !trackSources.has(key)).map(async ([key, track]) => {
-        const work = lookups.track(track.titleNorm, track.artistNorm, () => catalog.searchTrack(track.title, track.artist))
-          .then((raw): CatalogLookup<CatalogTrack> => (
-            raw.status === "found" && !acceptTrack(track, raw.item) ? { status: "not_found" } : raw
-          ));
+        const work = findCatalogTrack((search) => lookups.tracks(search, () => catalog.searchTracks(search)), track)
+          .then(({ lookup }) => lookup);
         const result = await Promise.race([work, timeout]);
         trackSources.set(key, result !== TIMED_OUT && result.status === "found" && result.item.imageUrl
           ? { type: "preview", key: { kind: "track", spotifyId: result.item.spotifyId }, sourceUrl: result.item.imageUrl }

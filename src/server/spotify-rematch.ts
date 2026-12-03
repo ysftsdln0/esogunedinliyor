@@ -1,7 +1,7 @@
 import "server-only";
 
 import { and, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
-import { acceptArtist, acceptTrack } from "./canonical";
+import { acceptArtist, findCatalogTrack } from "./canonical";
 import { backfillCovers, type CoverFetcher } from "./covers";
 import type { Db } from "./db";
 import { logError } from "./log";
@@ -14,7 +14,7 @@ import { SUBMIT_LOCK } from "./submit-lock";
  * Spotify anahtarları yokken yazılmış sanatçı/şarkı satırları `spotify_id` ve
  * `image_url` olmadan kalır; kapak indirme hattı (`findMissingCovers`) yalnızca
  * kaynak adresi olan satırlara bakar. Bu modül o satırları gönderim akışının
- * katalog fonksiyonları ve kabul kurallarıyla (`acceptArtist`/`acceptTrack`)
+ * katalog fonksiyonları ve kabul kurallarıyla (`acceptArtist`/`findCatalogTrack`)
  * yeniden arar, eşleşeni yazar; ardından mevcut kapak hattı eksikleri indirir.
  *
  * Spotify'a yalnızca sanatçı adı ve şarkı adı + sanatçı adı gider.
@@ -157,14 +157,15 @@ async function rematchTrack(
   row: { id: string; title: string; titleNorm: string; artistName: string; artistNorm: string },
   now: Date,
 ): Promise<Outcome> {
-  const raw = await catalog.searchTrack(row.title, row.artistName);
-  if (raw.status === "unavailable") return "error";
-  const query = { title: row.title, titleNorm: row.titleNorm, artist: row.artistName, artistNorm: row.artistNorm };
-  if (raw.status !== "found" || !acceptTrack(query, raw.item)) {
+  const { lookup } = await findCatalogTrack((search) => catalog.searchTracks(search), {
+    title: row.title, titleNorm: row.titleNorm, artist: row.artistName, artistNorm: row.artistNorm,
+  });
+  if (lookup.status === "unavailable") return "error";
+  if (lookup.status !== "found") {
     await markChecked(db, tracks, row.id, now);
     return "not_found";
   }
-  const { spotifyId, title, imageUrl } = raw.item;
+  const { spotifyId, title, imageUrl } = lookup.item;
   return writeMatch(db, tracks, row.id, { spotifyId, imageUrl, name: title, norm: normalizeName(title) || row.titleNorm }, now);
 }
 
