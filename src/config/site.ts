@@ -3,8 +3,17 @@ export const SITE = {
   handle: "esogunedinliyor",
   byline: "by macs",
   year: 2026,
+  /**
+   * Kamusal adres; bağlantı önizlemesi (og:image, og:url) bununla mutlak URL'ye çevrilir.
+   * Derleme anında sabittir: APP_ORIGIN yalnızca çalışma zamanında vardır, Docker
+   * `build` aşamasında okunamaz.
+   */
+  url: "https://esogunedinliyor.macsclub.com.tr",
   description:
     "Eskişehir Osmangazi Üniversitesi’nin müzik yılı: kampüsün en çok dinlenen sanatçıları, şarkıları, türleri ve fakülte kapışması.",
+  /** Bağlantı kartı (WhatsApp, X) açıklaması: iki satırda bitecek kadar kısa. */
+  shareDescription:
+    "Eskişehir Osmangazi’nin müzik yılı tek hikâyede: en çok dinlenenler ve fakülte kapışması.",
   disclaimer: "Spotify ile bağlantılı değildir.",
   creator: {
     name: "Yusuf Efe Taşdelen",
