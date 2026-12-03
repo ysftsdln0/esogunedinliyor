@@ -1532,5 +1532,97 @@
       }
     ],
     "pairs": []
+  },
+  "reviewLines": {
+    "file": "en-review-lines.png",
+    "layout": "en-review-lines.layout.json",
+    "blocks": [
+      {
+        "kind": "drop",
+        "font": "Helvetica",
+        "size": 56,
+        "pitch": 1.7,
+        "rows": [
+          "cemo “Ek”"
+        ]
+      },
+      {
+        "kind": "list",
+        "font": "Trebuchet MS",
+        "size": 56,
+        "gap": 0,
+        "lh": 1.05,
+        "ls": 0,
+        "rows": [
+          "qygjpçş",
+          "Ivedik",
+          "Içlipas",
+          "ŞÇJGYPQ",
+          "Inalcı"
+        ]
+      },
+      {
+        "kind": "list",
+        "font": "Helvetica",
+        "size": 56,
+        "gap": 0,
+        "lh": 1.0,
+        "ls": 0,
+        "rows": [
+          "Zıpjıgay",
+          "Vınlamaz",
+          "Yıvgaroz",
+          "Tıkızay",
+          "Vırtosan"
+        ]
+      },
+      {
+        "kind": "list",
+        "font": "Helvetica",
+        "size": 56,
+        "gap": 70,
+        "lh": 1.1,
+        "ls": 0,
+        "rows": [
+          "Yivaroz",
+          "Vigmaro",
+          "jıvgopa",
+          "Tiyvaz",
+          "Vıprano"
+        ]
+      },
+      {
+        "kind": "drop",
+        "font": "Gill Sans",
+        "size": 56,
+        "pitch": 0.9,
+        "rows": [
+          "mor (Live)",
+          "nova [bd]",
+          "sun Kum",
+          "(Live) mor",
+          "ova Kus",
+          "sera (II)",
+          "zor / ova",
+          "Kuno mor"
+        ]
+      },
+      {
+        "kind": "drop",
+        "font": "Gill Sans",
+        "size": 40,
+        "pitch": 0.9,
+        "rows": [
+          "mor (Live)",
+          "nova [bd]",
+          "sun Kum",
+          "(Live) mor",
+          "ova Kus",
+          "sera (II)",
+          "zor / ova",
+          "Kuno mor"
+        ]
+      }
+    ]
   }
 }

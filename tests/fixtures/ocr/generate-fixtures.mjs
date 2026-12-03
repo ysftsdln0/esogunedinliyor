@@ -864,11 +864,76 @@ function renderMinutesGenreSpoof(data) {
   };
 }
 
+/**
+ * İnceleme bulgularının (J/X kuralları) CI yeniden üreticileri: yerel yoklama ailelerinin (P1–P7) kartlarını
+ * birebir çizen kesitler alt alta. `list`: sanatçı listesi kartı satırları (sıra + ad, flex, satır yüksekliği
+ * `lh`, aralık `gap`, harf aralığı `ls` em); `drop`: düşmüş kelime satırları (adım `pitch` × boy). Kesitler
+ * arasında 3 × boy boşluk vardır: satır yoklaması (±2,4 satır yüksekliği) komşu kesiti görmez. Kelime
+ * anahtarı `b{kesit}r{satır}w{kelime}`.
+ */
+function renderReviewLines(data) {
+  let top = 0;
+  const parts = [];
+  const words = (text, prefix) =>
+    text
+      .split(" ")
+      .map((word, w) => `${w === 0 ? "" : " "}<span data-k="${prefix}w${w}">${escapeHtml(word)}</span>`)
+      .join("");
+  data.blocks.forEach((block, b) => {
+    const pad = block.size * 3;
+    if (block.kind === "list") {
+      const rowH = block.size * block.lh;
+      const height = Math.round(pad * 2 + block.rows.length * rowH + (block.rows.length - 1) * block.gap);
+      const rows = block.rows
+        .map(
+          (name, r) =>
+            `<div class="lrow" style="line-height:${block.lh}"><span class="rank" style="width:${Math.round(block.size * 1.4)}px">${r + 1}</span><span class="name" style="letter-spacing:${block.ls}em">${words(name, `b${b}r${r}`)}</span></div>`,
+        )
+        .join("");
+      parts.push(
+        `<div class="block list" style="top:${top}px;height:${height}px"><div class="items" style="top:${pad}px;gap:${block.gap}px;font-family:'${block.font}';font-size:${block.size}px">${rows}</div></div>`,
+      );
+      top += height;
+    } else {
+      const step = Math.round(block.size * block.pitch);
+      const height = Math.round(pad * 2 + block.rows.length * step + block.size * 1.2);
+      const rows = block.rows
+        .map(
+          (text, r) =>
+            `<div class="drow" style="top:${pad + r * step}px;font-family:'${block.font}';font-size:${block.size}px">${words(text, `b${b}r${r}`)}</div>`,
+        )
+        .join("");
+      parts.push(`<div class="block drop" style="top:${top}px;height:${height}px">${rows}</div>`);
+      top += height;
+    }
+  });
+  return {
+    height: top,
+    html: `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { height: ${top}px; position: relative; }
+    .block { position: absolute; left: 0; width: 1080px; }
+    .list { background: #17241E; color: #FFFFFF; }
+    .items { position: absolute; left: 92px; display: flex; flex-direction: column; }
+    .lrow { display: flex; align-items: baseline; }
+    .rank { font-weight: 800; color: #1ED760; flex: none; }
+    .name { font-weight: 700; white-space: nowrap; }
+    .drop { background: #1F1D1D; color: #F2958D; }
+    .drow { position: absolute; left: 60px; white-space: nowrap; line-height: 1.2; font-weight: 700; }
+  </style></head>
+  <body>
+    ${parts.join("\n")}
+  </body></html>`,
+  };
+}
+
 const boundSpoof = renderBoundSpoofGrids(EXPECTED.boundSpoof);
 const tallInk = renderTallInkLines(EXPECTED.tallInkLines);
 // Uzlaşılan okumanın piksel denetimi satırları aynı çizimle (yalnız satırlar, şarkı girişi yok)
 const agreedPixel = renderTallInkLines(EXPECTED.agreedPixelLines);
 const minutesGenreSpoof = renderMinutesGenreSpoof(EXPECTED.minutesGenreSpoof);
+const reviewLines = renderReviewLines(EXPECTED.reviewLines);
 
 const FIXTURES = [
   { file: EXPECTED.trTopArtists.file, html: renderTrTopArtists() },
@@ -920,6 +985,12 @@ const FIXTURES = [
     height: minutesGenreSpoof.height,
     layout: EXPECTED.minutesGenreSpoof.layout,
     palette: true,
+  },
+  {
+    file: EXPECTED.reviewLines.file,
+    html: reviewLines.html,
+    height: reviewLines.height,
+    layout: EXPECTED.reviewLines.layout,
   },
 ];
 
