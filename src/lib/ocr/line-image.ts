@@ -165,6 +165,8 @@ const PROBE_KEEP_Y_RATIO = 1.2;
  */
 const GLYPH_EDGE_MIN_PX = 2;
 const GLYPH_EDGE_RATIO = 0.05;
+/** Sol sınırın kanıt glifine bağlı mürekkep kutunun ötesine en çok bu kadar (× satır yüksekliği) izlenir */
+const GLYPH_FOLLOW_RATIO = 0.3;
 /** Aynı glifin parçaları (nokta, işaret, gövde) yatayda bu oranda (dar parçanın genişliğine) örtüşür */
 const GLYPH_PART_OVERLAP_RATIO = 0.5;
 /** Metin benzeri bileşen: satırdan belirgin uzun değil, gürültü eşiğinden büyük (bkz. span-check) */
@@ -260,7 +262,25 @@ export function checkBoundGlyph(
   const cluster = clusters[0];
   const tol = Math.max(GLYPH_EDGE_MIN_PX, (band.y1 - band.y0) * GLYPH_EDGE_RATIO);
   if (facing === "left" ? cluster.x0 > tol : w - cluster.x1 > tol) return fail("edge");
-  return { verdict: "ok", edge: facing === "left" ? gx0 + cluster.x0 : gx0 + cluster.x1 };
+  if (facing === "left") return { verdict: "ok", edge: gx0 + cluster.x0 };
+  // Sol sınır (satırın sıra rakamı): sayfa geçişi sembol kutusu rakamı kesebilir; kesilen parça yoklamanın
+  // başına değen bir kırıntı olarak kalır ve alanı eksik gösterir. Kutunun içindeki mürekkebe BAĞLI
+  // mürekkep kutunun ötesine en çok 0,3 × satır yüksekliği izlenir ve sınır onun bittiği yere konur. Bağlı
+  // mürekkep bu mesafede bitmiyorsa glif alanın metnine yapışıktır: sınır doğrulanmaz.
+  const reach = Math.ceil((band.y1 - band.y0) * GLYPH_FOLLOW_RATIO);
+  const ex1 = Math.min(imageWidth, gx1 + reach);
+  const ew = ex1 - gx0;
+  if (ew <= w) return { verdict: "ok", edge: gx0 + cluster.x1 };
+  const extended = new Uint8Array(ew * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < ew; x += 1) extended[y * ew + x] = inkAt(gx0 + x, by0 + y);
+  }
+  const attached = computeLineEvidence({ width: ew, height: h, data: extended }, localBand).components.filter(
+    (c) => c.x0 < w && c.x1 > cluster.x0,
+  );
+  const followed = Math.max(cluster.x1, ...attached.map((c) => c.x1));
+  if (followed >= ew && ex1 < imageWidth) return fail("edge");
+  return { verdict: "ok", edge: gx0 + followed };
 }
 
 function clampInt(value: number, min: number, max: number): number {
