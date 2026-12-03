@@ -78,15 +78,15 @@ describe("checkBoundGlyph", () => {
   });
 
   it("J8: a rank digit glued to the field's first letter is not followed into the letter", () => {
-    // Rakam kutusu x 80–92, mürekkep x 80–104 bitişik (rakam + ilk harf); alanın kutusu x 100'de başlıyor.
-    // f3f18b3'te izleme x 104'te bitiyor ve sınır harfin içine konuyordu
-    const glued = { x0: 80, y0: 40, x1: 104, y1: 70 };
-    expect(checkBoundGlyph(inkOf(image(400, 120, [glued])), 400, 120, block(80, 92), BAND, "right")).toEqual({
-      verdict: "edge",
-      edge: null,
-    });
+    // Rakam kutusu x 80–92, bağlı mürekkep x 100'de bitiyor (genişlik 20 ≤ 22,5, izleme payı 9 px içinde);
+    // alanın kutusu x 95'te başlıyor. f3f18b3'te sınır x 100'e, alanın ilk harfinin içine konuyordu
+    const glued = { x0: 80, y0: 40, x1: 100, y1: 70 };
+    expect(
+      checkBoundGlyph(inkOf(image(400, 120, [glued])), 400, 120, block(80, 92), { ...BAND, x0: 95 }, "right"),
+    ).toEqual({ verdict: "edge", edge: null });
     // Kutunun ötesine izlenen glif rakam genişliğini (0,75 × 30 = 22,5 px) aşıyorsa alanın kutusundan önce
-    // bitse de rakam değildir: kutu x 60–76, bağlı mürekkep x 84'e (izleme payı 9 px içinde) uzanıyor
+    // bitse de rakam değildir: kutu x 60–76, bağlı mürekkep x 84'e (izleme payı içinde) uzanıyor.
+    // f3f18b3'te sınır x 84'teydi
     expect(check([block(60, 84)], block(60, 76), "right")).toEqual({ verdict: "edge", edge: null });
     // Kontrol: kutusunun içinde bütün geniş glif (kalın "4": 0,8 × satır yüksekliği) kabul edilir
     expect(check([block(60, 84)], block(60, 84), "right")).toEqual({ verdict: "ok", edge: 84 });
