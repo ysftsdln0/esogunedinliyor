@@ -117,4 +117,14 @@ describe("mergeReadPages", () => {
     ]);
     expect(draft.topArtists.map((item) => item.value)).toEqual(["", ""]);
   });
+
+  it("keeps the same title by two different artists as two tracks", () => {
+    const draft = mergeReadPages([
+      page({ topTracks: [{ title: "Gece Feneri", artist: "Kuzey Rüzgarı" }, { title: "Gece Feneri", artist: "Mor Fener" }] }),
+    ]);
+    expect(draft.topTracks.map(({ title, artist }) => ({ title, artist }))).toEqual([
+      { title: "Gece Feneri", artist: "Kuzey Rüzgarı" },
+      { title: "Gece Feneri", artist: "Mor Fener" },
+    ]);
+  });
 });
