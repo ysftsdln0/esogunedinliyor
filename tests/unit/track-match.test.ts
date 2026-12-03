@@ -117,6 +117,9 @@ describe("acceptTrack", () => {
       expect(accepts("Yalnızlık 1", "Artist", track("Yalnızlık 2 - Live", ["Artist"]))).toBe(false);
       expect(accepts("Yalnızlık1", "Artist", track("Yalnızlık 2", ["Artist"]))).toBe(false);
       expect(accepts("Uzun Şarkı 1...", "Artist", track("Uzun Şarkı 12", ["Artist"]))).toBe(false);
+      expect(accepts("Senfoni No II...", "Artist", track("Senfoni No III", ["Artist"]))).toBe(false);
+      expect(accepts("Senfoni No I...", "Artist", track("Senfoni No II", ["Artist"]))).toBe(false);
+      expect(accepts("Senfoni No XI…", "Artist", track("Senfoni No XIV", ["Artist"]))).toBe(false);
     });
 
     it("accepts the same numbers, spaced or not, and numbers only in a stripped suffix", () => {
@@ -125,6 +128,9 @@ describe("acceptTrack", () => {
       expect(accepts("Yalnizlik 2", "Artist", track("Yalnızlık 2 - Live", ["Artist"]))).toBe(true);
       expect(accepts("Song", "Artist", track("Song - Remastered 2011", ["Artist"]))).toBe(true);
       expect(accepts("Uzun Şarkı 1...", "Artist", track("Uzun Şarkı 1 Devam", ["Artist"]))).toBe(true);
+      expect(accepts("Senfoni No II...", "Artist", track("Senfoni No II Devam", ["Artist"]))).toBe(true);
+      // Roma rakamı olmayan bir sözcükte kesilen önek kabul edilir.
+      expect(accepts("ANNE OĞLUN RAP…", "Şam", track("ANNE OĞLUN RAPSTAR", ["Şam"]))).toBe(true);
       // Sözcüğe gömülü rakam sayı belirteci değildir (üretim satırı `SIKINTILI1ŞEY`).
       expect(accepts("SIKINTILIŞEY", "Şam", track("SIKINTILI1ŞEY", ["Şam"]))).toBe(true);
     });

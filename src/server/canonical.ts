@@ -270,9 +270,22 @@ const MIN_ELLIPSIS_PREFIX = 6;
 function ellipsisPrefixMatches(rawTitle: string, spotifyTitleNorm: string): boolean {
   if (!hasTrailingEllipsis(rawTitle)) return false;
   const prefix = normalizeName(stripTrailingEllipsis(rawTitle));
-  // Önek bir sayının ortasında bitmemeli: `şarkı 1…` ↔ `şarkı 12` aynı şarkı değil.
-  const cutsNumber = /\p{N}$/u.test(prefix) && /^\p{N}/u.test(spotifyTitleNorm.slice(prefix.length));
-  return prefix.replaceAll(" ", "").length >= MIN_ELLIPSIS_PREFIX && spotifyTitleNorm.startsWith(prefix) && !cutsNumber;
+  if (prefix.replaceAll(" ", "").length < MIN_ELLIPSIS_PREFIX || !spotifyTitleNorm.startsWith(prefix)) return false;
+  return !cutsNumber(prefix, spotifyTitleNorm.slice(prefix.length));
+}
+
+/**
+ * Önek bir sayının ortasında mı bitiyor: `şarkı 1…` ↔ `şarkı 12` ve
+ * `senfoni no ii…` ↔ `senfoni no iii` aynı şarkı değil. Rakamda kesilen sayı
+ * veya Spotify'daki ya da önekteki sözcüğü Roma rakamı (`ROMAN_NUMERAL`) olan
+ * bir sözcük kesilmesi sayılır.
+ */
+function cutsNumber(prefix: string, rest: string): boolean {
+  if (/\p{N}$/u.test(prefix) && /^\p{N}/u.test(rest)) return true;
+  if (!/[\p{L}\p{N}]$/u.test(prefix) || !/^[\p{L}\p{N}]/u.test(rest)) return false;
+  const head = prefix.slice(prefix.lastIndexOf(" ") + 1);
+  const tail = rest.split(" ", 1)[0] ?? "";
+  return ROMAN_NUMERAL.test(head) || ROMAN_NUMERAL.test(head + tail);
 }
 
 /**
