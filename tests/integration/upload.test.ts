@@ -218,6 +218,24 @@ describe("submit happy path", () => {
     expect(await findLocalTrack(db, artist.id, "gece 13")).toBeNull();
   });
 
+  it("keeps spaceless-equal local tracks apart when their digits differ", async () => {
+    const [artist] = await db.insert(artists)
+      .values({ name: "Gece Grubu", nameNorm: "gece grubu" })
+      .returning();
+    await db.insert(tracks).values({ title: "Gece 1.05", titleNorm: "gece 1 05", artistId: artist.id });
+
+    // Aynı boşluksuz anahtar (`gece105`), trigram eşiğinin altında: yalnızca boşluksuz yedek sorgu bulur.
+    expect(trigramSimilarity("gece 1 05", "gece 10 5")).toBeLessThan(0.85);
+    expect(await findLocalTrack(db, artist.id, "gece 10 5")).toBeNull();
+
+    await submitOk({
+      topArtists: ["Gece Grubu"],
+      topTracks: [{ title: "Gece 10 5", artist: "Gece Grubu" }],
+    }, 0, { catalog: unavailableCatalogStub });
+    const rows = await db.select({ titleNorm: tracks.titleNorm }).from(tracks).where(eq(tracks.artistId, artist.id));
+    expect(rows.map(({ titleNorm }) => titleNorm).sort()).toEqual(["gece 1 05", "gece 10 5"]);
+  });
+
   it("continues without Spotify and records spotify_miss", async () => {
     await submitOk(
       { topArtists: ["Yerel Grup"], topTracks: [{ title: "Demo", artist: "Yerel Grup" }] },
