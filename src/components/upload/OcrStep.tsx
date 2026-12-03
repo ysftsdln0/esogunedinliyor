@@ -229,8 +229,9 @@ export function OcrStep({
         </h1>
         <p className={ui.lead}>
           Wrapped’ının özet kartının ekran görüntüsünü seç; okunan bilgiler bir
-          sonraki adıma doldurulur. Okunamayan bilgi yazılamaz; kartını
-          ekleyip yeniden okutman gerekir.
+          sonraki adıma doldurulur. Okunan listelerdeki boşlukları orada
+          doldurabilirsin; hiç okunmayan bölüm yazılamaz. Sanatçı ya da dakika
+          okunmazsa ilgili kartı ekleyip yeniden okutman gerekir.
         </p>
       </div>
 
