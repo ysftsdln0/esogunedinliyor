@@ -1,4 +1,16 @@
 import { OCR_LIMITS } from "./assets";
+import {
+  ARTIST_SPECIFIC_MINUTES,
+  NEGATIVE_CARD_PATTERNS,
+  SINGLE_ARTIST_STAT_PATTERNS,
+  SINGLE_SONG_STOP_PATTERNS,
+  canonicalTruncation,
+  genrePlausibility,
+  isChromeText,
+  isNegativeCardPage,
+  namePlausibility,
+  touchesSideEdge,
+} from "./card-rules";
 import type {
   FieldConfidence,
   OcrArtistItem,
@@ -27,17 +39,58 @@ interface HeadingAnchor {
   confidence: number;
 }
 
-interface ParsedPageResult {
+/**
+ * Alanın sayfadaki kaynağı: yeniden okuma (iki motorlu satır okuması) bu kutuyu kırpar.
+ * `structuralLow`: yerleşim belirsizliği (kapak sütunu örtüşmesi, sıradan çıkarılan sıra, çok adaylı
+ * satır); satır okuması ne derse desin alan yüksek güvenli olamaz.
+ */
+export interface FieldSource {
+  box: OcrBbox;
+  structuralLow: boolean;
+}
+
+export interface DetailedArtist extends OcrArtistItem {
+  source: FieldSource | null;
+}
+
+export interface DetailedTrack extends OcrTrackItem {
+  titleSource: FieldSource | null;
+  artistSource: FieldSource | null;
+}
+
+export interface DetailedMinutes extends OcrMinutesField {
+  source: FieldSource | null;
+}
+
+export interface DetailedGenre extends OcrGenreField {
+  source: FieldSource | null;
+}
+
+/** Sıra rakamı okunamayan satır: sıra kırpması tek karakter modunda yeniden okunarak doğrulanır */
+export interface RankCheck {
+  list: "artists" | "tracks";
+  /** Listedeki konum (0 tabanlı) */
+  index: number;
+  rank: number;
+  box: OcrBbox;
+}
+
+export interface ParsedPage {
   cardKind: RecognizedCardKind | null;
-  topArtists: OcrArtistItem[];
-  topTracks: OcrTrackItem[];
-  minutes: OcrMinutesField | null;
-  topGenre: OcrGenreField | null;
+  topArtists: DetailedArtist[];
+  topTracks: DetailedTrack[];
+  minutes: DetailedMinutes | null;
+  topGenre: DetailedGenre | null;
   year: { value: number; explicit: boolean } | null;
+  rankChecks: RankCheck[];
 }
 
 interface MergedOcrLine extends OcrLine {
   contentX0?: number;
+  /** Değer metninin kutusu (sıra rakamı hariç) */
+  valueBox?: OcrBbox;
+  /** Ayrı okunan sıra parçasının kutusu */
+  rankBox?: OcrBbox;
   /** Temiz sıra rakamının kutusu (sıra sütunu konumunu belirlemek için) */
   gutterBbox?: OcrBbox;
   /** Sıra rakamı okunamadı; sıra, sütundaki önceki girişten çıkarılacak */
@@ -54,6 +107,12 @@ interface RankedEntry {
   bbox: OcrBbox;
   titleX0: number;
   lineIndex: number;
+  /** Değer metninin kutusu (sıra öneki hariç) */
+  valueBox: OcrBbox;
+  /** Sıra parçasının kutusu (ayrı okunduysa) */
+  rankBox: OcrBbox | null;
+  /** Sıra rakamı okunamadı, satır aralığından çıkarıldı */
+  inferred: boolean;
 }
 
 const SECTION_PATTERNS: readonly { kind: SectionKind; regex: RegExp }[] = [
@@ -70,7 +129,7 @@ const SECTION_PATTERNS: readonly { kind: SectionKind; regex: RegExp }[] = [
   {
     kind: "minutes",
     regex:
-      /\bminutes?\s*listened\b|\btotal\s*minutes?\b|\byou\s*listened\s*for\b|\bdinleme\s*dakika\w*\b|\btoplam\s*(?:dinleme|dakika\w*)\b|\bdakika\s*(?:dinledin|boyunca)\b/i,
+      /\bminutes?\s*listened\b|\btotal\s*minutes?\b|\byou\s*listened\s*for\b|\bdinleme\s*dakika\w*\b|\bdinlenen\s*dakika\w*\b|\btoplam\s*(?:dinleme|dakika\w*)\b|\bdakika\s*(?:dinledin|boyunca)\b/i,
   },
   {
     kind: "top_genre",
@@ -460,6 +519,9 @@ function mergeRankGutterLines(lines: readonly OcrLine[]): MergedOcrLine[] {
       bbox: unionBbox(current.bbox, right.bbox),
       contentX0: right.bbox.x0,
       gutterBbox: isCleanDigit ? current.bbox : undefined,
+      valueBox: right.bbox,
+      rankBox: current.bbox,
+      ...(right.words ? { words: right.words } : {}),
     });
   }
 
@@ -492,6 +554,9 @@ function mergeRankGutterLines(lines: readonly OcrLine[]): MergedOcrLine[] {
         bbox: unionBbox(current.bbox, right.bbox),
         contentX0: right.bbox.x0,
         inferredRank: true,
+        valueBox: right.bbox,
+        rankBox: current.bbox,
+        ...(right.words ? { words: right.words } : {}),
       });
     }
   }
@@ -597,6 +662,41 @@ function estimateTitleStartX(line: MergedOcrLine, rest: string): number {
   }
   const spanWidth = Math.max(0, line.bbox.x1 - line.bbox.x0);
   return line.bbox.x0 + Math.round((prefixLen / rawTrimmed.length) * spanWidth);
+}
+
+/**
+ * Sıra önekinden sonraki değer metninin kutusu. Kelime/sembol kutuları varsa önek sembol düzeyinde
+ * kesilir ("2KANAT7" → "KANAT7" kutusu); yoksa tahmini başlangıç x'i kullanılır.
+ */
+function valueBoxAfterPrefix(line: OcrLine, rest: string, fallbackX0: number): OcrBbox {
+  const words = line.words;
+  const restChars = [...rest.replace(/\s+/gu, "")].length;
+  if (words && words.length > 0 && restChars > 0) {
+    const symbols: { x0: number; x1: number; word: number }[] = [];
+    words.forEach((word, w) => {
+      const chars = [...word.text.replace(/\s+/gu, "")];
+      if (word.symbols && word.symbols.length === chars.length) {
+        for (const sym of word.symbols) symbols.push({ x0: sym.x0, x1: sym.x1, word: w });
+      } else {
+        const step = (word.bbox.x1 - word.bbox.x0) / Math.max(1, chars.length);
+        chars.forEach((_, k) =>
+          symbols.push({ x0: word.bbox.x0 + step * k, x1: word.bbox.x0 + step * (k + 1), word: w }),
+        );
+      }
+    });
+    const startIdx = symbols.length - restChars;
+    if (startIdx >= 0 && startIdx < symbols.length) {
+      const first = symbols[startIdx];
+      const used = words.slice(first.word);
+      return {
+        x0: Math.round(first.x0),
+        y0: Math.min(...used.map((w) => w.bbox.y0)),
+        x1: Math.max(...used.map((w) => w.bbox.x1)),
+        y1: Math.max(...used.map((w) => w.bbox.y1)),
+      };
+    }
+  }
+  return { ...line.bbox, x0: Math.max(line.bbox.x0, fallbackX0) };
 }
 
 /** Satır aralığı (sıra başına dikey adım) bu oranda sapabilir; daha fazlası farklı listedir */
@@ -779,6 +879,124 @@ function snappedRankFromPitch(
   return rank >= 1 && rank <= OCR_LIMITS.maxListItems ? rank : null;
 }
 
+/**
+ * Sıra rakamı ayrı okunmamış satırlar (en az iki temiz sıralı satırla doğrulanmış sütunda):
+ * - Yapışık rakam ("2KANAT7", "1ZEN"): satır sıra sütununa hizalı, baştaki rakam satırın konumundan
+ *   beklenen sırayla aynıysa ayrılır.
+ * - Rakamı hiç okunmamış değer ("VOLT!"): satır değer sütununa hizalı ve eksik sıranın beklenen
+ *   konumundaysa sıra çıkarılır; düşük güvenlidir, rakam bölgesi tek karakter modunda yeniden okunur.
+ */
+function inferRowsWithoutRank(
+  mergedLines: readonly MergedOcrLine[],
+  entries: readonly RankedEntry[],
+  confirmed: readonly RankedEntry[],
+  pitchSource: readonly RankedEntry[],
+  pitch: number,
+): RankedEntry[] {
+  const rankX0 = medianOf(confirmed.map((e) => e.bbox.x0));
+  const valueX0 = medianOf(confirmed.map((e) => e.valueBox.x0));
+  if (!(valueX0 > rankX0)) return [];
+  const used = new Set(entries.map((e) => e.lineIndex));
+  const taken = new Set(entries.map((e) => e.rank));
+  const added: RankedEntry[] = [];
+  for (let i = 0; i < mergedLines.length; i += 1) {
+    if (used.has(i)) continue;
+    const line = mergedLines[i];
+    if (line.inferredRank === true) continue;
+    const h = bboxHeight(line.bbox);
+    const tol = Math.max(6, h * 0.5);
+    const rank = snappedRankFromPitch(pitchSource, line.bbox, pitch);
+    if (rank === null || taken.has(rank)) continue;
+    const before = [...entries, ...added]
+      .filter((e) => e.lineIndex < i)
+      .sort((a, b) => b.lineIndex - a.lineIndex)[0];
+    const after = [...entries, ...added]
+      .filter((e) => e.lineIndex > i)
+      .sort((a, b) => a.lineIndex - b.lineIndex)[0];
+    if (before && before.rank >= rank) continue;
+    if (after && after.rank <= rank) continue;
+
+    const text = line.text.trim();
+    // Yalnız sıra rakamı okunmuş satır (değer sayfa geçişinde kayboldu): rakam sütununa hizalı,
+    // konumdan beklenen sırayla aynı ve rakamla değer arasında kapak sütunu yoksa değer bölgesi
+    // kırpmadan okunmak üzere boş değerle eklenir (düşük güven)
+    const bare = /^([1-5])[.)]?$/u.exec(text);
+    if (bare) {
+      if (
+        Math.abs(line.bbox.x0 - rankX0) <= tol &&
+        Number.parseInt(bare[1], 10) === rank &&
+        valueX0 - rankX0 <= h * 2.5
+      ) {
+        const right = Math.max(...confirmed.map((e) => e.valueBox.x1));
+        added.push({
+          rank,
+          text: "",
+          confidence: line.confidence,
+          noisyRank: false,
+          ambiguous: true,
+          bbox: line.bbox,
+          titleX0: valueX0,
+          lineIndex: i,
+          valueBox: { x0: Math.round(valueX0) - 1, y0: line.bbox.y0, x1: Math.round(right), y1: line.bbox.y1 },
+          rankBox: null,
+          inferred: false,
+        });
+        taken.add(rank);
+      }
+      continue;
+    }
+    const glued = /^([1-5])(\p{L}.*)$/u.exec(text);
+    if (glued && Math.abs(line.bbox.x0 - rankX0) <= tol && Number.parseInt(glued[1], 10) === rank) {
+      const rest = glued[2];
+      const cleaned = cleanDisplayText(rest, OCR_LIMITS.maxNameLength);
+      if (!hasNameContent(cleaned)) continue;
+      // Yapışık rakamda kelime içi harf kutuları güvenilmez; değer sütununun başı sınırdır
+      const cut = valueBoxAfterPrefix(line, rest, valueX0);
+      const valueBox = { ...cut, x0: Math.max(cut.x0, Math.round(valueX0) - 1) };
+      added.push({
+        rank,
+        text: cleaned,
+        confidence: line.confidence,
+        noisyRank: false,
+        ambiguous: false,
+        bbox: line.bbox,
+        titleX0: valueBox.x0,
+        lineIndex: i,
+        valueBox,
+        rankBox: null,
+        inferred: false,
+      });
+      taken.add(rank);
+      continue;
+    }
+
+    if (Math.abs(line.bbox.x0 - valueX0) > tol) continue;
+    if (parseRankPrefix(text, { allowBareNoisyRank1: false }) !== null) continue;
+    const cleaned = cleanDisplayText(text, OCR_LIMITS.maxNameLength);
+    if (!hasNameContent(cleaned)) continue;
+    added.push({
+      rank,
+      text: cleaned,
+      confidence: line.confidence,
+      noisyRank: true,
+      ambiguous: true,
+      bbox: line.bbox,
+      titleX0: line.bbox.x0,
+      lineIndex: i,
+      valueBox: line.bbox,
+      rankBox: {
+        x0: Math.round(rankX0),
+        y0: line.bbox.y0,
+        x1: Math.max(Math.round(rankX0) + 2, Math.round(valueX0) - 2),
+        y1: line.bbox.y1,
+      },
+      inferred: true,
+    });
+    taken.add(rank);
+  }
+  return added;
+}
+
 function parseRankedEntries(
   rawLines: readonly OcrLine[],
   anchorX0: number | null,
@@ -812,6 +1030,7 @@ function parseRankedEntries(
     if (!hasContent) continue;
 
     if (parsed.rank === 1) seenRank1 = true;
+    const titleX0 = estimateTitleStartX(line, parsed.rest);
     candidates.push({
       rank: parsed.rank,
       text: cleaned,
@@ -819,8 +1038,11 @@ function parseRankedEntries(
       noisyRank: parsed.noisyRank,
       ambiguous: false,
       bbox: line.bbox,
-      titleX0: estimateTitleStartX(line, parsed.rest),
+      titleX0,
       lineIndex: i,
+      valueBox: line.valueBox ?? valueBoxAfterPrefix(line, parsed.rest, titleX0),
+      rankBox: line.rankBox ?? null,
+      inferred: false,
     });
   }
 
@@ -857,8 +1079,15 @@ function parseRankedEntries(
         bbox: line.bbox,
         titleX0: line.contentX0 ?? line.bbox.x0,
         lineIndex: lineIdx,
+        valueBox: line.valueBox ?? line.bbox,
+        rankBox: line.rankBox ?? null,
+        inferred: true,
       });
     }
+  }
+
+  if (pitch !== null && confirmed.length >= 2) {
+    entries.push(...inferRowsWithoutRank(mergedLines, entries, confirmed, pitchSource, pitch));
   }
 
   const uniqueByRank = new Map<number, RankedEntry>();
@@ -890,16 +1119,30 @@ function fillRankSlots<T>(byRank: ReadonlyMap<number, T>, emptySlot: () => T): T
   return slots;
 }
 
-function parseArtistsSection(rawLines: readonly OcrLine[], anchorX0: number | null): OcrArtistItem[] {
+function rankChecksFor(list: RankCheck["list"], entries: readonly RankedEntry[]): RankCheck[] {
+  return entries
+    .filter((entry) => (entry.inferred || entry.noisyRank || entry.ambiguous) && entry.rankBox !== null)
+    .map((entry) => ({ list, index: entry.rank - 1, rank: entry.rank, box: entry.rankBox as OcrBbox }));
+}
+
+function parseArtistsSection(
+  rawLines: readonly OcrLine[],
+  anchorX0: number | null,
+): { items: DetailedArtist[]; rankChecks: RankCheck[] } {
   const { entries } = parseRankedEntries(rawLines, anchorX0);
-  const byRank = new Map<number, OcrArtistItem>();
+  const byRank = new Map<number, DetailedArtist>();
   for (const entry of entries) {
+    const structuralLow = entry.noisyRank || entry.ambiguous;
     byRank.set(entry.rank, {
       value: entry.text,
-      confidence: toFieldConfidence(entry.confidence, entry.noisyRank || entry.ambiguous),
+      confidence: toFieldConfidence(entry.confidence, structuralLow),
+      source: { box: entry.valueBox, structuralLow },
     });
   }
-  return fillRankSlots(byRank, () => ({ value: "", confidence: "low" }));
+  return {
+    items: fillRankSlots(byRank, () => ({ value: "", confidence: "low", source: null })),
+    rankChecks: rankChecksFor("artists", entries),
+  };
 }
 
 function splitInlineTrackTitleArtist(raw: string): { title: string; artist: string } | null {
@@ -921,13 +1164,17 @@ function splitInlineTrackTitleArtist(raw: string): { title: string; artist: stri
   return null;
 }
 
-function parseTracksSection(rawLines: readonly OcrLine[], anchorX0: number | null): OcrTrackItem[] {
+function parseTracksSection(
+  rawLines: readonly OcrLine[],
+  anchorX0: number | null,
+  dedicated: boolean,
+): { items: DetailedTrack[]; rankChecks: RankCheck[] } {
   const { entries, mergedLines } = parseRankedEntries(rawLines, anchorX0);
-  if (entries.length === 0) return [];
+  if (entries.length === 0) return { items: [], rankChecks: [] };
 
   // Satır sırasına göre her girişin bir sonraki girişe kadar olan alt satırlarını topla
   const entriesByLineIdx = [...entries].sort((a, b) => a.lineIndex - b.lineIndex);
-  const trackByRank = new Map<number, OcrTrackItem>();
+  const trackByRank = new Map<number, DetailedTrack>();
 
   for (let k = 0; k < entriesByLineIdx.length; k += 1) {
     const current = entriesByLineIdx[k];
@@ -979,42 +1226,229 @@ function parseTracksSection(rawLines: readonly OcrLine[], anchorX0: number | nul
     }
 
     const rankUncertain = current.noisyRank || current.ambiguous;
-    if (trailingLines.length === 1) {
+    const titleSource: FieldSource = { box: current.valueBox, structuralLow: rankUncertain };
+    if (trailingLines.length >= 1) {
+      // Birden fazla alt satır belirsizlik işaretidir; ilk alt satır düşük güvenle alınır
       const artistLine = trailingLines[0];
       const minConf = Math.min(current.confidence, artistLine.confidence);
+      const uncertain = rankUncertain || trailingLines.length > 1;
       trackByRank.set(current.rank, {
         title: current.text,
         artist: artistLine.text,
-        confidence: toFieldConfidence(minConf, rankUncertain),
-      });
-    } else if (trailingLines.length > 1) {
-      // Birden fazla alt satır belirsizlik işareti; ilk alt satırı düşük güvenle al
-      const artistLine = trailingLines[0];
-      const minConf = Math.min(current.confidence, artistLine.confidence);
-      trackByRank.set(current.rank, {
-        title: current.text,
-        artist: artistLine.text,
-        confidence: toFieldConfidence(minConf, true),
+        confidence: toFieldConfidence(minConf, uncertain),
+        titleSource: { ...titleSource, structuralLow: uncertain },
+        artistSource: { box: artistLine.bbox, structuralLow: uncertain },
       });
     } else {
       const inlineSplit = splitInlineTrackTitleArtist(current.text);
       if (inlineSplit) {
+        // Aynı satırdaki "Başlık — Sanatçı": kırpma ikisini birlikte okur, ayrı kaynak yok
         trackByRank.set(current.rank, {
           title: inlineSplit.title,
           artist: inlineSplit.artist,
           confidence: toFieldConfidence(current.confidence, rankUncertain),
+          titleSource: null,
+          artistSource: null,
         });
       } else {
         trackByRank.set(current.rank, {
           title: current.text,
           artist: null,
           confidence: toFieldConfidence(current.confidence, rankUncertain),
+          titleSource,
+          artistSource: null,
         });
       }
     }
   }
 
-  return fillRankSlots(trackByRank, () => ({ title: "", artist: null, confidence: "low" }));
+  const inferredChecks = dedicated ? pairTitleArtistRows(rawLines, entries, trackByRank) : [];
+
+  return {
+    items: fillRankSlots(trackByRank, () => ({
+      title: "",
+      artist: null,
+      confidence: "low",
+      titleSource: null,
+      artistSource: null,
+    })),
+    rankChecks: [...rankChecksFor("tracks", entries), ...inferredChecks],
+  };
+}
+
+interface WordRun {
+  text: string;
+  box: OcrBbox;
+  confidence: number;
+  /** Soldan atılan kelime sayısı */
+  trimmed: number;
+}
+
+/** Satırın, `startWord`'den başlayan kelime dizisi (kelime kutusu yoksa satırın tamamı) */
+function wordRuns(line: OcrLine): WordRun[] {
+  const words = line.words;
+  if (!words || words.length === 0) {
+    return [{ text: line.text.trim(), box: line.bbox, confidence: line.confidence, trimmed: 0 }];
+  }
+  const runs: WordRun[] = [];
+  for (let k = 0; k < words.length; k += 1) {
+    const used = words.slice(k);
+    const text = used.map((w) => w.text).join(" ").trim();
+    if (!hasNameContent(text)) continue;
+    runs.push({
+      text,
+      box: {
+        x0: used[0].bbox.x0,
+        y0: Math.min(...used.map((w) => w.bbox.y0)),
+        x1: Math.max(...used.map((w) => w.bbox.x1)),
+        y1: Math.max(...used.map((w) => w.bbox.y1)),
+      },
+      confidence: used.reduce((acc, w) => acc + w.confidence, 0) / used.length,
+      trimmed: k,
+    });
+  }
+  return runs;
+}
+
+function leftmostAlignedPair(
+  titleLine: OcrLine,
+  artistLine: OcrLine,
+  gutterX1: number,
+): { title: WordRun; artist: WordRun } | null {
+  const artistRuns = wordRuns(artistLine);
+  for (const titleRun of wordRuns(titleLine)) {
+    if (titleRun.box.x0 <= gutterX1) continue;
+    // Yükseklik ve boşluk kelime kutularından ölçülür (kapak kırıntısı satır kutusunu büyütebilir)
+    const hT = bboxHeight(titleRun.box);
+    const tol = Math.max(8, hT * 0.5);
+    const artistRun = artistRuns.find((run) => Math.abs(run.box.x0 - titleRun.box.x0) <= tol);
+    if (!artistRun) continue;
+    const hA = bboxHeight(artistRun.box);
+    const gap = artistRun.box.y0 - titleRun.box.y1;
+    if (gap < -hT * 0.3 || gap > hT * 1.0) continue;
+    // Alt uzantılı harfler ("p", "g") sanatçı kutusunu başlıktan yüksek gösterebilir
+    if (hA > hT * 1.6 || hA < hT * 0.5) continue;
+    return { title: titleRun, artist: artistRun };
+  }
+  return null;
+}
+
+/**
+ * Şarkı listesi kartı şablonu: sıra sütunu | kapak sütunu | metin sütunu. Her satırda başlık (kalın)
+ * ve hemen altındaki sanatçı satırı sol kenardan hizalıdır; kapak görüntüsünden okunan kırıntılar
+ * metin sütununun solunda kalır. Her sıra bandında hizalı başlık/sanatçı çifti aranır; bulunursa
+ * kapak kırıntısı yerine bu çift kullanılır. Kelime kutuları varsa satırların solundaki kırıntı
+ * kelimeleri atılır (kapak sütunu).
+ */
+function pairTitleArtistRows(
+  rawLines: readonly OcrLine[],
+  entries: readonly RankedEntry[],
+  trackByRank: Map<number, DetailedTrack>,
+): RankCheck[] {
+  if (entries.length < 2) return [];
+  const anchors = entries.map((entry) => ({
+    rank: entry.rank,
+    entry,
+    centerY: bboxCenterY(entry.rankBox ?? entry.bbox),
+  }));
+  const steps: number[] = [];
+  const byRank = [...anchors].sort((a, b) => a.rank - b.rank);
+  for (let k = 1; k < byRank.length; k += 1) {
+    const dr = byRank[k].rank - byRank[k - 1].rank;
+    if (dr > 0) steps.push((byRank[k].centerY - byRank[k - 1].centerY) / dr);
+  }
+  const pitch = medianOf(steps);
+  if (!(pitch > 0)) return [];
+  const gutterX1 = medianOf(
+    entries.map((entry) => (entry.rankBox ?? { ...entry.bbox, x1: entry.bbox.x0 }).x1),
+  );
+
+  const usable = rawLines.filter(
+    (line) =>
+      !isBoilerplateLine(line.text) &&
+      hasNameContent(line.text) &&
+      line.bbox.x1 > gutterX1 &&
+      findHeadingMatchesInLine(line, 0).length === 0,
+  );
+
+  const findPair = (centerY: number): { title: WordRun; artist: WordRun; score: number } | null => {
+    const band = usable.filter((line) => Math.abs(bboxCenterY(line.bbox) - centerY) <= pitch * 0.55);
+    let best: { title: WordRun; artist: WordRun; score: number } | null = null;
+    for (const titleLine of band) {
+      for (const artistLine of band) {
+        if (artistLine === titleLine) continue;
+        // Satır çifti başına en soldaki hizalı kelime başlangıcı alınır: atılan kelime diğer satırın
+        // bir kelimesiyle hizalıysa kapak kırıntısı değil metnin başıdır
+        const pair = leftmostAlignedPair(titleLine, artistLine, gutterX1);
+        if (!pair) continue;
+        const score =
+          Math.min(pair.title.confidence, pair.artist.confidence) + pair.title.box.x0 / 1000;
+        if (!best || score > best.score) best = { ...pair, score };
+      }
+    }
+    return best;
+  };
+
+  const store = (
+    rank: number,
+    pair: { title: WordRun; artist: WordRun },
+    structuralLow: boolean,
+  ): void => {
+    const title = cleanDisplayText(pair.title.text, OCR_LIMITS.maxNameLength);
+    const artist = cleanDisplayText(pair.artist.text, OCR_LIMITS.maxNameLength);
+    const minConf = Math.min(pair.title.confidence, pair.artist.confidence);
+    trackByRank.set(rank, {
+      title,
+      artist: artist.length > 0 ? artist : null,
+      confidence: toFieldConfidence(minConf, structuralLow),
+      titleSource: { box: pair.title.box, structuralLow },
+      artistSource: { box: pair.artist.box, structuralLow },
+    });
+  };
+
+  for (const { entry, centerY } of anchors) {
+    // Çift yoksa sıra satırından çıkarılan ayrıştırma (hizalı alt satır kuralı) geçerli kalır
+    const best = findPair(centerY);
+    if (best) store(entry.rank, best, entry.noisyRank || entry.ambiguous);
+  }
+
+  // Sıra rakamı hiç okunamayan satır: satır aralığından beklenen konumda hizalı bir başlık/sanatçı
+  // çifti varsa sıra çıkarılır (düşük güven). Sıra sütunundaki işaret tek karakter modunda yeniden
+  // okunup sırayı doğrularsa yerleşim belirsizliği kalkar.
+  const rankChecks: RankCheck[] = [];
+  const ref = byRank[0];
+  for (let rank = 1; rank <= OCR_LIMITS.maxListItems; rank += 1) {
+    if (trackByRank.has(rank) && (trackByRank.get(rank)?.title.length ?? 0) > 0) continue;
+    if (anchors.some((a) => a.rank === rank)) continue;
+    const expectedY = ref.centerY + (rank - ref.rank) * pitch;
+    const pair = findPair(expectedY);
+    if (!pair) continue;
+    const pairY = (pair.title.box.y0 + pair.artist.box.y1) / 2;
+    if (Math.abs(pairY - expectedY) > pitch * 0.35) continue;
+    // Çift başka bir sıranın çiftiyle aynı satırı kullanmamalı
+    const clash = [...trackByRank.values()].some(
+      (track) =>
+        track.titleSource !== null &&
+        Math.abs(bboxCenterY(track.titleSource.box) - bboxCenterY(pair.title.box)) < pitch * 0.3,
+    );
+    if (clash) continue;
+    // Sıra sütununda o satırda bir işaret (okunamamış rakam) olmalı; yoksa satır sıra sayılmaz
+    const gutter = rawLines
+      .filter(
+        (line) =>
+          line.bbox.x0 < gutterX1 &&
+          line.bbox.x1 <= gutterX1 + bboxHeight(pair.title.box) * 0.5 &&
+          Math.abs(bboxCenterY(line.bbox) - expectedY) <= pitch * 0.35,
+      )
+      .sort(
+        (a, b) =>
+          Math.abs(bboxCenterY(a.bbox) - expectedY) - Math.abs(bboxCenterY(b.bbox) - expectedY),
+      )[0];
+    if (!gutter) continue;
+    store(rank, pair, true);
+    rankChecks.push({ list: "tracks", index: rank - 1, rank, box: gutter.bbox });
+  }
+  return rankChecks;
 }
 
 interface ParsedNumberCandidate {
@@ -1180,9 +1614,15 @@ interface MinutesCandidate {
   confidence: FieldConfidence;
   rawConfidence: number;
   noisy: boolean;
+  box: OcrBbox | null;
 }
 
-function selectUnambiguousMinutes(candidates: readonly MinutesCandidate[]): OcrMinutesField | null {
+function isArtistSpecificMinutesLine(text: string): boolean {
+  const folded = foldForMatch(text);
+  return ARTIST_SPECIFIC_MINUTES.some((pattern) => pattern.test(folded));
+}
+
+function selectUnambiguousMinutes(candidates: readonly MinutesCandidate[]): DetailedMinutes | null {
   if (candidates.length === 0) {
     return null;
   }
@@ -1196,13 +1636,18 @@ function selectUnambiguousMinutes(candidates: readonly MinutesCandidate[]): OcrM
     if (a.noisy !== b.noisy) return a.noisy ? 1 : -1;
     return b.rawConfidence - a.rawConfidence;
   });
-  return { value: sorted[0].value, confidence: sorted[0].confidence };
+  const best = sorted[0];
+  return {
+    value: best.value,
+    confidence: best.confidence,
+    source: best.box ? { box: best.box, structuralLow: best.noisy } : null,
+  };
 }
 
 function parseMinutesSection(
   rawLines: readonly OcrLine[],
   anchor: HeadingAnchor,
-): OcrMinutesField | null {
+): DetailedMinutes | null {
   // 1) Başlıkla aynı satırda birimli veya iki nokta sonrası sayı varsa öncelikli
   if (anchor.inlineRemainder.trim().length > 0) {
     const remainderContainsHeading = MINUTES_HEADING_PATTERN.test(
@@ -1219,6 +1664,7 @@ function parseMinutesSection(
           confidence: toFieldConfidence(anchor.confidence, m.noisyDigits),
           rawConfidence: anchor.confidence,
           noisy: m.noisyDigits,
+          box: null,
         })),
       );
     }
@@ -1230,6 +1676,7 @@ function parseMinutesSection(
 
   for (const line of rawLines) {
     if (isBoilerplateLine(line.text)) continue;
+    if (isArtistSpecificMinutesLine(line.text)) continue;
 
     const withUnit = extractMinutesCandidatesFromText(line.text, {
       requireUnit: true,
@@ -1242,6 +1689,7 @@ function parseMinutesSection(
           confidence: toFieldConfidence(line.confidence, m.noisyDigits),
           rawConfidence: line.confidence,
           noisy: m.noisyDigits,
+          box: line.bbox,
         });
       }
       continue;
@@ -1261,6 +1709,7 @@ function parseMinutesSection(
         confidence: toFieldConfidence(line.confidence, m.noisyDigits),
         rawConfidence: line.confidence,
         noisy: m.noisyDigits,
+        box: line.bbox,
       });
     }
   }
@@ -1293,22 +1742,40 @@ function parseGenreSection(
   rawLines: readonly OcrLine[],
   headingRemainder: string,
   headingConfidence: number,
-): OcrGenreField | null {
+): DetailedGenre | null {
   if (headingRemainder.trim().length > 0 && isPlausibleGenre(headingRemainder)) {
     const cleaned = cleanDisplayText(headingRemainder, OCR_LIMITS.maxGenreLength);
     return {
       value: cleaned,
       confidence: toFieldConfidence(headingConfidence, false),
+      source: null,
     };
+  }
+
+  // Sıralı tür listesi ("1 Britpop", "2 Dream Pop" …): değer, sıra öneki atılmış 1. öğedir
+  const { entries } = parseRankedEntries(rawLines, null);
+  const first = entries.find((entry) => entry.rank === 1);
+  if (first && entries.length >= 2) {
+    const cleaned = cleanDisplayText(first.text, OCR_LIMITS.maxGenreLength);
+    if (isPlausibleGenre(cleaned)) {
+      const structuralLow = first.noisyRank || first.ambiguous;
+      return {
+        value: cleaned,
+        confidence: toFieldConfidence(first.confidence, structuralLow),
+        source: { box: first.valueBox, structuralLow },
+      };
+    }
   }
 
   for (const line of rawLines) {
     if (isBoilerplateLine(line.text)) continue;
+    if (parseRankPrefix(line.text, { allowBareNoisyRank1: false }) !== null) continue;
     const cleaned = cleanDisplayText(line.text, OCR_LIMITS.maxGenreLength);
     if (!isPlausibleGenre(cleaned)) continue;
     return {
       value: cleaned,
       confidence: toFieldConfidence(line.confidence, false),
+      source: { box: line.bbox, structuralLow: false },
     };
   }
 
@@ -1462,20 +1929,205 @@ function groupHeadingsIntoBands(anchors: readonly HeadingAnchor[]): HeadingBand[
   return bands.sort((a, b) => a.topY - b.topY);
 }
 
-function parseSinglePage(page: OcrPage): ParsedPageResult {
-  const sortedLines = sortLinesReadingOrder(page.lines);
-  if (sortedLines.length === 0) {
-    return {
-      cardKind: null,
-      topArtists: [],
-      topTracks: [],
-      minutes: null,
-      topGenre: null,
-      year: null,
-    };
-  }
+function emptyPage(year: ParsedPage["year"]): ParsedPage {
+  return {
+    cardKind: null,
+    topArtists: [],
+    topTracks: [],
+    minutes: null,
+    topGenre: null,
+    year,
+    rankChecks: [],
+  };
+}
 
-  const year = extractYearFromLines(sortedLines);
+/** Tek sanatçı ve tek şarkı kartı başlıkları (tekil; liste başlıkları çoğuldur) */
+const SINGLE_ARTIST_HEADING = /\ben\s*cok\s*dinledigim\s*sanatci\s*$/;
+const SINGLE_SONG_HEADING = /\ben\s*cok\s*dinledigim\s*sarki\s*$/;
+
+type HeadingKind = SectionKind | "single_artist" | "single_song" | "negative";
+
+function headingKindOf(text: string): HeadingKind | null {
+  const folded = foldForMatch(text);
+  if (folded.length === 0) return null;
+  if (NEGATIVE_CARD_PATTERNS.some((pattern) => pattern.test(folded))) return "negative";
+  if (SINGLE_ARTIST_HEADING.test(folded)) return "single_artist";
+  if (SINGLE_SONG_HEADING.test(folded)) return "single_song";
+  for (const { kind, regex } of SECTION_PATTERNS) {
+    if (regex.test(folded)) return kind;
+  }
+  return null;
+}
+
+/**
+ * İki satıra kaymış başlıkları birleştirir ("En çok dinlediğin" / "sanatçılar", özet ızgarasında
+ * "En Çok Dinlenen" / "Sanatçılar"). Alt satır hemen altta (boşluk ≤ 0,8 satır yüksekliği), sola
+ * hizalı ya da ortalı olmalı ve birleşik metin bir başlık deseniyle eşleşirken iki parça tek başına
+ * eşleşmemelidir.
+ */
+function mergeWrappedHeadings(lines: readonly OcrLine[]): OcrLine[] {
+  const result = [...lines];
+  for (let i = 0; i < result.length; i += 1) {
+    const upper = result[i];
+    if (headingKindOf(upper.text) !== null) continue;
+    const hU = bboxHeight(upper.bbox);
+    for (let j = 0; j < result.length; j += 1) {
+      if (j === i) continue;
+      const lower = result[j];
+      const hL = bboxHeight(lower.bbox);
+      const h = Math.max(hU, hL);
+      const gap = lower.bbox.y0 - upper.bbox.y1;
+      if (gap < -h * 0.3 || gap > h * 0.8) continue;
+      const leftAligned = Math.abs(lower.bbox.x0 - upper.bbox.x0) <= Math.max(10, h * 0.6);
+      const centred =
+        Math.abs((lower.bbox.x0 + lower.bbox.x1) / 2 - (upper.bbox.x0 + upper.bbox.x1) / 2) <=
+        Math.max(10, h * 0.8);
+      if (!leftAligned && !centred) continue;
+      if (headingKindOf(lower.text) !== null) continue;
+      const merged = `${upper.text.trim()} ${lower.text.trim()}`;
+      const kind = headingKindOf(merged);
+      if (kind === null) continue;
+      result[i] = {
+        text: merged,
+        confidence: Math.min(upper.confidence, lower.confidence),
+        bbox: unionBbox(upper.bbox, lower.bbox),
+      };
+      result.splice(j, 1);
+      if (j < i) i -= 1;
+      break;
+    }
+  }
+  return result;
+}
+
+/**
+ * Sütun başlığına sola hizalı mı? Özet ızgarasında sıralı satırlar etiketle aynı x'ten başlar; sıra
+ * rakamı okunmamış satır değer sütunundan (rakamın sağından) başlayabilir.
+ */
+function isColumnAligned(line: OcrLine, anchors: readonly HeadingAnchor[]): boolean {
+  const h = bboxHeight(line.bbox);
+  const tol = Math.max(14, h * 0.8);
+  return anchors.some(
+    (anchor) => line.bbox.x0 >= anchor.x0 - tol && line.bbox.x0 <= anchor.x0 + Math.max(tol, h * 1.5),
+  );
+}
+
+function parseSingleArtistCard(lines: readonly OcrLine[], heading: OcrLine): DetailedArtist[] {
+  const statY = Math.min(
+    Number.POSITIVE_INFINITY,
+    ...lines
+      .filter(
+        (line) =>
+          line.bbox.y0 > heading.bbox.y1 &&
+          SINGLE_ARTIST_STAT_PATTERNS.some((pattern) => pattern.test(foldForMatch(line.text))),
+      )
+      .map((line) => line.bbox.y0),
+  );
+  const candidates = lines.filter((line) => {
+    if (line === heading || line.bbox.y0 <= heading.bbox.y1 || line.bbox.y1 > statY) return false;
+    if (isBoilerplateLine(line.text)) return false;
+    if (SINGLE_ARTIST_STAT_PATTERNS.some((pattern) => pattern.test(foldForMatch(line.text)))) return false;
+    const letters = (line.text.match(/\p{L}/gu) ?? []).length;
+    const w = line.bbox.x1 - line.bbox.x0;
+    return letters >= 2 && w >= bboxHeight(line.bbox) && line.confidence >= SINGLE_CARD_MIN_CONFIDENCE;
+  });
+  if (candidates.length === 0) return [];
+  const sorted = [...candidates].sort((a, b) => bboxHeight(b.bbox) - bboxHeight(a.bbox));
+  const best = sorted[0];
+  const runnerUp = sorted[1];
+  const structuralLow = runnerUp !== undefined && bboxHeight(runnerUp.bbox) >= bboxHeight(best.bbox) * 0.8;
+  const value = cleanDisplayText(best.text, OCR_LIMITS.maxNameLength);
+  return [
+    {
+      value,
+      confidence: toFieldConfidence(best.confidence, structuralLow),
+      source: { box: best.bbox, structuralLow },
+    },
+  ];
+}
+
+function parseSingleSongCard(lines: readonly OcrLine[], heading: OcrLine): DetailedTrack[] {
+  const stopY = Math.min(
+    Number.POSITIVE_INFINITY,
+    ...lines
+      .filter(
+        (line) =>
+          line.bbox.y0 > heading.bbox.y1 &&
+          SINGLE_SONG_STOP_PATTERNS.some((pattern) => pattern.test(foldForMatch(line.text))),
+      )
+      .map((line) => line.bbox.y0),
+  );
+  const candidates = lines
+    .filter(
+      (line) =>
+        line !== heading &&
+        line.bbox.y0 >= heading.bbox.y1 - 2 &&
+        line.bbox.y1 <= stopY &&
+        !isBoilerplateLine(line.text) &&
+        hasNameContent(line.text) &&
+        line.confidence >= SINGLE_CARD_MIN_CONFIDENCE,
+    )
+    .sort((a, b) => a.bbox.y0 - b.bbox.y0);
+  if (candidates.length === 0) return [];
+  const title = [...candidates].sort((a, b) => bboxHeight(b.bbox) - bboxHeight(a.bbox))[0];
+  const titleCx = (title.bbox.x0 + title.bbox.x1) / 2;
+  const titleW = title.bbox.x1 - title.bbox.x0;
+  const artist = candidates.find(
+    (line) =>
+      line.bbox.y0 >= title.bbox.y1 - 2 &&
+      line.bbox.y0 - title.bbox.y1 <= bboxHeight(title.bbox) * 1.5 &&
+      bboxHeight(line.bbox) < bboxHeight(title.bbox) &&
+      Math.abs((line.bbox.x0 + line.bbox.x1) / 2 - titleCx) <= Math.max(titleW * 0.35, 20),
+  );
+  const minConf = Math.min(title.confidence, artist?.confidence ?? title.confidence);
+  return [
+    {
+      title: cleanDisplayText(title.text, OCR_LIMITS.maxNameLength),
+      artist: artist ? cleanDisplayText(artist.text, OCR_LIMITS.maxNameLength) : null,
+      confidence: toFieldConfidence(minConf, false),
+      titleSource: { box: title.bbox, structuralLow: false },
+      artistSource: artist ? { box: artist.bbox, structuralLow: false } : null,
+    },
+  ];
+}
+
+/** Tek kartlarda ad adayının en düşük sayfa geçişi güveni (fotoğraf kırıntısını ayıklar) */
+const SINGLE_CARD_MIN_CONFIDENCE = 50;
+
+/** Belirgin dakika ifadesi: "You listened for … minutes", "… dakika dinledin", "Minutes Listened" */
+const EXPLICIT_MINUTES_CONTEXT = /\b(?:listened|dinledin|dinlemissin|dinleme\s*dakika\w*|dinlenen\s*dakika)\b/;
+
+/**
+ * Tek sayfanın ayrıntılı ayrıştırması: değerler, kaynak kutuları (yeniden okuma için), sıra
+ * denetimleri. Saf ve deterministiktir.
+ */
+export function parseWrappedPage(page: OcrPage): ParsedPage {
+  const visible = page.lines.filter(
+    (line) => !touchesSideEdge(line.bbox, page.width) && !isChromeText(foldForMatch(line.text)),
+  );
+  const sortedAll = sortLinesReadingOrder(visible);
+  if (sortedAll.length === 0) return emptyPage(null);
+
+  const year = extractYearFromLines(sortedAll);
+  const foldedAll = sortedAll.map((line) => foldForMatch(line.text));
+  if (isNegativeCardPage(foldedAll)) return emptyPage(year);
+
+  const sortedLines = sortLinesReadingOrder(mergeWrappedHeadings(sortedAll));
+  if (sortedLines.some((line) => headingKindOf(line.text) === "negative")) return emptyPage(year);
+
+  // Tek sanatçı / tek şarkı kartı
+  const singleArtist = sortedLines.find((line) => headingKindOf(line.text) === "single_artist");
+  if (singleArtist) {
+    const topArtists = parseSingleArtistCard(sortedLines, singleArtist);
+    if (topArtists.length === 0) return emptyPage(year);
+    return { ...emptyPage(year), cardKind: "top_artists", topArtists: gateArtists(topArtists) };
+  }
+  const singleSong = sortedLines.find((line) => headingKindOf(line.text) === "single_song");
+  if (singleSong) {
+    const topTracks = parseSingleSongCard(sortedLines, singleSong);
+    if (topTracks.length === 0) return emptyPage(year);
+    return { ...emptyPage(year), cardKind: "top_tracks", topTracks: gateTracks(topTracks) };
+  }
 
   // Sayfadaki tüm bölüm başlıklarını topla
   const anchors: HeadingAnchor[] = [];
@@ -1489,10 +2141,12 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
     }
   }
 
-  // Başlık yoksa bile açıkça "48.275 dakika dinledin" / "42,180 minutes" satırı varsa dakika kartı say
+  // Başlık yoksa yalnız açık dakika ifadesi ("48.275 dakika dinledin", "You listened for … minutes")
   if (anchors.length === 0) {
     const unitCandidates: MinutesCandidate[] = [];
     for (const line of sortedLines) {
+      const folded = foldForMatch(line.text);
+      if (!EXPLICIT_MINUTES_CONTEXT.test(folded) || isArtistSpecificMinutesLine(line.text)) continue;
       const inlineMatches = extractMinutesCandidatesFromText(line.text, {
         requireUnit: true,
         allowZero: true,
@@ -1503,28 +2157,15 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
           confidence: toFieldConfidence(line.confidence, m.noisyDigits),
           rawConfidence: line.confidence,
           noisy: m.noisyDigits,
+          box: line.bbox,
         });
       }
     }
     const resolved = selectUnambiguousMinutes(unitCandidates);
     if (resolved) {
-      return {
-        cardKind: "minutes",
-        topArtists: [],
-        topTracks: [],
-        minutes: resolved,
-        topGenre: null,
-        year,
-      };
+      return { ...emptyPage(year), cardKind: "minutes", minutes: resolved };
     }
-    return {
-      cardKind: null,
-      topArtists: [],
-      topTracks: [],
-      minutes: null,
-      topGenre: null,
-      year,
-    };
+    return emptyPage(year);
   }
 
   const distinctKinds = new Set<SectionKind>(anchors.map((a) => a.kind));
@@ -1554,21 +2195,25 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
           : bodyLines;
     sectionLines.set(onlyAnchor.kind, chosen);
   } else {
-    // Çok bölümlü özet kartı: yatay bantlara ayır, aynı banttaki iki sütunu x koordinatıyla dağıt
+    // Çok bölümlü özet kartı: yatay bantlara ayır, aynı banttaki iki sütunu x koordinatıyla dağıt.
+    // Değer satırları sütun etiketine sola hizalıdır; hizasız satır (yandaki kartın kenarı, kaplama
+    // metni) hiçbir sütuna verilmez.
     const bands = groupHeadingsIntoBands(anchors);
 
     for (let b = 0; b < bands.length; b += 1) {
       const band = bands[b];
       const nextBandTopY = b + 1 < bands.length ? bands[b + 1].topY : Number.POSITIVE_INFINITY;
+      const bandTopY = Math.min(...band.anchors.map((anchor) => anchor.y1));
       const bandLines = sortedLines.filter((line, idx) => {
         if (headingLineIndices.has(idx)) return false;
         const centerY = bboxCenterY(line.bbox);
-        return centerY >= band.bottomY - 8 && centerY < nextBandTopY - 4;
+        if (!(centerY >= bandTopY - 8 && centerY < nextBandTopY - 4)) return false;
+        return isColumnAligned(line, band.anchors);
       });
 
       if (band.anchors.length === 1) {
         const target = sectionLines.get(band.anchors[0].kind);
-        if (target) target.push(...bandLines);
+        if (target) target.push(...bandLines.filter((line) => bboxCenterY(line.bbox) > band.anchors[0].y1 - 4));
       } else {
         const leftAnchor = band.anchors[0];
         const rightAnchor = band.anchors[1];
@@ -1612,37 +2257,34 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
             continue;
           }
 
-          // Sütun sınırını aşmayan satırı ait olduğu sütuna ata
-          if (line.bbox.x0 >= columnBoundaryX - crossMargin && line.bbox.x1 > columnBoundaryX) {
-            rightTarget?.push(line);
-          } else if (line.bbox.x1 <= columnBoundaryX + crossMargin && line.bbox.x0 < columnBoundaryX) {
-            leftTarget?.push(line);
-          } else {
-            const distLeft = Math.abs(line.bbox.x0 - leftAnchor.x0);
-            const distRight = Math.abs(line.bbox.x0 - rightAnchor.x0);
-            if (distLeft <= distRight) {
-              leftTarget?.push(line);
-            } else {
-              rightTarget?.push(line);
-            }
-          }
+          // Sütun sınırını aşmayan satırı ait olduğu sütuna ata (sütun başlığının altında kalmalı)
+          const toRight =
+            line.bbox.x0 >= columnBoundaryX - crossMargin && line.bbox.x1 > columnBoundaryX
+              ? true
+              : line.bbox.x1 <= columnBoundaryX + crossMargin && line.bbox.x0 < columnBoundaryX
+                ? false
+                : Math.abs(line.bbox.x0 - rightAnchor.x0) < Math.abs(line.bbox.x0 - leftAnchor.x0);
+          const columnAnchor = toRight ? rightAnchor : leftAnchor;
+          if (bboxCenterY(line.bbox) <= columnAnchor.y1 - 4) continue;
+          (toRight ? rightTarget : leftTarget)?.push(line);
         }
       }
     }
   }
 
-  const topArtists = sectionLines.has("top_artists")
+  const artistsParsed = sectionLines.has("top_artists")
     ? parseArtistsSection(
         sectionLines.get("top_artists") ?? [],
         sectionAnchor.get("top_artists")?.x0 ?? null,
       )
-    : [];
-  const topTracks = sectionLines.has("top_tracks")
+    : { items: [], rankChecks: [] };
+  const tracksParsed = sectionLines.has("top_tracks")
     ? parseTracksSection(
         sectionLines.get("top_tracks") ?? [],
         sectionAnchor.get("top_tracks")?.x0 ?? null,
+        !isSummary,
       )
-    : [];
+    : { items: [], rankChecks: [] };
 
   const minutesAnchor = sectionAnchor.get("minutes");
   const minutes = minutesAnchor
@@ -1651,26 +2293,24 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
 
   const genreAnchor = sectionAnchor.get("top_genre");
   const topGenre = genreAnchor
-    ? parseGenreSection(
-        sectionLines.get("top_genre") ?? [],
-        genreAnchor.inlineRemainder,
-        genreAnchor.confidence,
+    ? gateGenre(
+        parseGenreSection(
+          sectionLines.get("top_genre") ?? [],
+          genreAnchor.inlineRemainder,
+          genreAnchor.confidence,
+        ),
       )
     : null;
 
+  const topArtists = gateArtists(artistsParsed.items);
+  const topTracks = gateTracks(tracksParsed.items);
   const hasAnyData =
-    topArtists.length > 0 || topTracks.length > 0 || minutes !== null || topGenre !== null;
+    topArtists.some((item) => item.value.length > 0) ||
+    topTracks.some((item) => item.title.length > 0) ||
+    minutes !== null ||
+    topGenre !== null;
 
-  if (!hasAnyData) {
-    return {
-      cardKind: null,
-      topArtists: [],
-      topTracks: [],
-      minutes: null,
-      topGenre: null,
-      year,
-    };
-  }
+  if (!hasAnyData) return emptyPage(year);
 
   const cardKind: RecognizedCardKind = isSummary ? "summary" : anchors[0].kind;
   return {
@@ -1680,6 +2320,59 @@ function parseSinglePage(page: OcrPage): ParsedPageResult {
     minutes,
     topGenre,
     year,
+    rankChecks: [...artistsParsed.rankChecks, ...tracksParsed.rankChecks],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Akla yatkınlık kapısı ve kesilmiş değer biçimi (değer asla yeniden yazılmaz)
+// ---------------------------------------------------------------------------
+
+function gateName(value: string): { value: string; low: boolean } {
+  const truncation = canonicalTruncation(value);
+  const verdict = namePlausibility(truncation.text, foldForMatch(truncation.text));
+  if (verdict === "reject") return { value: "", low: true };
+  return { value: truncation.text, low: truncation.truncated || verdict === "low" };
+}
+
+export function gateArtists(items: readonly DetailedArtist[]): DetailedArtist[] {
+  return items.map((item) => {
+    if (item.value.length === 0) return item;
+    const gated = gateName(item.value);
+    if (gated.value.length === 0) return { value: "", confidence: "low", source: null };
+    return { ...item, value: gated.value, confidence: gated.low ? "low" : item.confidence };
+  });
+}
+
+export function gateTracks(items: readonly DetailedTrack[]): DetailedTrack[] {
+  return items.map((item) => {
+    if (item.title.length === 0) return item;
+    const title = gateName(item.title);
+    if (title.value.length === 0) {
+      return { title: "", artist: null, confidence: "low", titleSource: null, artistSource: null };
+    }
+    const artist = item.artist !== null ? gateName(item.artist) : null;
+    const artistValue = artist && artist.value.length > 0 ? artist.value : null;
+    const low = title.low || (artist !== null && (artist.low || artistValue === null));
+    return {
+      ...item,
+      title: title.value,
+      artist: artistValue,
+      artistSource: artistValue === null ? null : item.artistSource,
+      confidence: low ? "low" : item.confidence,
+    };
+  });
+}
+
+export function gateGenre(field: DetailedGenre | null): DetailedGenre | null {
+  if (!field) return null;
+  const truncation = canonicalTruncation(field.value);
+  const verdict = genrePlausibility(truncation.text, foldForMatch(truncation.text));
+  if (verdict === "reject") return null;
+  return {
+    ...field,
+    value: truncation.text,
+    confidence: truncation.truncated || verdict === "low" ? "low" : field.confidence,
   };
 }
 
@@ -1702,11 +2395,8 @@ function scalarScore(confidence: FieldConfidence, isDedicated: boolean): number 
   return (isDedicated ? 10 : 0) + (confidence === "high" ? 5 : 1);
 }
 
-/**
- * Saf ayrıştırıcı: Tesseract sayfa çıktılarından Wrapped taslağı (`OcrDraft`) üretir.
- * Hiçbir alanı uydurmaz; emin olunmayan alanlar boş (`null` / `[]`) veya `low` güvenle bırakılır.
- */
-export function parseWrappedOcr(pages: readonly OcrPage[]): OcrDraft {
+/** Ayrıntılı sayfa sonuçlarını taslağa birleştirir (kaynak kutuları atılır) */
+export function combineParsedPages(parsedPages: readonly ParsedPage[]): OcrDraft {
   let bestArtists: OcrArtistItem[] = [];
   let bestArtistsScore = 0;
 
@@ -1725,8 +2415,8 @@ export function parseWrappedOcr(pages: readonly OcrPage[]): OcrDraft {
   const recognizedSet = new Set<RecognizedCardKind>();
   const unreadableImages: number[] = [];
 
-  for (let i = 0; i < pages.length; i += 1) {
-    const parsed = parseSinglePage(pages[i]);
+  for (let i = 0; i < parsedPages.length; i += 1) {
+    const parsed = parsedPages[i];
 
     if (parsed.year !== null) {
       if (chosenYear === null || (!chosenYear.explicit && parsed.year.explicit)) {
@@ -1744,22 +2434,31 @@ export function parseWrappedOcr(pages: readonly OcrPage[]): OcrDraft {
       recognizedCards.push(parsed.cardKind);
     }
 
-    const aScore = artistListScore(parsed.topArtists, parsed.cardKind === "top_artists");
+    const artists: OcrArtistItem[] = parsed.topArtists.map((item) => ({
+      value: item.value,
+      confidence: item.confidence,
+    }));
+    const aScore = artistListScore(artists, parsed.cardKind === "top_artists");
     if (aScore > bestArtistsScore) {
-      bestArtists = parsed.topArtists;
+      bestArtists = artists;
       bestArtistsScore = aScore;
     }
 
-    const tScore = trackListScore(parsed.topTracks, parsed.cardKind === "top_tracks");
+    const tracks: OcrTrackItem[] = parsed.topTracks.map((item) => ({
+      title: item.title,
+      artist: item.artist,
+      confidence: item.confidence,
+    }));
+    const tScore = trackListScore(tracks, parsed.cardKind === "top_tracks");
     if (tScore > bestTracksScore) {
-      bestTracks = parsed.topTracks;
+      bestTracks = tracks;
       bestTracksScore = tScore;
     }
 
     if (parsed.minutes !== null) {
       const mScore = scalarScore(parsed.minutes.confidence, parsed.cardKind === "minutes");
       if (mScore > bestMinutesScore) {
-        bestMinutes = parsed.minutes;
+        bestMinutes = { value: parsed.minutes.value, confidence: parsed.minutes.confidence };
         bestMinutesScore = mScore;
       }
     }
@@ -1767,7 +2466,7 @@ export function parseWrappedOcr(pages: readonly OcrPage[]): OcrDraft {
     if (parsed.topGenre !== null) {
       const gScore = scalarScore(parsed.topGenre.confidence, parsed.cardKind === "top_genre");
       if (gScore > bestGenreScore) {
-        bestGenre = parsed.topGenre;
+        bestGenre = { value: parsed.topGenre.value, confidence: parsed.topGenre.confidence };
         bestGenreScore = gScore;
       }
     }
@@ -1782,4 +2481,12 @@ export function parseWrappedOcr(pages: readonly OcrPage[]): OcrDraft {
     recognizedCards,
     unreadableImages,
   };
+}
+
+/**
+ * Saf ayrıştırıcı: Tesseract sayfa çıktılarından Wrapped taslağı (`OcrDraft`) üretir.
+ * Hiçbir alanı uydurmaz; emin olunmayan alanlar boş (`null` / `[]`) veya `low` güvenle bırakılır.
+ */
+export function parseWrappedOcr(pages: readonly OcrPage[]): OcrDraft {
+  return combineParsedPages(pages.map(parseWrappedPage));
 }
