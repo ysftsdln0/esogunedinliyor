@@ -18,11 +18,30 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
    tüm uçuştaki istekleri durdurur. Geçici hatalar görsel başına kendiliğinden yeniden denenir
    (`readWrappedImageWithRetry`): `read_busy` ve `rate_limited` en fazla 2 kez, `retryAfterSeconds` kadar
    (yoksa 5 sn) beklenerek; `retryAfterSeconds` 10 sn'den uzunsa (ör. saatlik IP sınırı) yeniden
-   denenmez, hata 2. adımda hemen gösterilir. `read_failed` 1 kez. Başarıyla okunan her görselin sayfası görsel
-   kimliğiyle önbelleğe alınır (`UploadFlow`): görsel eklemek, 3. adımdan dönmek ya da hata sonrası
-   "Tekrar dene" yalnızca önbellekte olmayan görselleri gönderir, yani aynı görsel için ikinci ücretli
-   çağrı yapılmaz. Görsel kaldırılınca kaydı silinir; "Temizle" ya da tüm görselleri değiştirmek önbelleği
-   boşaltır. Başarısız görsel önbelleğe girmez.
+   denenmez, hata 2. adımda hemen gösterilir. `read_failed` 1 kez. Okuma önbelleği görsel kimliğine
+   göre sayfa tutar (`src/lib/wrapped-read/read-cache.ts`, akış `src/components/upload/read-run.ts`).
+   Görsel eklemek, 3. adımdan dönmek ya da hata sonrası "Tekrar dene" yalnızca önbellekte olmayan
+   görselleri gönderir. Kurallar:
+   - Yalnız **değer taşıyan Wrapped sayfası** önbelleğe girer. Boş (kart tanındı ama değer yok) ya da
+     Wrapped olmayan sayfa, `invalid_image` ve hata alan görsel önbelleğe girmez; bu görseller her yeni
+     okumada yeniden gönderilir ve yeniden ücretlendirilir.
+   - **Okunabilir sayfa önbellekte kalır**: aynı görsel için ikinci ücretli çağrı yapılmaz.
+   - **Kapı**: birleşik taslakta hiçbir değer yoksa 3. adım açılmaz. Görsellerin hiçbirinde değer
+     okunmadıysa (`nothing_read`) bu okumanın bütün görselleri önbellekten atılır; "Tekrar dene" hepsini
+     yeniden okutur.
+   - **Çelişki durağı**: görseller değer okuduğu hâlde birleştirmede çelişip (`detectReadConflicts`:
+     dakika, sanatçı, şarkı, tür) hepsi boşaldıysa öğrenci 2. adımda kalır ve `nothing_read` yerine
+     çelişki mesajını görür (istemci kodu `read_conflict`). Dakikada 3. adımdaki gibi görsel numarası
+     (`#N`, HEIC görseller de sayılır) ve okunan değer yazılır; sanatçı, şarkı ve türde çelişki metni.
+     Görseller önbellekten atılmaz ve "Tekrar dene" gösterilmez (aynı sayfalar yeniden birleşirdi);
+     yanlış görsel ✕ ile kaldırılıp “Görselleri oku”ya basılınca kalan sayfalar önbellekten birleşir ve
+     Gemini'ye yeni istek gitmeden 3. adım açılır.
+   - Görsel kaldırılınca kaydı silinir; "Temizle" ya da tüm görselleri değiştirmek önbelleği boşaltır.
+
+   Kabul edilen uç durum: öğrenci 3. adımdan dönüp yeniden okuttuğunda önbelleğe girmemiş boş görsel
+   yeniden gönderilir. O görselde ölümcül bir hata (günlük bütçe, `rate_limited` vb.) çıkarsa, diğer
+   bütün sayfalar önbellekte olsa da okuma durur ve 3. adım açılmaz. Çözüm: o boş görseli kaldırıp
+   yeniden okutmak.
 3. **Rota** (`src/app/api/gorsel-oku/route.ts`): Origin ve IP kapısı (`guardRequest`), sıkı
    `Content-Type` (JPEG/PNG/WebP), `Content-Length` ve okurken bayt sınırı.
 4. **Çekirdek** (`src/server/image-read.ts`): yükleme açık mı → okuyucu var mı → sihirli bayt
@@ -136,8 +155,9 @@ kez `gemini_free_tier_key` kodu günlüğe yazılır (gövde ve anahtar yazılma
 `busy` → `read_busy`; `quota`, `config`, `daily_budget` → `read_unavailable`; `timeout`, `upstream`,
 `blocked`, `invalid_response` → `read_failed`. İstemci tarafında `invalid_image` ya da çözülemeyen görsel
 yalnız o görseli "Okunamadı" yapar; otomatik yeniden denemeler bittikten sonraki diğer hatalar tüm
-okumayı durdurur ve 2. adımda hata paneli gösterilir. `read_busy`, `read_failed`, `rate_limited` ve
-`read_unavailable` için panelde "Tekrar dene" vardır; her hatada "Farklı görsel seç" de vardır.
+okumayı durdurur ve 2. adımda hata paneli gösterilir. `read_busy`, `read_failed`, `rate_limited`,
+`read_unavailable` ve `nothing_read` için panelde "Tekrar dene" vardır; çelişki durağında
+(`read_conflict`) yoktur. Her hatada "Farklı görsel seç" de vardır.
 `read_unavailable` panelinde ayrıca "Ana sayfaya dön" bağlantısı bulunur.
 
 Okuma kapalıysa (`GEMINI_API_KEY` boş ya da yapılandırma hatalı; hata günlüğe yazılır) 2. adımda
@@ -205,6 +225,7 @@ Tek kilitli-yanlış değer, adı yandaki sütuna taşan kasıtlı zor bir uydur
 | `tests/unit/wrapped-read-prepare.test.ts` | Boyut hesabı ve kodlama denemeleri |
 | `tests/unit/wrapped-read-client.test.ts` | İstemci hata eşlemesi, zaman aşımı, iptal, otomatik yeniden deneme |
 | `tests/unit/image-read-route.test.ts` | Rota: tür, bildirilen ve akan bayt sınırı (gövde okunmadan 413), durum kodları, `Retry-After` |
+| `tests/unit/read-run.test.ts` | Okuma akışı: boş sayfa önbelleğe girmez, `nothing_read` görselleri atar, çelişki durağı (dakika, sanatçı, şarkı, tür) önbelleği korur ve görsel kaldırılınca yeni istek olmadan 3. adıma geçer, HEIC'li `#N` numarası |
 | `tests/unit/upload-form.test.ts` | Kilit kuralı: tekrar hatası düzenlenebilir satırda, kilitli alana düşen hata form düzeyinde |
 | `tests/integration/image-read.test.ts` | Çekirdek: sınırlar, `read_busy`, çağrı başına bütçe (yedek 2, meşgul/iptal 0), olaylar (içerik yok), hata eşleme |
 | `tests/e2e/app.spec.ts` | Görsel okuma akışı (`page.route` ile hazır yanıtlar), kilitli satırın okunamayan yuvaya yazılan aynı adla açılmaması, önbellek (ikinci görsel tek yeni istek) ve sahte okuyucuyla gerçek rota |
