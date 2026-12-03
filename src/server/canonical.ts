@@ -164,6 +164,43 @@ function ellipsisPrefixMatches(rawTitle: string, spotifyTitleNorm: string): bool
 }
 
 /**
+ * Şarkının başka bir sürümünü belirten anahtar sözcükler (normalize hâlde, tam
+ * sözcük veya öbek olarak aranır). Spotify adında geçip kullanıcının başlığında
+ * geçmiyorsa aday elenir: kapak ve ad remix/hızlandırılmış sürümden gelmesin.
+ * Aynı satırdaki sözcükler eş anlamlıdır (`speed up` yazan `Sped Up`'ı kabul eder).
+ * Canlı/akustik/remaster bilerek yok: bunlar çoğu zaman şarkının tek kaydıdır.
+ */
+export const TRACK_VARIANT_KEYWORDS: readonly (readonly string[])[] = [
+  ["remix", "rmx"],
+  ["sped up", "speed up", "hizlandirilmis"],
+  ["slowed", "yavaslatilmis"],
+  ["reverb"],
+  ["nightcore"],
+  ["karaoke"],
+  ["instrumental", "enstrumantal"],
+];
+
+/**
+ * Sürüm sözcüklerinin arandığı metin: başlık parantez, köşeli parantez ve
+ * boşluklu tirelerden parçalanıp her parça ayrı normalize edilir. `normalizeName`
+ * `(feat. …)` sonrasını attığından `Song (feat. X) - Remix` tek parça olarak
+ * normalize edilseydi `remix` kaybolurdu.
+ */
+function variantText(title: string): string {
+  const parts = title.split(/[()[\]]|\s[-–—]\s/u).map(normalizeName).filter((part) => part !== "");
+  return ` ${parts.join(" ")} `;
+}
+
+/** Spotify adı, kullanıcının başlığında olmayan bir sürüm sözcüğü (ya da eş anlamlısı) içeriyor mu. */
+function isUntypedVariant(userTitle: string, spotifyTitle: string): boolean {
+  const user = variantText(userTitle);
+  const spotify = variantText(spotifyTitle);
+  const has = (text: string, keyword: string) => text.includes(` ${keyword} `);
+  return TRACK_VARIANT_KEYWORDS.some((group) =>
+    group.some((keyword) => has(spotify, keyword)) && !group.some((keyword) => has(user, keyword)));
+}
+
+/**
  * Kabul edilen adayın sırası; küçük olan daha iyi. Önce başlık, sonra sanatçı
  * karşılaştırılır, eşitlikte Spotify'ın sırası korunur.
  *
@@ -216,7 +253,9 @@ function artistTier(query: TrackQuery, primaryArtist: string, credited: readonly
  *
  * Başlık: Spotify adının tamamı veya çekirdeği (`baseTrackTitle`) yakın olmalı.
  * Kullanıcının başlığı `...`/`…` ile bitiyorsa ayrıca: işaretsiz hâli (normalize,
- * boşluksuz en az 6 karakter) Spotify adının (normalize) başı olmalı.
+ * boşluksuz en az 6 karakter) Spotify adının (normalize) başı olmalı. Spotify
+ * adında kullanıcının yazmadığı bir sürüm sözcüğü (`TRACK_VARIANT_KEYWORDS`:
+ * remix, sped up, karaoke…) varsa aday elenir.
  *
  * Sanatçı: Spotify'da en az bir sanatçı olmalı ve kullanıcı tarafından biri
  * (girilen metnin tamamı veya künyedeki herhangi bir sanatçı) Spotify tarafından
@@ -227,6 +266,7 @@ function artistTier(query: TrackQuery, primaryArtist: string, credited: readonly
 export function trackMatchRank(query: TrackQuery, item: CatalogTrack): TrackMatchRank | null {
   const { title, primaryArtist, artists: credited } = item;
   if (primaryArtist === null || credited.length === 0) return null;
+  if (isUntypedVariant(query.title, title)) return null;
 
   const titleRank = titleTier(query, title);
   if (titleRank === null) return null;
