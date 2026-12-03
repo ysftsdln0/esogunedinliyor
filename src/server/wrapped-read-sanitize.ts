@@ -50,7 +50,8 @@ export function sanitizeName(raw: string | null, legible: boolean, rank: number)
   if (!legible || raw === null) return "";
   const value = stripRankPrefix(cleanText(raw), rank);
   if (value === "" || looksTruncated(value)) return "";
-  if ([...value].length > MAX_NAME_LENGTH) return "";
+  // Uzunluk, gönderim şemasıyla (zod `.max`) aynı ölçüyle: UTF-16 birimi (`.length`).
+  if (value.length > MAX_NAME_LENGTH) return "";
   if (normalizeName(value) === "") return "";
   return value;
 }
@@ -60,7 +61,7 @@ export function sanitizeGenre(field: GeminiWrappedRead["topGenre"]): string | nu
   if (field === null || !field.legible) return null;
   const value = cleanText(field.value);
   if (value === "" || looksTruncated(value)) return null;
-  if ([...value].length > MAX_GENRE_LENGTH || normalizeGenre(value).length > MAX_GENRE_LENGTH) return null;
+  if (value.length > MAX_GENRE_LENGTH || normalizeGenre(value).length > MAX_GENRE_LENGTH) return null;
   if (normalizeName(value) === "") return null;
   return value;
 }

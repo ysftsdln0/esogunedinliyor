@@ -63,6 +63,17 @@ describe("sanitizeName", () => {
     expect(sanitizeName("a".repeat(MAX_NAME_LENGTH), true, 1)).toBe("a".repeat(MAX_NAME_LENGTH));
   });
 
+  it("measures length in UTF-16 units like the submit schema, so emoji-heavy names over the limit stay unread", () => {
+    // 70 emoji = 70 kod noktası (sınırın altında) ama 140 UTF-16 birimi (sınırın üstünde).
+    const emoji = "🎧".repeat(70);
+    expect([...emoji].length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
+    expect(emoji.length).toBeGreaterThan(MAX_NAME_LENGTH);
+    expect(sanitizeName(`Kaval ${emoji}`, true, 1)).toBe("");
+    const genre = `Pop ${"🎶".repeat(30)}`;
+    expect([...genre].length).toBeLessThanOrEqual(MAX_GENRE_LENGTH);
+    expect(sanitizeWrappedRead(raw({ topGenre: { value: genre, legible: true } })).topGenre).toBeNull();
+  });
+
   it("keeps exact spelling, case and Turkish letters", () => {
     expect(sanitizeName("SARI LİMAN ışığı", true, 1)).toBe("SARI LİMAN ışığı");
   });
