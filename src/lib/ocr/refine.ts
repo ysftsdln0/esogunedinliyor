@@ -1,4 +1,6 @@
-import { mergeLineReadings, type LineReading } from "./line-merge";
+import type { HorizontalBounds } from "./line-image";
+import { mergeLineReadings, type LineReading, type MergedLine } from "./line-merge";
+import { checkTextSpan, extentToBox, probeBox, type SpanCheck } from "./span-check";
 import type { FieldConfidence, OcrBbox } from "./types";
 import {
   foldForMatch,
@@ -17,11 +19,15 @@ import {
 /**
  * Sayfa geçişinin ayrıştırdığı her alanı, ORİJİNAL görselden kırpılan alan kutusunda iki motorla
  * yeniden okur ve karakter hizalamalı birleştirmeyi uygular. Yüksek güven yalnız birleştirme yüksek
- * güvenli ve yerleşim belirsizliği yoksa verilir. Okuma yoksa sayfa değeri düşük güvenle kalır.
+ * güvenli, kırpma satırdaki metnin tamamını kapsıyor (`checkTextSpan`) ve yerleşim belirsizliği
+ * yoksa verilir. Okuma yoksa sayfa değeri düşük güvenle kalır.
  */
 export interface LineReader {
-  /** Alan kutusunun iki motorlu okuması; kırpma yapılamazsa `null` */
-  readLine(box: OcrBbox): Promise<LineReading | null>;
+  /**
+   * Alan kutusunun iki motorlu okuması; kırpma yapılamazsa `null`. `bounds`: yoklama bölgesinin
+   * geçemeyeceği yatay sınırlar (ör. sıra sütunu).
+   */
+  readLine(box: OcrBbox, bounds: HorizontalBounds | null): Promise<LineReading | null>;
   /** Sıra sütunundaki tek rakamın (1–5) yeniden okuması; okunamazsa `null` */
   readRankDigit(box: OcrBbox): Promise<number | null>;
 }
@@ -30,6 +36,21 @@ export interface LineReader {
 export function boxKey(box: OcrBbox): string {
   return [box.x0, box.y0, box.x1, box.y1].map((v) => Math.round(v)).join(",");
 }
+
+/** Satır okuması anahtarı: kutu ve (varsa) yatay sınırlar */
+export function lineKey(box: OcrBbox, bounds: HorizontalBounds | null): string {
+  if (!bounds || (bounds.left === null && bounds.right === null)) return boxKey(box);
+  const edge = (v: number | null) => (v === null ? "" : String(Math.round(v)));
+  return `${boxKey(box)}|${edge(bounds.left)},${edge(bounds.right)}`;
+}
+
+/**
+ * Bu güvenin altındaki sayfa satırı (kelime düşmüş olabilir) ancak yoklama bölgesinin tamamını
+ * kapsayan ikinci bir okuma aynı metni yüksek güvenle verirse yüksek güvenli olabilir.
+ */
+export const LOW_PAGE_CONFIDENCE = 50;
+/** Eksik metin için kırpma en çok bu kadar genişletilip yeniden okunur */
+const MAX_SPAN_WIDENING = 3;
 
 function levenshtein(a: string, b: string): number {
   const prev: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -75,23 +96,98 @@ interface RefinedText {
   confidence: FieldConfidence;
 }
 
+interface SpanRead {
+  box: OcrBbox;
+  reading: LineReading;
+  merged: MergedLine;
+  span: SpanCheck;
+}
+
+async function readSpan(
+  reader: LineReader,
+  box: OcrBbox,
+  bounds: HorizontalBounds | null,
+): Promise<SpanRead | null> {
+  const reading = await reader.readLine(box, bounds);
+  if (reading === null) return null;
+  return { box, reading, merged: mergeLineReadings(reading), span: checkTextSpan(reading) };
+}
+
+function sameBox(a: OcrBbox, b: OcrBbox): boolean {
+  return boxKey(a) === boxKey(b);
+}
+
+/**
+ * Kırpma metnin tamamını kapsamıyorsa (yanında açıklanmayan mürekkep var) kutu metin zincirinin
+ * açıklığına genişletilip yeniden okunur. Genişletme yapılamıyorsa (açıklanmayan mürekkep kutunun
+ * içinde) ya da tam açıklığa ulaşılamıyorsa `null`.
+ */
+async function completeSpan(
+  first: SpanRead,
+  bounds: HorizontalBounds | null,
+  reader: LineReader,
+): Promise<SpanRead | null> {
+  let current = first;
+  for (let attempt = 0; attempt < MAX_SPAN_WIDENING && !current.span.complete; attempt += 1) {
+    const next = extentToBox(current.box, current.reading.evidence, current.span.extent);
+    if (sameBox(next, current.box)) return null;
+    const read = await readSpan(reader, next, bounds);
+    if (read === null) return null;
+    current = read;
+  }
+  return current.span.complete ? current : null;
+}
+
+/** Yoklama bölgesinin tamamını kapsayan doğrulama okuması (düşük güvenli sayfa satırı için) */
+async function readFullSpan(first: SpanRead, bounds: HorizontalBounds | null, reader: LineReader): Promise<SpanRead | null> {
+  const full = probeBox(first.box, first.reading.evidence);
+  if (full === null) return null;
+  const read = await readSpan(reader, full, bounds);
+  return read !== null && read.span.complete ? read : null;
+}
+
+function compact(text: string): string {
+  return foldForMatch(text).replace(/[^a-z0-9]/g, "");
+}
+
 async function refineText(
   pageValue: string,
   source: FieldSource | null,
   reader: LineReader,
 ): Promise<RefinedText> {
   if (source === null) return { value: pageValue, confidence: "low" };
-  const reading = await reader.readLine(source.box);
-  if (reading === null) return { value: pageValue, confidence: "low" };
-  const merged = mergeLineReadings(reading);
+  const first = await readSpan(reader, source.box, source.bounds);
+  if (first === null) return { value: pageValue, confidence: "low" };
+  const merged = first.merged;
   if (merged.text.length === 0) return { value: pageValue, confidence: "low" };
   // Sayfa geçişinin hiç okuyamadığı değer (yalnız konumu biliniyor): kırpma okuması alınır ama
   // karşılaştırılacak ikinci kaynak olmadığından düşük güvenlidir
   if (pageValue.length === 0) return { value: merged.text, confidence: "low" };
   if (!sameEntity(pageValue, merged.text)) return { value: pageValue, confidence: "low" };
   if (hasForeignEdgeToken(pageValue, merged.text)) return { value: pageValue, confidence: "low" };
-  const high = merged.confidence === "high" && !source.structuralLow;
-  return { value: merged.text, confidence: high ? "high" : "low" };
+
+  let final = first;
+  if (!first.span.complete) {
+    // Kırpmanın yanında açıklanmayan mürekkep (sayfa geçişinin düşürdüğü kelime olabilir): tam
+    // açıklık yeniden okuması dar okumayı içermeli ve kenarında yabancı belirteç olmamalı
+    const wide = await completeSpan(first, source.bounds, reader);
+    if (
+      wide === null ||
+      wide.merged.confidence !== "high" ||
+      !compact(wide.merged.text).includes(compact(merged.text)) ||
+      hasForeignEdgeToken(merged.text, wide.merged.text)
+    ) {
+      return { value: merged.text, confidence: "low" };
+    }
+    final = wide;
+  } else if (source.pageConfidence < LOW_PAGE_CONFIDENCE) {
+    const full = await readFullSpan(first, source.bounds, reader);
+    if (full === null || full.merged.confidence !== "high" || full.merged.text !== merged.text) {
+      return { value: merged.text, confidence: "low" };
+    }
+  }
+  const high = final.merged.confidence === "high" && !source.structuralLow;
+  return { value: final.merged.text, confidence: high ? "high" : "low" };
 }
 
 /** Metindeki sayı öbeklerinden dakika değerleri (gürültülü rakam içeren öbek dışarıda kalır) */
@@ -109,15 +205,23 @@ async function refineMinutes(
   reader: LineReader,
 ): Promise<DetailedMinutes> {
   const low: DetailedMinutes = { ...field, confidence: "low" };
-  if (field.source === null) return low;
-  const reading = await reader.readLine(field.source.box);
-  if (reading === null || reading.tesseract === null || reading.paddle === null) return low;
-  const t = minutesValuesInText(reading.tesseract.text);
-  const p = minutesValuesInText(reading.paddle.text);
+  const source = field.source;
+  if (source === null) return low;
   // İki motor da tek ve aynı değeri okumalı
-  if (t.length !== 1 || p.length !== 1 || t[0] !== p[0]) return low;
-  if (t[0] !== field.value) return low;
-  return { ...field, confidence: field.source.structuralLow ? "low" : "high" };
+  const agrees = (read: SpanRead | null): boolean => {
+    if (read === null || read.reading.tesseract === null || read.reading.paddle === null) return false;
+    const t = minutesValuesInText(read.reading.tesseract.text);
+    const p = minutesValuesInText(read.reading.paddle.text);
+    return t.length === 1 && p.length === 1 && t[0] === p[0] && t[0] === field.value;
+  };
+  const first = await readSpan(reader, source.box, source.bounds);
+  if (first === null || !agrees(first)) return low;
+  // Kırpmanın yanında açıklanmayan mürekkep (düşmüş rakam öbeği olabilir): yüksek güven yok
+  if (!first.span.complete) return low;
+  if (source.pageConfidence < LOW_PAGE_CONFIDENCE && !agrees(await readFullSpan(first, source.bounds, reader))) {
+    return low;
+  }
+  return { ...field, confidence: source.structuralLow ? "low" : "high" };
 }
 
 function liftStructural(source: FieldSource | null): FieldSource | null {

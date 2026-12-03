@@ -1,0 +1,123 @@
+import type { InkComponent, LineEvidence } from "./line-image";
+import type { GlyphBox, LineReading } from "./line-merge";
+import type { OcrBbox } from "./types";
+
+/**
+ * Metin açıklığı denetimi: alan kırpmasının, satırdaki metnin TAMAMINI kapsayıp kapsamadığını ve
+ * kırpmadaki mürekkebin iki motorun tanıdığı harflerle açıklanıp açıklanmadığını ölçer. Sayfa
+ * geçişi bir kelimeyi düşürdüyse ("Nu Genea" → "Genea") alan kutusu yalnız kalan kelimeyi kapsar;
+ * iki motor kırpmada aynı eksik metni okur ve uzlaşma yüksek güven verirdi. Bu denetim kutunun iki
+ * yanındaki yoklama bölgesine (`LineEvidence.context`) bakar.
+ *
+ * Kural (genel, ad/dizgeye özel değil):
+ * - Metin benzeri bileşen: satır bandıyla (yüksekliğinin en az yarısı kadar) örtüşen, satır
+ *   kutusundan belirgin uzun olmayan (≤ 1,25 × satır yüksekliği; kapak/görsel kenarı değil),
+ *   gürültü eşiğinden büyük mürekkep.
+ * - Açıklanan bileşen: Tesseract'ın bir harf kutusuyla ya da Paddle'ın bir harf adımıyla örtüşen.
+ * - Açıklanan bileşenlerden başlayarak aralığı ≤ 0,8 × satır yüksekliği olan komşu bileşenler aynı
+ *   metin zinciridir (kelime aralığı satır yüksekliğinin ~0,2–0,4'ü; sütun/kapak aralığı daha geniş).
+ * - Zincirde açıklanmayan bileşen varsa ya da zincir yoklama bölgesinin kenarına dayanıyorsa metin
+ *   eksiktir: alan yüksek güvenli olamaz (kırpma genişletilip yeniden okunur).
+ */
+
+/** Zincir aralığı: satır yüksekliğine oranla */
+export const SPAN_CHAIN_GAP_RATIO = 0.8;
+/** Satırın bir harfi satır kutusundan (çıkıntı + alt uzantı) belirgin uzun olamaz */
+const SPAN_MAX_HEIGHT_RATIO = 1.25;
+/** Gürültü eşiği: bileşen alanı ≥ satır yüksekliği² / 150 */
+const SPAN_MIN_AREA_DIVISOR = 150;
+
+export interface SpanCheck {
+  /** Kırpma metnin tamamını kapsıyor ve tüm mürekkep açıklanıyor */
+  complete: boolean;
+  /** Metin zincirinin yatay aralığı (kırpma çerçevesinde) */
+  extent: { x0: number; x1: number };
+  /** Açıklanmayan bileşen sayısı (zincir içinde) */
+  unexplained: number;
+  /** Zincir yoklama bölgesinin kenarına dayanıyor (metin bölgenin dışına sürebilir) */
+  touchesProbeEdge: boolean;
+}
+
+function lineHeightOf(evidence: LineEvidence): number {
+  return Math.max(1, evidence.lineBox.y1 - evidence.lineBox.y0);
+}
+
+function isTextLike(c: InkComponent, evidence: LineEvidence): boolean {
+  const lineH = lineHeightOf(evidence);
+  const h = c.y1 - c.y0;
+  if (c.area < Math.max(2, (lineH * lineH) / SPAN_MIN_AREA_DIVISOR)) return false;
+  if (h > lineH * SPAN_MAX_HEIGHT_RATIO) return false;
+  const overlap = Math.min(c.y1, evidence.lineBox.y1) - Math.max(c.y0, evidence.lineBox.y0);
+  return overlap >= Math.max(1, h * 0.5);
+}
+
+function overlapsAny(c: InkComponent, glyphs: readonly GlyphBox[]): boolean {
+  return glyphs.some((g) => Math.min(c.x1, g.x1) - Math.max(c.x0, g.x0) > 0);
+}
+
+/**
+ * Okumanın metin açıklığı. Yoklama bölgesi yoksa (eski kayıt, test) ya da hiçbir bileşen
+ * açıklanmıyorsa metin eksik sayılır.
+ */
+export function checkTextSpan(reading: LineReading): SpanCheck {
+  const evidence = reading.evidence;
+  const context = evidence.context;
+  const glyphs = [...(reading.tesseract?.glyphs ?? []), ...(reading.paddle?.glyphs ?? [])];
+  const incomplete: SpanCheck = { complete: false, extent: { x0: 0, x1: 0 }, unexplained: 0, touchesProbeEdge: false };
+  if (!context || glyphs.length === 0) return incomplete;
+  const lineH = lineHeightOf(evidence);
+  const gapLimit = lineH * SPAN_CHAIN_GAP_RATIO;
+
+  const comps = context.components
+    .filter((c) => isTextLike(c, evidence))
+    .map((c) => ({ c, explained: overlapsAny(c, glyphs) }))
+    .sort((a, b) => a.c.x0 - b.c.x0);
+  if (!comps.some((item) => item.explained)) return incomplete;
+
+  // Aralığı sınırı aşmayan bileşen öbekleri
+  const clusters: { x0: number; x1: number; items: typeof comps }[] = [];
+  for (const item of comps) {
+    const last = clusters[clusters.length - 1];
+    if (last && item.c.x0 - last.x1 <= gapLimit) {
+      last.x1 = Math.max(last.x1, item.c.x1);
+      last.items.push(item);
+    } else {
+      clusters.push({ x0: item.c.x0, x1: item.c.x1, items: [item] });
+    }
+  }
+  const withText = clusters
+    .map((cluster, index) => ({ cluster, index }))
+    .filter(({ cluster }) => cluster.items.some((item) => item.explained));
+  const first = withText[0].index;
+  const last = withText[withText.length - 1].index;
+  const chain = clusters.slice(first, last + 1);
+  const x0 = chain[0].x0;
+  const x1 = chain[chain.length - 1].x1;
+  const unexplained = chain.reduce((acc, cl) => acc + cl.items.filter((item) => !item.explained).length, 0);
+  // Yoklama kenarına bir zincir aralığından yakın mürekkep: metin bölgenin dışına sürüyor olabilir
+  const touchesProbeEdge = x0 - context.x0 <= 1 || context.x1 - x1 <= 1;
+  return {
+    complete: unexplained === 0 && !touchesProbeEdge,
+    extent: { x0, x1 },
+    unexplained,
+    touchesProbeEdge,
+  };
+}
+
+/** Kırpma çerçevesindeki yatay aralığı kaynak görsel kutusuna çevirir (satırın düşey aralığı korunur) */
+export function extentToBox(box: OcrBbox, evidence: LineEvidence, extent: { x0: number; x1: number }): OcrBbox {
+  const offset = box.x0 - evidence.lineBox.x0;
+  return {
+    x0: Math.min(box.x0, Math.floor(extent.x0 + offset)),
+    y0: box.y0,
+    x1: Math.max(box.x1, Math.ceil(extent.x1 + offset)),
+    y1: box.y1,
+  };
+}
+
+/** Yoklama bölgesinin tamamı (kaynak görsel kutusu): "tam açıklık" yeniden okuması için */
+export function probeBox(box: OcrBbox, evidence: LineEvidence): OcrBbox | null {
+  const context = evidence.context;
+  if (!context || context.x1 - context.x0 < 1) return null;
+  return extentToBox(box, evidence, { x0: context.x0, x1: context.x1 });
+}

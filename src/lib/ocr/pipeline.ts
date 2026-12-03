@@ -1,7 +1,7 @@
 import { readLineBox, readRankDigit, type LineEngines } from "./line-engines";
 import type { RgbaImage } from "./line-image";
 import type { LineReading } from "./line-merge";
-import { boxKey, type LineReader } from "./refine";
+import { boxKey, lineKey, type LineReader } from "./refine";
 import type { OcrPage } from "./types";
 import { parseWrappedOcr } from "./wrapped-parser";
 import { draftQualityScore, shouldRunColorSecondPass } from "./scoring";
@@ -44,11 +44,11 @@ export function createLiveLineReader(image: RgbaImage, engines: LineEngines): Li
   const lines = new Map<string, Promise<LineReading | null>>();
   const digits = new Map<string, Promise<number | null>>();
   return {
-    readLine(box) {
-      const key = boxKey(box);
+    readLine(box, bounds) {
+      const key = lineKey(box, bounds);
       let pending = lines.get(key);
       if (!pending) {
-        pending = readLineBox(image, box, engines).then((result) => result?.reading ?? null);
+        pending = readLineBox(image, box, engines, bounds).then((result) => result?.reading ?? null);
         lines.set(key, pending);
       }
       return pending;

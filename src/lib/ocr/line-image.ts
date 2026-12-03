@@ -43,6 +43,28 @@ export interface LineEvidence {
   /** Sayfa geçişinin satır kutusu (kırpma çerçevesinde) */
   lineBox: OcrBbox;
   components: InkComponent[];
+  /**
+   * Kırpmanın sağına/soluna taşan yoklama bölgesinin mürekkep bileşenleri (kırpma çerçevesinde; x
+   * negatif olabilir). Kırpmanın dışında kalan bir kelimeyi (sayfa geçişinin düşürdüğü) görmek için
+   * kullanılır. Yoksa metnin tamamının kırpmada olduğu doğrulanamaz.
+   */
+  context?: InkContext;
+}
+
+/** Yoklama bölgesi: yatay aralık (kırpma çerçevesinde) ve bileşenleri */
+export interface InkContext {
+  x0: number;
+  x1: number;
+  components: InkComponent[];
+}
+
+/**
+ * Alanın yatay sınırları (kaynak görsel koordinatı): solda sıra sütununun sağ kenarı gibi, metnin
+ * geçemeyeceği bilinen kenarlar. `null`: bilinmiyor (görsel kenarı).
+ */
+export interface HorizontalBounds {
+  left: number | null;
+  right: number | null;
 }
 
 export interface LineCrop {
@@ -60,6 +82,8 @@ export interface LineCrop {
 /** Kırpma payları: satır yüksekliğine oranla */
 export const CROP_PAD_X_RATIO = 0.3;
 export const CROP_PAD_Y_RATIO = 0.2;
+/** Yoklama bölgesi: satır kutusunun iki yanında satır yüksekliğine oranla (sınırlarla kırpılır) */
+export const PROBE_X_RATIO = 1.0;
 
 function clampInt(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
@@ -72,17 +96,23 @@ function median(values: number[]): number {
 }
 
 /**
- * Satır kutusunu (kaynak görsel koordinatı) payla genişletip kırpar; arka plan, kırpmanın 2 px'lik
+ * Satır kutusunu (kaynak görsel koordinatı) payla genişletip kırpar (pay `bounds` sınırlarını
+ * geçmez); arka plan, kırpmanın 2 px'lik
  * kenar halkasının medyan rengidir. Gri değer = arka plana RGB uzaklığı (normalize, ters çevrilmiş):
  * metin rengi ne olursa olsun mürekkep koyu, zemin beyaz olur.
  */
-export function prepareLineCrop(image: RgbaImage, box: OcrBbox): LineCrop | null {
+export function prepareLineCrop(
+  image: RgbaImage,
+  box: OcrBbox,
+  bounds: HorizontalBounds | null = null,
+): LineCrop | null {
   const lineH = Math.max(1, box.y1 - box.y0);
   const padX = Math.round(lineH * CROP_PAD_X_RATIO);
   const padY = Math.round(lineH * CROP_PAD_Y_RATIO);
-  const L = clampInt(box.x0 - padX, 0, image.width);
+  // Yatay pay bilinen sınırı (sıra sütunu) geçmez; kutunun kendisi kırpılmaz
+  const L = clampInt(Math.max(box.x0 - padX, Math.min(box.x0, bounds?.left ?? 0)), 0, image.width);
   const T = clampInt(box.y0 - padY, 0, image.height);
-  const R = clampInt(box.x1 + padX, 0, image.width);
+  const R = clampInt(Math.min(box.x1 + padX, Math.max(box.x1, bounds?.right ?? image.width)), 0, image.width);
   const B = clampInt(box.y1 + padY, 0, image.height);
   const w = R - L;
   const h = B - T;
@@ -140,21 +170,47 @@ export function prepareLineCrop(image: RgbaImage, box: OcrBbox): LineCrop | null
   const dirG = median(inkG) - bgG;
   const dirB = median(inkB) - bgB;
   const dirLen2 = Math.max(1, dirR * dirR + dirG * dirG + dirB * dirB);
+  const inkAt = (r: number, g: number, b: number): number => {
+    const proj = ((r - bgR) * dirR + (g - bgG) * dirG + (b - bgB) * dirB) / dirLen2;
+    return proj <= 0 ? 0 : proj >= 1 ? 255 : Math.round(proj * 255);
+  };
   const ink = new Uint8Array(w * h);
   for (let k = 0; k < w * h; k += 1) {
     const i = k * 4;
-    const proj = ((rgb[i] - bgR) * dirR + (rgb[i + 1] - bgG) * dirG + (rgb[i + 2] - bgB) * dirB) / dirLen2;
-    ink[k] = proj <= 0 ? 0 : proj >= 1 ? 255 : Math.round(proj * 255);
+    ink[k] = inkAt(rgb[i], rgb[i + 1], rgb[i + 2]);
   }
 
   const lineBox: OcrBbox = { x0: box.x0 - L, y0: box.y0 - T, x1: box.x1 - L, y1: box.y1 - T };
+
+  // Yoklama bölgesi: aynı satır bandında, kutunun iki yanında satır yüksekliği kadar (bilinen
+  // sınırlarla kırpılmış); mürekkep ölçüsü kırpmanın zemin ve metin rengiyle aynıdır
+  const probeL = clampInt(Math.max(bounds?.left ?? 0, box.x0 - lineH * PROBE_X_RATIO), 0, image.width);
+  const probeR = clampInt(Math.min(bounds?.right ?? image.width, box.x1 + lineH * PROBE_X_RATIO), 0, image.width);
+  let context: InkContext = { x0: 0, x1: 0, components: [] };
+  if (probeR - probeL >= 1) {
+    const pw = probeR - probeL;
+    const probeInk = new Uint8Array(pw * h);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < pw; x += 1) {
+        const i = ((y + T) * image.width + probeL + x) * 4;
+        probeInk[y * pw + x] = inkAt(image.data[i], image.data[i + 1], image.data[i + 2]);
+      }
+    }
+    const probeEvidence = computeLineEvidence({ width: pw, height: h, data: probeInk }, lineBox);
+    const dx = probeL - L;
+    context = {
+      x0: dx,
+      x1: dx + pw,
+      components: probeEvidence.components.map((c) => ({ ...c, x0: c.x0 + dx, x1: c.x1 + dx })),
+    };
+  }
   const grayImage: GrayImage = { width: w, height: h, data: gray };
   return {
     region: { x0: L, y0: T, x1: R, y1: B },
     lineBox,
     gray: grayImage,
     rgb: { width: w, height: h, data: rgb },
-    evidence: computeLineEvidence({ width: w, height: h, data: ink }, lineBox),
+    evidence: { ...computeLineEvidence({ width: w, height: h, data: ink }, lineBox), context },
   };
 }
 

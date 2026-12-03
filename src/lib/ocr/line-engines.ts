@@ -3,6 +3,7 @@ import {
   encodeGrayPng,
   prepareLineCrop,
   scaleGrayForTesseract,
+  type HorizontalBounds,
   type LineCrop,
   type PaddleTensorInput,
   type RgbaImage,
@@ -203,8 +204,9 @@ export async function readLineBox(
   image: RgbaImage,
   box: OcrBbox,
   engines: LineEngines,
+  bounds: HorizontalBounds | null = null,
 ): Promise<LineReadResult | null> {
-  const crop = prepareLineCrop(image, box);
+  const crop = prepareLineCrop(image, box, bounds);
   if (!crop) return null;
   // Mürekkep yoksa (boş bölge) motor çağrılmaz
   if (crop.evidence.components.length === 0) {

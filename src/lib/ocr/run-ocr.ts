@@ -513,8 +513,8 @@ export async function runOcr(files: File[], opts: RunOcrOptions): Promise<OcrDra
           });
           parsed = await Promise.race([
             refineParsedPage(parsed, {
-              readLine: async (box) => {
-                const reading = await reader.readLine(box);
+              readLine: async (box, bounds) => {
+                const reading = await reader.readLine(box, bounds);
                 refineSteps += 1;
                 reportProgress(i, 0.6 + 0.38 * (1 - 1 / (1 + refineSteps / 4)));
                 return reading;

@@ -11,6 +11,7 @@ import {
   namePlausibility,
   touchesSideEdge,
 } from "./card-rules";
+import type { HorizontalBounds } from "./line-image";
 import type {
   FieldConfidence,
   OcrArtistItem,
@@ -43,10 +44,27 @@ interface HeadingAnchor {
  * Alanın sayfadaki kaynağı: yeniden okuma (iki motorlu satır okuması) bu kutuyu kırpar.
  * `structuralLow`: yerleşim belirsizliği (kapak sütunu örtüşmesi, sıradan çıkarılan sıra, çok adaylı
  * satır); satır okuması ne derse desin alan yüksek güvenli olamaz.
+ * `bounds`: metnin geçemeyeceği bilinen yatay sınırlar (solda sıra sütununun sağ kenarı); kırpmanın
+ * yanındaki yoklama bölgesi bunlarla kırpılır.
+ * `pageConfidence`: sayfa geçişinin bu satıra verdiği güven (0–100); düşükse (kelime düşmüş
+ * olabilir) yüksek güven yalnız tam açıklık yeniden okumasıyla verilir.
  */
 export interface FieldSource {
   box: OcrBbox;
   structuralLow: boolean;
+  bounds: HorizontalBounds;
+  pageConfidence: number;
+}
+
+const NO_BOUNDS: HorizontalBounds = { left: null, right: null };
+
+function fieldSource(
+  box: OcrBbox,
+  structuralLow: boolean,
+  pageConfidence: number,
+  left: number | null = null,
+): FieldSource {
+  return { box, structuralLow, bounds: left === null ? NO_BOUNDS : { left, right: null }, pageConfidence };
 }
 
 export interface DetailedArtist extends OcrArtistItem {
@@ -113,6 +131,28 @@ interface RankedEntry {
   rankBox: OcrBbox | null;
   /** Sıra rakamı okunamadı, satır aralığından çıkarıldı */
   inferred: boolean;
+  /** Sıra sütununun sağ kenarı (değer metni bunun solunda olamaz); bilinmiyorsa `null` */
+  leftBound: number | null;
+}
+
+/**
+ * Sıra parçasının sağ kenarı: ayrı okunmuş sıra kutusu, değerin solunda kalan satır kutusu ya da aynı
+ * satırdaki önek sembollerinin sağ kenarı. Kenar yumuşatması değere sayılmasın diye küçük pay
+ * eklenir; pay değer kutusunu geçmez.
+ */
+function rankLeftBound(line: OcrLine, valueBox: OcrBbox, rankBox: OcrBbox | null): number | null {
+  const margin = Math.max(1, Math.round(bboxHeight(valueBox) * 0.1));
+  const cap = (x: number) => Math.min(x + margin, valueBox.x0);
+  if (rankBox !== null && rankBox.x1 <= valueBox.x0) return cap(rankBox.x1);
+  if (line.bbox.x1 <= valueBox.x0) return cap(line.bbox.x1);
+  let edge: number | null = null;
+  for (const word of line.words ?? []) {
+    const parts = word.symbols && word.symbols.length > 0 ? word.symbols : [word.bbox];
+    for (const part of parts) {
+      if (part.x1 <= valueBox.x0 + 1 && (edge === null || part.x1 > edge)) edge = part.x1;
+    }
+  }
+  return edge === null ? null : cap(edge);
 }
 
 const SECTION_PATTERNS: readonly { kind: SectionKind; regex: RegExp }[] = [
@@ -928,6 +968,7 @@ function inferRowsWithoutRank(
         valueX0 - rankX0 <= h * 2.5
       ) {
         const right = Math.max(...confirmed.map((e) => e.valueBox.x1));
+        const valueBox = { x0: Math.round(valueX0) - 1, y0: line.bbox.y0, x1: Math.round(right), y1: line.bbox.y1 };
         added.push({
           rank,
           text: "",
@@ -937,9 +978,10 @@ function inferRowsWithoutRank(
           bbox: line.bbox,
           titleX0: valueX0,
           lineIndex: i,
-          valueBox: { x0: Math.round(valueX0) - 1, y0: line.bbox.y0, x1: Math.round(right), y1: line.bbox.y1 },
+          valueBox,
           rankBox: null,
           inferred: false,
+          leftBound: rankLeftBound(line, valueBox, null),
         });
         taken.add(rank);
       }
@@ -965,6 +1007,7 @@ function inferRowsWithoutRank(
         valueBox,
         rankBox: null,
         inferred: false,
+        leftBound: rankLeftBound(line, valueBox, null),
       });
       taken.add(rank);
       continue;
@@ -974,6 +1017,12 @@ function inferRowsWithoutRank(
     if (parseRankPrefix(text, { allowBareNoisyRank1: false }) !== null) continue;
     const cleaned = cleanDisplayText(text, OCR_LIMITS.maxNameLength);
     if (!hasNameContent(cleaned)) continue;
+    const rankBox = {
+      x0: Math.round(rankX0),
+      y0: line.bbox.y0,
+      x1: Math.max(Math.round(rankX0) + 2, Math.round(valueX0) - 2),
+      y1: line.bbox.y1,
+    };
     added.push({
       rank,
       text: cleaned,
@@ -984,13 +1033,9 @@ function inferRowsWithoutRank(
       titleX0: line.bbox.x0,
       lineIndex: i,
       valueBox: line.bbox,
-      rankBox: {
-        x0: Math.round(rankX0),
-        y0: line.bbox.y0,
-        x1: Math.max(Math.round(rankX0) + 2, Math.round(valueX0) - 2),
-        y1: line.bbox.y1,
-      },
+      rankBox,
       inferred: true,
+      leftBound: rankLeftBound(line, line.bbox, rankBox),
     });
     taken.add(rank);
   }
@@ -1031,6 +1076,7 @@ function parseRankedEntries(
 
     if (parsed.rank === 1) seenRank1 = true;
     const titleX0 = estimateTitleStartX(line, parsed.rest);
+    const valueBox = line.valueBox ?? valueBoxAfterPrefix(line, parsed.rest, titleX0);
     candidates.push({
       rank: parsed.rank,
       text: cleaned,
@@ -1040,9 +1086,10 @@ function parseRankedEntries(
       bbox: line.bbox,
       titleX0,
       lineIndex: i,
-      valueBox: line.valueBox ?? valueBoxAfterPrefix(line, parsed.rest, titleX0),
+      valueBox,
       rankBox: line.rankBox ?? null,
       inferred: false,
+      leftBound: rankLeftBound(line, valueBox, line.rankBox ?? null),
     });
   }
 
@@ -1070,6 +1117,7 @@ function parseRankedEntries(
 
       const cleaned = cleanDisplayText(line.text, OCR_LIMITS.maxNameLength);
       if (!hasNameContent(cleaned)) continue;
+      const valueBox = line.valueBox ?? line.bbox;
       entries.push({
         rank,
         text: cleaned,
@@ -1079,9 +1127,10 @@ function parseRankedEntries(
         bbox: line.bbox,
         titleX0: line.contentX0 ?? line.bbox.x0,
         lineIndex: lineIdx,
-        valueBox: line.valueBox ?? line.bbox,
+        valueBox,
         rankBox: line.rankBox ?? null,
         inferred: true,
+        leftBound: rankLeftBound(line, valueBox, line.rankBox ?? null),
       });
     }
   }
@@ -1136,7 +1185,7 @@ function parseArtistsSection(
     byRank.set(entry.rank, {
       value: entry.text,
       confidence: toFieldConfidence(entry.confidence, structuralLow),
-      source: { box: entry.valueBox, structuralLow },
+      source: fieldSource(entry.valueBox, structuralLow, entry.confidence, entry.leftBound),
     });
   }
   return {
@@ -1226,7 +1275,7 @@ function parseTracksSection(
     }
 
     const rankUncertain = current.noisyRank || current.ambiguous;
-    const titleSource: FieldSource = { box: current.valueBox, structuralLow: rankUncertain };
+    const titleSource = fieldSource(current.valueBox, rankUncertain, current.confidence, current.leftBound);
     if (trailingLines.length >= 1) {
       // Birden fazla alt satır belirsizlik işaretidir; ilk alt satır düşük güvenle alınır
       const artistLine = trailingLines[0];
@@ -1237,7 +1286,7 @@ function parseTracksSection(
         artist: artistLine.text,
         confidence: toFieldConfidence(minConf, uncertain),
         titleSource: { ...titleSource, structuralLow: uncertain },
-        artistSource: { box: artistLine.bbox, structuralLow: uncertain },
+        artistSource: fieldSource(artistLine.bbox, uncertain, artistLine.confidence, current.leftBound),
       });
     } else {
       const inlineSplit = splitInlineTrackTitleArtist(current.text);
@@ -1401,8 +1450,8 @@ function pairTitleArtistRows(
       title,
       artist: artist.length > 0 ? artist : null,
       confidence: toFieldConfidence(minConf, structuralLow),
-      titleSource: { box: pair.title.box, structuralLow },
-      artistSource: { box: pair.artist.box, structuralLow },
+      titleSource: fieldSource(pair.title.box, structuralLow, pair.title.confidence, Math.min(gutterX1, pair.title.box.x0)),
+      artistSource: fieldSource(pair.artist.box, structuralLow, pair.artist.confidence, Math.min(gutterX1, pair.artist.box.x0)),
     });
   };
 
@@ -1640,7 +1689,7 @@ function selectUnambiguousMinutes(candidates: readonly MinutesCandidate[]): Deta
   return {
     value: best.value,
     confidence: best.confidence,
-    source: best.box ? { box: best.box, structuralLow: best.noisy } : null,
+    source: best.box ? fieldSource(best.box, best.noisy, best.rawConfidence) : null,
   };
 }
 
@@ -1762,7 +1811,7 @@ function parseGenreSection(
       return {
         value: cleaned,
         confidence: toFieldConfidence(first.confidence, structuralLow),
-        source: { box: first.valueBox, structuralLow },
+        source: fieldSource(first.valueBox, structuralLow, first.confidence, first.leftBound),
       };
     }
   }
@@ -1775,7 +1824,7 @@ function parseGenreSection(
     return {
       value: cleaned,
       confidence: toFieldConfidence(line.confidence, false),
-      source: { box: line.bbox, structuralLow: false },
+      source: fieldSource(line.bbox, false, line.confidence),
     };
   }
 
@@ -2041,7 +2090,7 @@ function parseSingleArtistCard(lines: readonly OcrLine[], heading: OcrLine): Det
     {
       value,
       confidence: toFieldConfidence(best.confidence, structuralLow),
-      source: { box: best.bbox, structuralLow },
+      source: fieldSource(best.bbox, structuralLow, best.confidence),
     },
   ];
 }
@@ -2085,8 +2134,8 @@ function parseSingleSongCard(lines: readonly OcrLine[], heading: OcrLine): Detai
       title: cleanDisplayText(title.text, OCR_LIMITS.maxNameLength),
       artist: artist ? cleanDisplayText(artist.text, OCR_LIMITS.maxNameLength) : null,
       confidence: toFieldConfidence(minConf, false),
-      titleSource: { box: title.bbox, structuralLow: false },
-      artistSource: artist ? { box: artist.bbox, structuralLow: false } : null,
+      titleSource: fieldSource(title.bbox, false, title.confidence),
+      artistSource: artist ? fieldSource(artist.bbox, false, artist.confidence) : null,
     },
   ];
 }

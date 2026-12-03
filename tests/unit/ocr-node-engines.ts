@@ -18,7 +18,7 @@ import type { RgbaImage } from "@/lib/ocr/line-image";
 import type { LineReading } from "@/lib/ocr/line-merge";
 import { parsePaddleCharset } from "@/lib/ocr/paddle-runtime";
 import { createLiveLineReader, recognizePagePasses } from "@/lib/ocr/pipeline";
-import { boxKey, refineParsedPage, type LineReader } from "@/lib/ocr/refine";
+import { boxKey, lineKey, refineParsedPage, type LineReader } from "@/lib/ocr/refine";
 import { encodeRgbaToPng } from "./ocr-helpers";
 
 /**
@@ -145,10 +145,10 @@ export async function recordImage(
   });
   const recording: ImageRecording = { file, passes, lines: {}, digits: {} };
   const reader: LineReader = {
-    async readLine(box) {
-      const key = boxKey(box);
+    async readLine(box, bounds) {
+      const key = lineKey(box, bounds);
       const reading =
-        cache && key in cache.lines ? cache.lines[key] : await live.readLine(box);
+        cache && key in cache.lines ? cache.lines[key] : await live.readLine(box, bounds);
       recording.lines[key] = reading;
       return reading;
     },
@@ -170,8 +170,8 @@ export async function replayImage(
 ): Promise<{ result: ImageResult; misses: string[] }> {
   const misses: string[] = [];
   const reader: LineReader = {
-    async readLine(box) {
-      const key = boxKey(box);
+    async readLine(box, bounds) {
+      const key = lineKey(box, bounds);
       if (!(key in recording.lines)) {
         misses.push(`line ${key}`);
         return null;
