@@ -305,6 +305,30 @@ describe("BotCheckWidget — focus after “Tekrar dene”", () => {
     expect(document.activeElement).toBe(button(name));
   });
 
+  it("moves idle focus to the box when the retry mounts the widget", async () => {
+    const request = await retryAfterFailure();
+    await settle(() => request.resolve(success));
+    expect(widget()).not.toBeNull();
+    expect(button("Tekrar dene")).toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("leaves focus in a field outside the box when the retry mounts the widget", async () => {
+    const request = await retryAfterFailure();
+    field.focus();
+    await settle(() => request.resolve(success));
+    expect(widget()).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("does not move focus when the first load mounts the widget", async () => {
+    mocks.requestBotChallenge.mockResolvedValueOnce(success);
+    await render();
+    await advance(0);
+    expect(widget()).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("does not move focus when the first load fails without a retry", async () => {
     const first = pendingChallenge();
     await render();
