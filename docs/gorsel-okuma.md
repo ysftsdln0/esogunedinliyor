@@ -110,7 +110,7 @@ medya arayüz yazıları (saat, "Takip et", "Spotify ile çal", hikâye gezinmes
 | Görsel boyutu | en fazla 900 KB, JPEG/PNG/WebP, sihirli bayt türle aynı | `invalid_image` (400/413/415) |
 | IP (IPv6'da /64) ani yük | dakikada 120, 120'lik ani yük (süreç içi) | `rate_limited` (429) |
 | IP saatlik | 1000 istek (`image_read`, veritabanı) | `rate_limited` (429) + `rate_limited` olayı |
-| Günlük site bütçesi | `GEMINI_DAILY_IMAGE_LIMIT` = günde en fazla Gemini çağrısı (varsayılan 10 000, `image_read_daily`) | `read_unavailable` (503) + `parse_fail { reason: "daily_budget" }` |
+| Günlük site bütçesi | `GEMINI_DAILY_IMAGE_LIMIT` = günde en fazla Gemini çağrısı (varsayılan 10 000, `image_read_daily`) | `read_unavailable` (503) + `parse_fail { reason: "daily_budget" }`; sayaç her gün 00:00 UTC'de (TSİ 03:00) sıfırlanır, o zamana kadar yeni yükleme yapılamaz |
 | Eşzamanlılık | süreç başına 48 çağrı (`IMAGE_READ_CONCURRENCY`), en fazla 200 bekleyen, en fazla 15 sn bekleme | `read_busy` (503, `Retry-After: 5`) + `parse_fail { reason: "busy" }` |
 | Okuma süresi | 30 sn (birincil en fazla 12 sn + yedek kalan süre) | `read_failed` (502) |
 
