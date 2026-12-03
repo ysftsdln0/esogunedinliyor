@@ -102,4 +102,13 @@ describe("truncation canon", () => {
     });
     expect(canonicalTruncation("GECE GÜNDÜZ")).toEqual({ text: "GECE GÜNDÜZ", truncated: false });
   });
+
+  it("rewrites nothing but a final U+2026: whitespace and other dots stay as read", () => {
+    expect(canonicalTruncation("Gölgenle Barış …")).toEqual({ text: "Gölgenle Barış ...", truncated: true });
+    expect(canonicalTruncation("Uzak Yol ...")).toEqual({ text: "Uzak Yol ...", truncated: true });
+    expect(canonicalTruncation("Uzak Yol..…")).toEqual({ text: "Uzak Yol.....", truncated: true });
+    expect(canonicalTruncation("Uzak Yol….")).toEqual({ text: "Uzak Yol….", truncated: true });
+    expect(canonicalTruncation("No.1")).toEqual({ text: "No.1", truncated: false });
+    expect(canonicalTruncation("Bekle..")).toEqual({ text: "Bekle..", truncated: false });
+  });
 });

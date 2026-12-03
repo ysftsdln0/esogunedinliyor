@@ -171,12 +171,15 @@ export function genrePlausibility(text: string, folded: string): PlausibilityVer
   return namePlausibility(trimmed, folded);
 }
 
-/** Ekranda kesilmiş değer: sonundaki U+2026 "..." biçimine normalize edilir */
+/**
+ * Ekranda kesilmiş değer. Tek yeniden yazım: en sondaki tek U+2026 ("…") karakteri ASCII "..."
+ * olur; önündeki boşluk ve diğer karakterler okunduğu gibi kalır. Üç nokta ya da "…" ile biten (ve
+ * ardından yalnız nokta/üç nokta gelen) değer kesilmiş sayılır.
+ */
 export function canonicalTruncation(text: string): { text: string; truncated: boolean } {
   const trimmed = text.trim();
-  const m = /^(.*?)\s*(?:\.{3}|…|\.\.…|…\.)$/u.exec(trimmed);
-  if (!m) return { text: trimmed, truncated: false };
-  return { text: `${m[1]}...`, truncated: true };
+  const canonical = trimmed.endsWith("…") ? `${trimmed.slice(0, -1)}...` : trimmed;
+  return { text: canonical, truncated: /(?:\.{3}|…)[.…]*$/u.test(canonical) };
 }
 
 export function lineHasNameContent(line: OcrLine): boolean {
