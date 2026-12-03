@@ -1,4 +1,5 @@
 import { OCR_LIMITS } from "./assets";
+import type { RgbaImage } from "./line-image";
 
 export interface ScaledDimensions {
   width: number;
@@ -34,6 +35,8 @@ export interface PreprocessedImage {
   /** İkinci geçiş yapılabilecekse biçimi; yoksa `null` */
   secondPassVariant: SecondPassVariant | null;
   createSecondary: () => Promise<Blob>;
+  /** Ölçeklenmiş orijinal RGBA (alan kırpmaları buradan okunur; ön işlemden geçmez) */
+  original: RgbaImage;
 }
 
 /**
@@ -728,6 +731,7 @@ export async function preprocessImageFile(file: File): Promise<PreprocessedImage
       primaryMaskedRegions: primaryResult.maskedRegions,
       secondPassVariant,
       createSecondary,
+      original: { width: dims.width, height: dims.height, data: originalRgba },
     };
   } catch {
     return null;
