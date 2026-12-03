@@ -279,10 +279,10 @@ describe("guards that keep wrong values out", () => {
     });
     const close = parseWrappedPage(page(70)).topArtists[0];
     expect(close).toMatchObject({ value: "Deniz Yıldızı", confidence: "low" });
-    expect(close.source?.structuralLow).toBe(true);
+    expect(close.source?.layoutLow).toBe(true);
     const far = parseWrappedPage(page(40)).topArtists[0];
     expect(far).toMatchObject({ value: "Deniz Yıldızı", confidence: "high" });
-    expect(far.source?.structuralLow).toBe(false);
+    expect(far.source?.layoutLow).toBe(false);
   });
 
   it("empties an implausible name instead of showing it, and drops its crop", () => {

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { parseWrappedPage, type OcrLine, type OcrPage } from "@/lib/ocr";
+import type { RankDigitReading } from "@/lib/ocr/line-engines";
+import type { LineEvidence } from "@/lib/ocr/line-image";
+import type { EngineReading, LineReading } from "@/lib/ocr/line-merge";
+import { boxKey, refineParsedPage, type LineReader } from "@/lib/ocr/refine";
+import type { ParsedPage } from "@/lib/ocr/wrapped-parser";
 
 /**
  * Şarkı listesi kartı şablonu (uydurma adlar): sıra sütunu x 60–80 | kapak x 100–190 | metin x 210.
@@ -53,7 +58,7 @@ describe("song list with a cover column", () => {
     expect(parsed.topTracks.map((t) => [t.title, t.artist, t.confidence])).toEqual(
       TITLES.map((title, i) => [title, ARTISTS[i], "high"]),
     );
-    expect(parsed.topTracks.every((t) => t.titleSource?.structuralLow === false)).toBe(true);
+    expect(parsed.topTracks.every((t) => t.titleSource?.layoutLow === false && !t.titleSource.rankInferred)).toBe(true);
   });
 
   it("marks a row low when cover crumb words were trimmed from its line", () => {
@@ -81,8 +86,8 @@ describe("song list with a cover column", () => {
     const parsed = parseWrappedPage(page(lines));
     const second = parsed.topTracks[1];
     expect([second.title, second.artist]).toEqual(["Mavi Kapı", "Kum Tepesi"]);
-    expect(second.titleSource?.structuralLow).toBe(true);
-    expect(second.artistSource?.structuralLow).toBe(true);
+    expect(second.titleSource?.layoutLow).toBe(true);
+    expect(second.artistSource?.layoutLow).toBe(true);
     expect(second.confidence).toBe("low");
     expect(parsed.topTracks[0].confidence).toBe("high");
   });
@@ -92,7 +97,7 @@ describe("song list with a cover column", () => {
     lines.push(line("ve", ROW(4) + 2, 170, 196, 20, 40));
     const parsed = parseWrappedPage(page(lines));
     expect(parsed.topTracks[3].title).toBe("Kırık Saat");
-    expect(parsed.topTracks[3].titleSource?.structuralLow).toBe(true);
+    expect(parsed.topTracks[3].titleSource?.layoutLow).toBe(true);
     expect(parsed.topTracks[3].confidence).toBe("low");
     expect(parsed.topTracks[2].confidence).toBe("high");
   });
@@ -104,8 +109,101 @@ describe("song list with a cover column", () => {
     const parsed = parseWrappedPage(page(lines));
     const third = parsed.topTracks[2];
     expect([third.title, third.artist]).toEqual([TITLES[2], ARTISTS[2]]);
-    expect(third.titleSource?.structuralLow).toBe(true);
+    // Yalnız sıra çıkarımı gerekçesi: rakam doğrulaması kaldırabilir; yerleşim gerekçesi yok
+    expect(third.titleSource?.rankInferred).toBe(true);
+    expect(third.titleSource?.layoutLow).toBe(false);
     expect(third.confidence).toBe("low");
     expect(parsed.rankChecks).toContainEqual(expect.objectContaining({ list: "tracks", index: 2, rank: 3 }));
   });
+
+  it("inferred rank + cover crumb stays LOW after the rank digit is confirmed", async () => {
+    // 3. satır: sıra rakamı okunamadı ("~") VE metnin hemen solunda bir kapak kırıntısı satırı var.
+    // Rakam doğrulaması yalnız sıra çıkarımı gerekçesini kaldırır; kapak sütunu gerekçesi kalır.
+    const lines = [1, 2, 4, 5].flatMap((r) => [rankDigit(r), ...row(r)]);
+    lines.push(line("~", ROW(3) + 6, 62, 76, 10, 30), ...row(3, 240), line("ve", ROW(3) + 2, 200, 226, 20, 40));
+    const parsed = parseWrappedPage(page(lines));
+    const third = parsed.topTracks[2];
+    expect([third.title, third.artist]).toEqual([TITLES[2], ARTISTS[2]]);
+    expect(third.titleSource?.rankInferred).toBe(true);
+    expect(third.titleSource?.layoutLow).toBe(true);
+    expect(parsed.rankChecks).toContainEqual(expect.objectContaining({ list: "tracks", index: 2, rank: 3 }));
+
+    const confirmed: RankDigitReading = { constrained: 3, free: null, paddle: "3", paddleAvailable: true };
+    const refined = await refineParsedPage(parsed, agreeingReader(parsed, confirmed));
+    expect(refined.topTracks[2]).toMatchObject({ title: TITLES[2], artist: ARTISTS[2], confidence: "low" });
+    // Aynı okuyucuyla temiz satırlar yüksek güvenlidir (test okuyucusu çalışıyor)
+    expect(refined.topTracks[0].confidence).toBe("high");
+  });
+
+  it("a confirmed inferred rank without any layout reason becomes HIGH", async () => {
+    const lines = [1, 2, 4, 5].flatMap((r) => [rankDigit(r), ...row(r)]);
+    lines.push(line("~", ROW(3) + 6, 62, 76, 10, 30), ...row(3, 240));
+    const parsed = parseWrappedPage(page(lines));
+    const confirmed: RankDigitReading = { constrained: 3, free: null, paddle: "3", paddleAvailable: true };
+    const refined = await refineParsedPage(parsed, agreeingReader(parsed, confirmed));
+    expect(refined.topTracks[2]).toMatchObject({ title: TITLES[2], confidence: "high" });
+  });
+
+  it("rank confirmation without Paddle (same-engine free read only) keeps the inferred row LOW", async () => {
+    const lines = [1, 2, 4, 5].flatMap((r) => [rankDigit(r), ...row(r)]);
+    lines.push(line("~", ROW(3) + 6, 62, 76, 10, 30), ...row(3, 240));
+    const parsed = parseWrappedPage(page(lines));
+    const weak: RankDigitReading = { constrained: 3, free: "3", paddle: null, paddleAvailable: false };
+    const refined = await refineParsedPage(parsed, agreeingReader(parsed, weak));
+    expect(refined.topTracks[2]).toMatchObject({ title: TITLES[2], confidence: "low" });
+  });
 });
+
+/**
+ * Sayfa değerini iki motorun aynen okuduğu, her alan kutusunda tam açıklıklı (yoklama bölgesi geniş)
+ * okuyucu; sıra rakamı okuması verilir.
+ */
+function agreeingReader(parsed: ParsedPage, digit: RankDigitReading): LineReader {
+  const texts = new Map<string, string>();
+  for (const track of parsed.topTracks) {
+    if (track.titleSource) texts.set(boxKey(track.titleSource.box), track.title);
+    if (track.artistSource && track.artist !== null) texts.set(boxKey(track.artistSource.box), track.artist);
+  }
+  return {
+    async readLine(box) {
+      const text = texts.get(boxKey(box));
+      return text === undefined ? null : agreeingReading(text);
+    },
+    async readRankDigit() {
+      return digit;
+    },
+  };
+}
+
+function agreeingReading(text: string): LineReading {
+  const components: LineEvidence["components"] = [];
+  const glyphs: { ch: string; x0: number; x1: number }[] = [];
+  let x = 4;
+  for (const ch of text) {
+    if (ch === " ") {
+      x += 12;
+      continue;
+    }
+    const narrow = /[iıIİl1.,!]/u.test(ch);
+    const w = narrow ? 3 : 12;
+    const tall = /[\p{Lu}\p{N}bdfhklt]/u.test(ch);
+    const y0 = tall ? 10 : 20;
+    components.push({ x0: x, y0, x1: x + w, y1: 40, area: w * (40 - y0), neckY: null });
+    if (/[iğüöİÜÖĞ]/u.test(ch)) {
+      const top = tall ? 3 : 13;
+      components.push({ x0: x, y0: top, x1: x + w, y1: top + 4, area: w * 4, neckY: null });
+    }
+    if (/[çşÇŞ]/u.test(ch)) components.push({ x0: x + 4, y0: 42, x1: x + 9, y1: 47, area: 25, neckY: null });
+    glyphs.push({ ch, x0: x, x1: x + w });
+    x += w + 2;
+  }
+  const engine = (): EngineReading => ({ text, confidence: 95, glyphs: [...glyphs] });
+  const evidence: LineEvidence = {
+    width: x + 8,
+    height: 52,
+    lineBox: { x0: 4, y0: 10, x1: x, y1: 40 },
+    components,
+    context: { x0: 4 - 45, x1: x + 45, components },
+  };
+  return { tesseract: engine(), paddle: engine(), evidence };
+}

@@ -102,10 +102,14 @@ function reader(
 
 const box = (y: number): OcrBbox => ({ x0: 100, y0: y, x1: 300, y1: y + 30 });
 
-/** Alan kaynağı: sınır yok, sayfa geçişi güveni yüksek */
-const src = (b: OcrBbox, structuralLow: boolean, pageConfidence = 90): FieldSource => ({
+/**
+ * Alan kaynağı: sınır yok, sayfa geçişi güveni yüksek. `low`: düşük güven gerekçesi ("rank": sıra
+ * çıkarımı, rakam doğrulaması kaldırabilir; "layout": yerleşim, hiçbir okuma kaldıramaz).
+ */
+const src = (b: OcrBbox, low: "none" | "rank" | "layout", pageConfidence = 90): FieldSource => ({
   box: b,
-  structuralLow,
+  rankInferred: low === "rank",
+  layoutLow: low === "layout",
   bounds: { left: null, right: null },
   pageConfidence,
 });
@@ -127,9 +131,9 @@ describe("refineParsedPage", () => {
   it("is high only when both engines agree and the layout is certain", async () => {
     const parsed = page({
       topArtists: [
-        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), false) },
-        { value: "Mavi İstasyon", confidence: "high", source: src(box(200), true) },
-        { value: "Akşam Vapuru", confidence: "high", source: src(box(300), false) },
+        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), "none") },
+        { value: "Mavi İstasyon", confidence: "high", source: src(box(200), "layout") },
+        { value: "Akşam Vapuru", confidence: "high", source: src(box(300), "none") },
       ],
     });
     const refined = await refineParsedPage(
@@ -150,8 +154,8 @@ describe("refineParsedPage", () => {
   it("keeps the page value at low confidence when the crop cannot be read or shows another entity", async () => {
     const parsed = page({
       topArtists: [
-        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), false) },
-        { value: "Mavi İstasyon", confidence: "high", source: src(box(200), false) },
+        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), "none") },
+        { value: "Mavi İstasyon", confidence: "high", source: src(box(200), "none") },
       ],
     });
     const refined = await refineParsedPage(
@@ -172,7 +176,7 @@ describe("refineParsedPage", () => {
           title: "GülGül Bahçe",
           artist: null,
           confidence: "high",
-          titleSource: src(box(100), false),
+          titleSource: src(box(100), "none"),
           artistSource: null,
         },
       ],
@@ -186,7 +190,7 @@ describe("refineParsedPage", () => {
 
   it("reads a value the page pass lost from its crop, at low confidence", async () => {
     const parsed = page({
-      topArtists: [{ value: "", confidence: "low", source: src(box(100), true) }],
+      topArtists: [{ value: "", confidence: "low", source: src(box(100), "layout") }],
     });
     const refined = await refineParsedPage(parsed, reader({ [boxKey(box(100))]: both("OKYANUS", "OKYANUS") }));
     expect(refined.topArtists[0]).toMatchObject({ value: "OKYANUS", confidence: "low" });
@@ -195,9 +199,9 @@ describe("refineParsedPage", () => {
   it("lifts the row-position uncertainty only when the rank digit re-read confirms the rank", async () => {
     const parsed = page({
       topArtists: [
-        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), false) },
-        { value: "Mavi İstasyon", confidence: "low", source: src(box(200), true) },
-        { value: "Gölge Atölyesi", confidence: "low", source: src(box(300), true) },
+        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), "none") },
+        { value: "Mavi İstasyon", confidence: "low", source: src(box(200), "rank") },
+        { value: "Gölge Atölyesi", confidence: "low", source: src(box(300), "rank") },
       ],
       rankChecks: [
         { list: "artists", index: 1, rank: 2, box: { x0: 60, y0: 200, x1: 90, y1: 230 } },
@@ -229,8 +233,8 @@ describe("refineParsedPage", () => {
   it("does not confirm a rank from the whitelisted digit read alone", async () => {
     const parsed = page({
       topArtists: [
-        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), false) },
-        { value: "Mavi İstasyon", confidence: "low", source: src(box(200), true) },
+        { value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), "none") },
+        { value: "Mavi İstasyon", confidence: "low", source: src(box(200), "rank") },
       ],
       rankChecks: [{ list: "artists", index: 1, rank: 2, box: { x0: 60, y0: 200, x1: 90, y1: 230 } }],
     });
@@ -251,7 +255,7 @@ describe("refineParsedPage", () => {
 
   it("minutes need both engines to read the same single number as the page", async () => {
     const minutes = (value: number) =>
-      page({ cardKind: "minutes", minutes: { value, confidence: "high", source: src(box(100), false) } });
+      page({ cardKind: "minutes", minutes: { value, confidence: "high", source: src(box(100), "none") } });
     const key = boxKey(box(100));
 
     const agreed = await refineParsedPage(minutes(27418), reader({ [key]: both("27.418", "27.418") }));
@@ -266,7 +270,7 @@ describe("refineParsedPage", () => {
 
   it("widens a crop with unexplained ink beside it and takes the complete-span reading", async () => {
     const parsed = page({
-      topArtists: [{ value: "Genea", confidence: "low", source: src(box(100), false, 24) }],
+      topArtists: [{ value: "Genea", confidence: "low", source: src(box(100), "none", 24) }],
     });
     const narrow = partial("Nu Genea", "Genea");
     const span = checkTextSpan(narrow);
@@ -296,7 +300,7 @@ describe("refineParsedPage", () => {
     const reading = both("Kuzey Rüzgarı", "Kuzey Rüzgarı");
     const withoutContext: LineReading = { ...reading, evidence: { ...reading.evidence, context: undefined } };
     const refined = await refineParsedPage(
-      page({ topArtists: [{ value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), false) }] }),
+      page({ topArtists: [{ value: "Kuzey Rüzgarı", confidence: "high", source: src(box(100), "none") }] }),
       reader({ [boxKey(box(100))]: withoutContext }),
     );
     expect(refined.topArtists[0]).toMatchObject({ value: "Kuzey Rüzgarı", confidence: "low" });
@@ -304,7 +308,7 @@ describe("refineParsedPage", () => {
 
   it("needs a matching full-span re-read before a low-confidence page line can be HIGH", async () => {
     const parsed = page({
-      topArtists: [{ value: "Kuzey Rüzgarı", confidence: "low", source: src(box(100), false, 30) }],
+      topArtists: [{ value: "Kuzey Rüzgarı", confidence: "low", source: src(box(100), "none", 30) }],
     });
     const narrow = both("Kuzey Rüzgarı", "Kuzey Rüzgarı");
     const fullBox = probeBox(box(100), narrow.evidence);
@@ -330,7 +334,7 @@ describe("refineParsedPage", () => {
   it("minutes stay low when unexplained ink sits beside the number", async () => {
     const parsed = page({
       cardKind: "minutes",
-      minutes: { value: 418, confidence: "high", source: src(box(100), false) },
+      minutes: { value: 418, confidence: "high", source: src(box(100), "none") },
     });
     const refined = await refineParsedPage(parsed, reader({ [boxKey(box(100))]: partial("27 418", "418") }));
     expect(refined.minutes).toMatchObject({ value: 418, confidence: "low" });
@@ -339,7 +343,7 @@ describe("refineParsedPage", () => {
   it("re-applies the gates after refinement: a truncated crop reading is canonical and low", async () => {
     const parsed = page({
       cardKind: "top_genre",
-      topGenre: { value: "Indie Pop", confidence: "high", source: src(box(100), false) },
+      topGenre: { value: "Indie Pop", confidence: "high", source: src(box(100), "none") },
     });
     const refined = await refineParsedPage(
       parsed,

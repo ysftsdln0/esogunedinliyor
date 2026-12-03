@@ -44,8 +44,11 @@ interface HeadingAnchor {
 
 /**
  * Alanın sayfadaki kaynağı: yeniden okuma (iki motorlu satır okuması) bu kutuyu kırpar.
- * `structuralLow`: yerleşim belirsizliği (kapak sütunu örtüşmesi, sıradan çıkarılan sıra, çok adaylı
- * satır); satır okuması ne derse desin alan yüksek güvenli olamaz.
+ * Düşük güven gerekçeleri ayrı tutulur; çünkü yalnız biri sonradan kaldırılabilir:
+ * - `rankInferred`: sıra rakamı okunamadı ya da gürültülü, sıra satır aralığından çıkarıldı. Sıra
+ *   kırpmasının bağımsız okumayla doğrulanması (`isRankDigitConfirmed`) YALNIZ bu gerekçeyi kaldırır.
+ * - `layoutLow`: diğer tüm yerleşim belirsizlikleri (kapak sütunu örtüşmesi, rakip liste/aday, çok
+ *   satırlı alt satır, tek kartta eş boy aday). Hiçbir okuma bunu kaldıramaz; alan düşük güvenlidir.
  * `bounds`: metnin geçemeyeceği bilinen yatay sınırlar (solda sıra sütununun sağ kenarı); kırpmanın
  * yanındaki yoklama bölgesi bunlarla kırpılır.
  * `pageConfidence`: sayfa geçişinin bu satıra verdiği güven (0–100); düşükse (kelime düşmüş
@@ -53,20 +56,43 @@ interface HeadingAnchor {
  */
 export interface FieldSource {
   box: OcrBbox;
-  structuralLow: boolean;
+  rankInferred: boolean;
+  layoutLow: boolean;
   bounds: HorizontalBounds;
   pageConfidence: number;
 }
 
-const NO_BOUNDS: HorizontalBounds = { left: null, right: null };
+/** Düşük güven gerekçeleri (bkz. `FieldSource`) */
+export interface LowReasons {
+  rankInferred: boolean;
+  layoutLow: boolean;
+}
+
+const NO_REASONS: LowReasons = { rankInferred: false, layoutLow: false };
+
+/** Kaynağın yerleşim gerekçelerinden herhangi biri var mı (alan yüksek güvenli olamaz) */
+export function isStructurallyLow(source: FieldSource): boolean {
+  return source.rankInferred || source.layoutLow;
+}
 
 function fieldSource(
   box: OcrBbox,
-  structuralLow: boolean,
+  reasons: LowReasons,
   pageConfidence: number,
-  left: number | null = null,
+  rankLeft: number | null = null,
 ): FieldSource {
-  return { box, structuralLow, bounds: left === null ? NO_BOUNDS : { left, right: null }, pageConfidence };
+  return {
+    box,
+    rankInferred: reasons.rankInferred,
+    layoutLow: reasons.layoutLow,
+    bounds: { left: rankLeft, right: null },
+    pageConfidence,
+  };
+}
+
+/** Sıralı girişin düşük güven gerekçeleri: sıra çıkarımı ile rakip aday ayrı tutulur */
+function entryReasons(entry: RankedEntry): LowReasons {
+  return { rankInferred: entry.noisyRank || entry.inferred, layoutLow: entry.ambiguous };
 }
 
 export interface DetailedArtist extends OcrArtistItem {
@@ -1027,12 +1053,13 @@ function inferRowsWithoutRank(
       x1: Math.max(Math.round(rankX0) + 2, Math.round(valueX0) - 2),
       y1: line.bbox.y1,
     };
+    // Sıra çıkarımı rakip aday değildir: belirsizlik `inferred` ile taşınır (rakam doğrulanabilir)
     added.push({
       rank,
       text: cleaned,
       confidence: line.confidence,
       noisyRank: true,
-      ambiguous: true,
+      ambiguous: false,
       bbox: line.bbox,
       titleX0: line.bbox.x0,
       lineIndex: i,
@@ -1127,7 +1154,7 @@ function parseRankedEntries(
         text: cleaned,
         confidence: line.confidence,
         noisyRank: true,
-        ambiguous: true,
+        ambiguous: false,
         bbox: line.bbox,
         titleX0: line.contentX0 ?? line.bbox.x0,
         lineIndex: lineIdx,
@@ -1174,7 +1201,8 @@ function fillRankSlots<T>(byRank: ReadonlyMap<number, T>, emptySlot: () => T): T
 
 function rankChecksFor(list: RankCheck["list"], entries: readonly RankedEntry[]): RankCheck[] {
   return entries
-    .filter((entry) => (entry.inferred || entry.noisyRank || entry.ambiguous) && entry.rankBox !== null)
+    // Doğrulama yalnız sıra çıkarımı gerekçesini kaldırabilir; rakip aday (`ambiguous`) için okunmaz
+    .filter((entry) => (entry.inferred || entry.noisyRank) && entry.rankBox !== null)
     .map((entry) => ({ list, index: entry.rank - 1, rank: entry.rank, box: entry.rankBox as OcrBbox }));
 }
 
@@ -1185,11 +1213,11 @@ function parseArtistsSection(
   const { entries } = parseRankedEntries(rawLines, anchorX0);
   const byRank = new Map<number, DetailedArtist>();
   for (const entry of entries) {
-    const structuralLow = entry.noisyRank || entry.ambiguous;
+    const reasons = entryReasons(entry);
     byRank.set(entry.rank, {
       value: entry.text,
-      confidence: toFieldConfidence(entry.confidence, structuralLow),
-      source: fieldSource(entry.valueBox, structuralLow, entry.confidence, entry.leftBound),
+      confidence: toFieldConfidence(entry.confidence, reasons.rankInferred || reasons.layoutLow),
+      source: fieldSource(entry.valueBox, reasons, entry.confidence, entry.leftBound),
     });
   }
   return {
@@ -1278,19 +1306,23 @@ function parseTracksSection(
       }
     }
 
-    const rankUncertain = current.noisyRank || current.ambiguous;
-    const titleSource = fieldSource(current.valueBox, rankUncertain, current.confidence, current.leftBound);
+    const reasons = entryReasons(current);
+    const rankUncertain = reasons.rankInferred || reasons.layoutLow;
+    const titleSource = fieldSource(current.valueBox, reasons, current.confidence, current.leftBound);
     if (trailingLines.length >= 1) {
-      // Birden fazla alt satır belirsizlik işaretidir; ilk alt satır düşük güvenle alınır
+      // Birden fazla alt satır belirsizlik işaretidir (yerleşim); ilk alt satır düşük güvenle alınır
       const artistLine = trailingLines[0];
       const minConf = Math.min(current.confidence, artistLine.confidence);
-      const uncertain = rankUncertain || trailingLines.length > 1;
+      const pairReasons: LowReasons = {
+        rankInferred: reasons.rankInferred,
+        layoutLow: reasons.layoutLow || trailingLines.length > 1,
+      };
       trackByRank.set(current.rank, {
         title: current.text,
         artist: artistLine.text,
-        confidence: toFieldConfidence(minConf, uncertain),
-        titleSource: { ...titleSource, structuralLow: uncertain },
-        artistSource: fieldSource(artistLine.bbox, uncertain, artistLine.confidence, current.leftBound),
+        confidence: toFieldConfidence(minConf, pairReasons.rankInferred || pairReasons.layoutLow),
+        titleSource: fieldSource(current.valueBox, pairReasons, current.confidence, current.leftBound),
+        artistSource: fieldSource(artistLine.bbox, pairReasons, artistLine.confidence, current.leftBound),
       });
     } else {
       const inlineSplit = splitInlineTrackTitleArtist(current.text);
@@ -1460,25 +1492,29 @@ function pairTitleArtistRows(
   const store = (
     rank: number,
     pair: { title: WordRun; artist: WordRun },
-    rankUncertain: boolean,
+    rankReasons: LowReasons,
   ): void => {
     const title = cleanDisplayText(pair.title.text, OCR_LIMITS.maxNameLength);
     const artist = cleanDisplayText(pair.artist.text, OCR_LIMITS.maxNameLength);
     const minConf = Math.min(pair.title.confidence, pair.artist.confidence);
-    const structuralLow = rankUncertain || nearCoverColumn(pair.title) || nearCoverColumn(pair.artist);
+    // Kapak sütunu örtüşmesi yerleşim gerekçesidir: sıra doğrulansa da kalkmaz
+    const reasons: LowReasons = {
+      rankInferred: rankReasons.rankInferred,
+      layoutLow: rankReasons.layoutLow || nearCoverColumn(pair.title) || nearCoverColumn(pair.artist),
+    };
     trackByRank.set(rank, {
       title,
       artist: artist.length > 0 ? artist : null,
-      confidence: toFieldConfidence(minConf, structuralLow),
-      titleSource: fieldSource(pair.title.box, structuralLow, pair.title.confidence, Math.min(gutterX1, pair.title.box.x0)),
-      artistSource: fieldSource(pair.artist.box, structuralLow, pair.artist.confidence, Math.min(gutterX1, pair.artist.box.x0)),
+      confidence: toFieldConfidence(minConf, reasons.rankInferred || reasons.layoutLow),
+      titleSource: fieldSource(pair.title.box, reasons, pair.title.confidence, Math.min(gutterX1, pair.title.box.x0)),
+      artistSource: fieldSource(pair.artist.box, reasons, pair.artist.confidence, Math.min(gutterX1, pair.artist.box.x0)),
     });
   };
 
   for (const { entry, centerY } of anchors) {
     // Çift yoksa sıra satırından çıkarılan ayrıştırma (hizalı alt satır kuralı) geçerli kalır
     const best = findPair(centerY);
-    if (best) store(entry.rank, best, entry.noisyRank || entry.ambiguous);
+    if (best) store(entry.rank, best, entryReasons(entry));
   }
 
   // Sıra rakamı hiç okunamayan satır: satır aralığından beklenen konumda hizalı bir başlık/sanatçı
@@ -1514,7 +1550,7 @@ function pairTitleArtistRows(
           Math.abs(bboxCenterY(a.bbox) - expectedY) - Math.abs(bboxCenterY(b.bbox) - expectedY),
       )[0];
     if (!gutter) continue;
-    store(rank, pair, true);
+    store(rank, pair, { rankInferred: true, layoutLow: false });
     rankChecks.push({ list: "tracks", index: rank - 1, rank, box: gutter.bbox });
   }
   return rankChecks;
@@ -1709,7 +1745,9 @@ function selectUnambiguousMinutes(candidates: readonly MinutesCandidate[]): Deta
   return {
     value: best.value,
     confidence: best.confidence,
-    source: best.box ? fieldSource(best.box, best.noisy, best.rawConfidence) : null,
+    source: best.box
+      ? fieldSource(best.box, { rankInferred: false, layoutLow: best.noisy }, best.rawConfidence)
+      : null,
   };
 }
 
@@ -1831,11 +1869,11 @@ function parseGenreSection(
   if (first && entries.length >= 2) {
     const cleaned = cleanDisplayText(first.text, OCR_LIMITS.maxGenreLength);
     if (isPlausibleGenre(cleaned)) {
-      const structuralLow = first.noisyRank || first.ambiguous;
+      const reasons = entryReasons(first);
       return {
         value: cleaned,
-        confidence: toFieldConfidence(first.confidence, structuralLow),
-        source: fieldSource(first.valueBox, structuralLow, first.confidence, first.leftBound),
+        confidence: toFieldConfidence(first.confidence, reasons.rankInferred || reasons.layoutLow),
+        source: fieldSource(first.valueBox, reasons, first.confidence, first.leftBound),
       };
     }
   }
@@ -1848,7 +1886,7 @@ function parseGenreSection(
     return {
       value: cleaned,
       confidence: toFieldConfidence(line.confidence, false),
-      source: fieldSource(line.bbox, false, line.confidence),
+      source: fieldSource(line.bbox, NO_REASONS, line.confidence),
     };
   }
 
@@ -2108,13 +2146,13 @@ function parseSingleArtistCard(lines: readonly OcrLine[], heading: OcrLine): Det
   const sorted = [...candidates].sort((a, b) => bboxHeight(b.bbox) - bboxHeight(a.bbox));
   const best = sorted[0];
   const runnerUp = sorted[1];
-  const structuralLow = runnerUp !== undefined && bboxHeight(runnerUp.bbox) >= bboxHeight(best.bbox) * 0.8;
+  const layoutLow = runnerUp !== undefined && bboxHeight(runnerUp.bbox) >= bboxHeight(best.bbox) * 0.8;
   const value = cleanDisplayText(best.text, OCR_LIMITS.maxNameLength);
   return [
     {
       value,
-      confidence: toFieldConfidence(best.confidence, structuralLow),
-      source: fieldSource(best.bbox, structuralLow, best.confidence),
+      confidence: toFieldConfidence(best.confidence, layoutLow),
+      source: fieldSource(best.bbox, { rankInferred: false, layoutLow }, best.confidence),
     },
   ];
 }
@@ -2158,8 +2196,8 @@ function parseSingleSongCard(lines: readonly OcrLine[], heading: OcrLine): Detai
       title: cleanDisplayText(title.text, OCR_LIMITS.maxNameLength),
       artist: artist ? cleanDisplayText(artist.text, OCR_LIMITS.maxNameLength) : null,
       confidence: toFieldConfidence(minConf, false),
-      titleSource: fieldSource(title.bbox, false, title.confidence),
-      artistSource: artist ? fieldSource(artist.bbox, false, artist.confidence) : null,
+      titleSource: fieldSource(title.bbox, NO_REASONS, title.confidence),
+      artistSource: artist ? fieldSource(artist.bbox, NO_REASONS, artist.confidence) : null,
     },
   ];
 }

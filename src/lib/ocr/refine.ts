@@ -8,6 +8,7 @@ import {
   gateArtists,
   gateGenre,
   gateTracks,
+  isStructurallyLow,
   parseMinutesToken,
   type DetailedArtist,
   type DetailedGenre,
@@ -187,7 +188,7 @@ async function refineText(
       return { value: merged.text, confidence: "low" };
     }
   }
-  const high = final.merged.confidence === "high" && !source.structuralLow;
+  const high = final.merged.confidence === "high" && !isStructurallyLow(source);
   return { value: final.merged.text, confidence: high ? "high" : "low" };
 }
 
@@ -222,20 +223,24 @@ async function refineMinutes(
   if (source.pageConfidence < LOW_PAGE_CONFIDENCE && !agrees(await readFullSpan(first, source.bounds, reader))) {
     return low;
   }
-  return { ...field, confidence: source.structuralLow ? "low" : "high" };
+  return { ...field, confidence: isStructurallyLow(source) ? "low" : "high" };
 }
 
-function liftStructural(source: FieldSource | null): FieldSource | null {
-  return source ? { ...source, structuralLow: false } : null;
+/**
+ * Sıra rakamı bağımsız okumayla doğrulandı: YALNIZ sıra çıkarımı gerekçesi kalkar. Kapak sütunu
+ * örtüşmesi, rakip liste ya da çok satırlı alt satır gibi yerleşim gerekçeleri (`layoutLow`) kalır.
+ */
+function confirmRank(source: FieldSource | null): FieldSource | null {
+  return source ? { ...source, rankInferred: false } : null;
 }
 
 /** Sayfa ayrıştırmasını kırpma okumalarıyla iyileştirir; dönüşte kapılar yeniden uygulanır */
 export async function refineParsedPage(page: ParsedPage, reader: LineReader): Promise<ParsedPage> {
   if (page.cardKind === null) return page;
 
-  // Sıra rakamı çıkarımı yapılmış satırlar: beyaz listeli tek karakter okuması ve bağımsız bir okuma
-  // (Paddle ya da beyaz listesiz Tesseract) aynı rakamı verirse yerleşim belirsizliği kalkar; aksi
-  // halde sıra çıkarım olarak kalır ve alan düşük güvenlidir
+  // Sıra rakamı çıkarımı yapılmış satırlar: beyaz listeli tek karakter okuması ve bağımsız motor
+  // (Paddle) aynı rakamı verirse YALNIZ sıra çıkarımı gerekçesi kalkar; yerleşim gerekçeleri
+  // (`layoutLow`) kalır. Paddle yoksa sıra çıkarım olarak kalır ve alan düşük güvenlidir
   const confirmedArtists = new Set<number>();
   const confirmedTracks = new Set<number>();
   for (const check of page.rankChecks) {
@@ -250,7 +255,7 @@ export async function refineParsedPage(page: ParsedPage, reader: LineReader): Pr
       artists.push(item);
       continue;
     }
-    const source = confirmedArtists.has(i) ? liftStructural(item.source) : item.source;
+    const source = confirmedArtists.has(i) ? confirmRank(item.source) : item.source;
     const refined = await refineText(item.value, source, reader);
     artists.push({ value: refined.value, confidence: refined.confidence, source });
   }
@@ -263,8 +268,8 @@ export async function refineParsedPage(page: ParsedPage, reader: LineReader): Pr
       continue;
     }
     const confirmed = confirmedTracks.has(i);
-    const titleSource = confirmed ? liftStructural(item.titleSource) : item.titleSource;
-    const artistSource = confirmed ? liftStructural(item.artistSource) : item.artistSource;
+    const titleSource = confirmed ? confirmRank(item.titleSource) : item.titleSource;
+    const artistSource = confirmed ? confirmRank(item.artistSource) : item.artistSource;
     const title = await refineText(item.title, titleSource, reader);
     const artist = item.artist !== null ? await refineText(item.artist, artistSource, reader) : null;
     const high = title.confidence === "high" && (artist === null || artist.confidence === "high");
