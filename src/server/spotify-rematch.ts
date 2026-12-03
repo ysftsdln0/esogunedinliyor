@@ -159,12 +159,12 @@ async function rematchTrack(
 ): Promise<Outcome> {
   const raw = await catalog.searchTrack(row.title, row.artistName);
   if (raw.status === "unavailable") return "error";
-  const lookup = acceptTrack({ titleNorm: row.titleNorm, artist: row.artistName, artistNorm: row.artistNorm }, raw);
-  if (lookup.status !== "found") {
+  const query = { title: row.title, titleNorm: row.titleNorm, artist: row.artistName, artistNorm: row.artistNorm };
+  if (raw.status !== "found" || !acceptTrack(query, raw.item)) {
     await markChecked(db, tracks, row.id, now);
     return "not_found";
   }
-  const { spotifyId, title, imageUrl } = lookup.item;
+  const { spotifyId, title, imageUrl } = raw.item;
   return writeMatch(db, tracks, row.id, { spotifyId, imageUrl, name: title, norm: normalizeName(title) || row.titleNorm }, now);
 }
 
