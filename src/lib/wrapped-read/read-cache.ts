@@ -7,8 +7,11 @@ import type { ReadPage } from "./types";
  * sayfayı tutmak "Tekrar dene"yi işe yaramaz kılardı (aynı boş sayfa yeniden
  * birleşirdi). Bu yüzden:
  * - Yalnız değer taşıyan Wrapped sayfası önbelleğe girer (`isReadablePage`).
- * - `nothing_read` ile biten okumanın bütün görselleri önbellekten atılır
- *   (`evictReadRun`); değer taşısa da birleştirmede çelişkiyle boşalan sayfalar dahil.
+ * - `nothing_read` ile biten (hiçbir görselde değer okunmayan) okumanın bütün
+ *   görselleri önbellekten atılır (`evictReadRun`).
+ * - Görseller değer okuyup birleştirmede çelişkiyle hepsi boşaldıysa sayfalar
+ *   okunabilirdir ve önbellekte kalır: yeniden denemek aynı sonucu verirdi; öğrenci
+ *   yanlış görseli kaldırıp yeniden okutur (bkz. `runImageRead`).
  * - 3. adıma geçen okumanın sayfaları önbellekte kalır; sonradan kart eklemek diğer
  *   görselleri yeniden okutmaz.
  */

@@ -208,7 +208,8 @@ export function readSections(draft: OcrDraft | null): ReadSections {
 
 /**
  * Taslakta görselden okunan en az bir değer (sanatçı, şarkı adı ya da sanatçısı, dakika,
- * tür) var mı? Yoksa 3. adım açılmaz; öğrenci 2. adımda `nothing_read` hatasını görür.
+ * tür) var mı? Yoksa 3. adım açılmaz; öğrenci 2. adımda `nothing_read` hatasını ya da (değerler
+ * görseller çeliştiği için boşaldıysa) çelişki mesajını görür (`readConflictStopMessage`).
  */
 export function hasAnyReadValue(draft: OcrDraft | null): boolean {
   const sections = readSections(draft);
@@ -261,10 +262,45 @@ export const GENRE_CONFLICT_NOTE =
  * okuyan her görseli `#N` numarası ve okunan değeriyle sayar.
  */
 export function minutesConflictMessage(reads: ReadConflicts["minutes"]): string {
-  const list = reads
-    .map(({ image, value }) => `#${image}${locativeSuffix(image)} ${formatNumber(value)}`)
-    .join(", ");
-  return `Görsellerde farklı dakika okundu: ${list}. Yanlış olan görseli “Görselleri değiştir” ile çıkarıp yeniden okut.`;
+  return `Görsellerde farklı dakika okundu: ${minuteReadList(reads)}. Yanlış olan görseli “Görselleri değiştir” ile çıkarıp yeniden okut.`;
+}
+
+/** 2. adımdaki çelişki durağının hata kodu (istemci tarafı; sunucu bu kodu döndürmez). */
+export const READ_CONFLICT_ERROR_CODE = "read_conflict";
+
+/**
+ * Taslakta hiçbir değer kalmadıysa (`hasAnyReadValue` yanlış) okumanın gerçekten boş mu
+ * yoksa görseller çeliştiği için mi boşaldığını ayırır. Bu durumda bütün bölümler
+ * okunmamıştır; `*Read` bayrağı doğru olan bölüm çelişki (ya da tekrar eden ad) yüzünden
+ * boşalmıştır.
+ */
+export function hasReadConflict(conflicts: ReadConflicts): boolean {
+  return conflicts.minutes.length > 1 || conflicts.artistsRead || conflicts.tracksRead || conflicts.genreRead;
+}
+
+/**
+ * Hiçbir değer kalmadığında 2. adımda gösterilen çelişki mesajı (`hasReadConflict`
+ * doğruysa). Sayfalar okunabilir ve önbellektedir: "Tekrar dene" aynı sayfaları yeniden
+ * birleştirirdi; öğrenci yanlış görseli kaldırıp yeniden okutur (yeni Gemini çağrısı yok).
+ * Dakikada 3. adımdaki gibi görsel numarası ve okunan değer sayılır.
+ */
+export function readConflictStopMessage(conflicts: ReadConflicts): string {
+  const parts = [
+    conflicts.minutes.length > 1 ? `Görsellerde farklı dakika okundu: ${minuteReadList(conflicts.minutes)}.` : null,
+    conflicts.artistsRead ? "Görsellerdeki sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu." : null,
+    conflicts.tracksRead ? "Görsellerdeki şarkı listeleri birbirini tutmuyor." : null,
+    conflicts.genreRead ? "Görsellerde farklı tür okundu." : null,
+  ].filter((part): part is string => part !== null);
+  return [
+    "Görseller birbirini tutmadığı için hiçbir bilgi alınamadı.",
+    ...parts,
+    "Hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli ✕ ile kaldırıp “Görselleri oku”ya bas.",
+  ].join(" ");
+}
+
+/** "#1’de 12.345, #2’de 12.346": dakika okuyan her görsel, numarası ve değeriyle. */
+function minuteReadList(reads: ReadConflicts["minutes"]): string {
+  return reads.map(({ image, value }) => `#${image}${locativeSuffix(image)} ${formatNumber(value)}`).join(", ");
 }
 
 /** Okunmayan sanatçı bölümünün mesajı: görseller sanatçı okuduysa çelişkiyi söyler. */

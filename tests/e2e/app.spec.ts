@@ -1200,30 +1200,36 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
-  test("/yukle okunan değerlerin hepsi çelişkiyle düşerse 2. adımda kalır; “Tekrar dene” iki görseli de yeniden okutur", async ({
+  test("/yukle okunan değerlerin hepsi çelişkiyle düşerse 2. adımda çelişkiyi söyler; yanlış görsel kaldırılınca yeni istek olmadan 3. adım açılır", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.85");
     const page = await context.newPage();
-    // İlk okumada iki görsel yalnız farklı dakika okur: birleştirme ikisini de düşürür.
-    const replies: ReadReply[] = [
-      { page: { cardKinds: ["minutes"], minutes: 12_345 } },
-      { page: { cardKinds: ["minutes"], minutes: 12_346 } },
-      { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 } },
-      { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 } },
-    ];
-    const requests = await routeImageReads(page, () => replies.shift() ?? { error: "read_failed", status: 502 });
+    // Görseller JPEG yüksekliğinden tanınır: 1920 → #1, 839 → #2. İkisi yalnız farklı dakika okur.
+    const requests = await routeImageReads(page, (height) => ({
+      page: { cardKinds: ["minutes"], minutes: height === 839 ? 12_346 : 12_345 },
+    }));
 
     await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png", "en-agreed-pixel-lines.png"]);
     const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Farklı görsel seç" }) });
-    await expect(alert).toContainText("Seçilen görsellerde Spotify Wrapped kartı okunamadı.");
+    await expect(alert).toContainText("Görseller birbirini tutmadığı için hiçbir bilgi alınamadı.");
+    await expect(alert).toContainText("Görsellerde farklı dakika okundu: #1’de 12.345, #2’de 12.346.");
+    await expect(alert).toContainText("yanlış görseli ✕ ile kaldırıp “Görselleri oku”ya bas");
+    await expect(alert).not.toContainText("Spotify Wrapped kartı okunamadı");
+    // Yeniden denemek aynı sayfaları birleştirirdi: düğme yok.
+    await expect(alert.getByRole("button", { name: "Tekrar dene" })).toHaveCount(0);
+    await expect(page.getByTestId("ocr-thumb-0")).toHaveAttribute("data-status", "done");
+    await expect(page.getByTestId("ocr-thumb-1")).toHaveAttribute("data-status", "done");
+    await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toHaveCount(0);
     expect(requests).toHaveLength(2);
 
-    // Değer taşısalar da bu okumanın görselleri önbellekten atılır: ikisi de yeniden gönderilir.
-    await alert.getByRole("button", { name: "Tekrar dene" }).click();
+    // Yanlış görseli kaldırıp yeniden okut: kalan sayfa önbellekte, Gemini'ye yeni istek gitmez.
+    await page.getByRole("button", { name: "2. görseli kaldır" }).click();
+    await page.getByRole("button", { name: "Görselleri oku" }).click();
     await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
-    expect(requests.map((request) => request.height).sort()).toEqual([1920, 1920, 839, 839].sort());
     await expect(page.locator("#review-minutes")).toHaveText("12.345 dakika");
+    expect(requests).toHaveLength(2);
 
     await context.close();
   });

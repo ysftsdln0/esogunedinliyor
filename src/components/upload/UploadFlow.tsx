@@ -20,7 +20,6 @@ import {
   type OcrProgressSummary,
   type OcrStepError,
   type SelectedImageItem,
-  type SelectedImageStatus,
 } from "@/components/upload/OcrStep";
 import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import { SubmitSuccessHeader } from "@/components/upload/SubmitSuccessHeader";
@@ -33,17 +32,9 @@ import { editableRowsFromDraft } from "@/components/upload/review-rows";
 import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
 import { defaultDepartmentId } from "@/lib/departments";
-import { readWrappedImageWithRetry } from "@/lib/wrapped-read/client";
-import { detectReadConflicts, mergeReadPages } from "@/lib/wrapped-read/merge";
-import { isUnsupportedHeicFile, prepareImageForRead, readFileHeaderBytes } from "@/lib/wrapped-read/prepare-image";
-import { cacheReadPage, evictReadRun, isReadablePage, type ReadCache } from "@/lib/wrapped-read/read-cache";
-import {
-  EMPTY_READ_PAGE,
-  NO_READ_CONFLICTS,
-  type OcrDraft,
-  type ReadConflicts,
-  type ReadPage,
-} from "@/lib/wrapped-read/types";
+import { readStopError, runImageRead } from "@/components/upload/read-run";
+import type { ReadCache } from "@/lib/wrapped-read/read-cache";
+import { NO_READ_CONFLICTS, type OcrDraft, type ReadConflicts } from "@/lib/wrapped-read/types";
 import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
   CLASS_YEARS,
@@ -53,13 +44,11 @@ import {
   type ClassYear,
   type FacultyOption,
   type ImageReadErrorCode,
-  type ImageReadResult,
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
   canAddListRows,
   canRemoveTrackRow,
-  hasAnyReadValue,
   isUnreadGapRow,
   lockedArtistValue,
   lockedTrackFields,
@@ -110,8 +99,6 @@ function scrollPageToTop() {
 
 const HEIC_ONLY_ERROR =
   "HEIC/HEIF biçimi desteklenmiyor. Ekran görüntüsünü JPEG, PNG veya WebP olarak kaydedip tekrar seç.";
-const NOTHING_READ_ERROR =
-  "Seçilen görsellerde Spotify Wrapped kartı okunamadı. Daha net bir ekran görüntüsü seçip tekrar dene.";
 
 function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
   return {
@@ -137,8 +124,6 @@ function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
   };
 }
 
-/** Aynı anda okunan en fazla görsel. */
-const READ_CONCURRENCY = 3;
 /**
  * "Tekrar dene" düğmesinin gösterildiği okuma hataları. `read_unavailable` (bütçe,
  * kesinti) de buradadır: öğrenciye elle giriş değil, biraz sonra yeniden okuma sunulur.
@@ -226,7 +211,8 @@ export function UploadFlow({
    * ekleme, 3. adımdan dönüş, hata sonrası "Tekrar dene") yalnızca önbellekte olmayan
    * görselleri sunucuya gönderir; böylece aynı görsel için ikinci kez ücretli Gemini
    * çağrısı yapılmaz. Başarısız ya da boş sayfa önbelleğe girmez; `nothing_read` ile
-   * biten okumanın görselleri önbellekten atılır (bkz. `read-cache.ts`).
+   * biten okumanın görselleri önbellekten atılır, görseller çelişip hepsi boşaldıysa
+   * sayfalar önbellekte kalır (bkz. `read-cache.ts`, `read-run.ts`).
    */
   const readCacheRef = useRef<ReadCache>(new Map());
 
@@ -362,12 +348,10 @@ export function UploadFlow({
   }
 
   /**
-   * Seçilen görselleri sunucuda okutur: her görsel tarayıcıda küçültülüp JPEG'e
-   * çevrilir (EXIF atılır), en fazla `READ_CONCURRENCY` görsel aynı anda okunur.
-   * Önbellekte sayfası olan görsel yeniden gönderilmez. Geçici hatalar
-   * (`read_busy`, `rate_limited`, `read_failed`) görsel başına kendiliğinden yeniden
-   * denenir. Tek görselin geçersiz olması yalnız o görseli "okunamadı" yapar; denemeler
-   * bittikten sonraki okuma hizmeti, sınır ya da istek kapısı hatası tüm okumayı durdurur.
+   * Seçilen görselleri sunucuda okutur (`runImageRead`) ve sonucu ekrana yazar.
+   * Önbellekte sayfası olan görsel yeniden gönderilmez. Geçici hatalar görsel başına
+   * kendiliğinden yeniden denenir; denemeler bittikten sonraki okuma hizmeti, sınır ya
+   * da istek kapısı hatası tüm okumayı durdurur.
    */
   async function executeImageRead(targetImages: SelectedImageItem[]) {
     if (targetImages.length === 0) return;
@@ -377,9 +361,6 @@ export function UploadFlow({
     ocrRunIdRef.current = runId;
     const controller = new AbortController();
     ocrAbortRef.current = controller;
-    const isCurrent = () => !controller.signal.aborted && ocrRunIdRef.current === runId;
-    const setStatus = (id: string, status: SelectedImageStatus) =>
-      setImages((prev) => prev.map((item) => (item.id === id ? { ...item, status } : item)));
 
     setOcrRunning(true);
     setOcrCancelled(false);
@@ -388,164 +369,65 @@ export function UploadFlow({
     setImages((prev) => prev.map((item) => ({ ...item, status: "pending" })));
 
     try {
-      const heicIds = new Set<string>();
-      const heicNotices: string[] = [];
-      const readableEntries: { item: SelectedImageItem; displayIndex: number }[] = [];
-
-      for (let i = 0; i < targetImages.length; i += 1) {
-        const item = targetImages[i];
-        const headerBytes = await readFileHeaderBytes(item.file);
-        if (!isCurrent()) return;
-        if (isUnsupportedHeicFile(item.file, headerBytes)) {
-          heicIds.add(item.id);
-          heicNotices.push(`#${i + 1} (${item.file.name}) — HEIC biçimi desteklenmez`);
-        } else {
-          readableEntries.push({ item, displayIndex: i + 1 });
-        }
-      }
-
-      if (heicIds.size > 0) {
-        setImages((prev) =>
-          prev.map((item) => (heicIds.has(item.id) ? { ...item, status: "heic" } : item)),
-        );
-      }
-
-      if (readableEntries.length === 0) {
-        setOcrError({ code: "heic_only", message: HEIC_ONLY_ERROR, retryable: false });
-        return;
-      }
-
-      setOcrProgress({ finished: 0, total: readableEntries.length });
-
-      const cache = readCacheRef.current;
-      const pages: ReadPage[] = readableEntries.map(({ item }) => cache.get(item.id) ?? EMPTY_READ_PAGE);
-      const pending = readableEntries.flatMap((entry, index) => (cache.has(entry.item.id) ? [] : [index]));
-      const invalidIndices = new Set<number>();
-      let fatal: ActionError<ImageReadErrorCode> | null = null;
-      let finished = readableEntries.length - pending.length;
-      let nextPending = 0;
-
-      // Önbellekteki görseller beklemeden biter.
-      if (finished > 0) {
-        const statusById = new Map<string, SelectedImageStatus>();
-        readableEntries.forEach(({ item }, index) => {
-          if (!cache.has(item.id)) return;
-          statusById.set(item.id, isReadablePage(pages[index]) ? "done" : "unreadable");
-        });
-        setImages((prev) =>
-          prev.map((item) => {
-            const status = statusById.get(item.id);
-            return status ? { ...item, status } : item;
-          }),
-        );
-        setOcrProgress({ finished, total: readableEntries.length });
-      }
-
-      const finishOne = () => {
-        finished += 1;
-        if (isCurrent()) setOcrProgress({ finished, total: readableEntries.length });
-      };
-
-      const worker = async () => {
-        while (fatal === null && nextPending < pending.length) {
-          const index = pending[nextPending];
-          nextPending += 1;
-          const entry = readableEntries[index];
-          if (!isCurrent()) return;
-          setStatus(entry.item.id, "reading");
-
-          let prepared: Blob;
-          try {
-            prepared = await prepareImageForRead(entry.item.file);
-          } catch {
-            // Tarayıcı görseli çözemedi ya da sınıra sığdıramadı: yalnız bu görsel okunamadı.
-            if (!isCurrent()) return;
-            invalidIndices.add(index);
-            setStatus(entry.item.id, "unreadable");
-            finishOne();
-            continue;
-          }
-          if (!isCurrent() || fatal !== null) return;
-
-          let result: ImageReadResult;
-          try {
-            result = await readWrappedImageWithRetry(prepared, controller.signal);
-          } catch {
-            // Yalnızca iptal fırlatır (öğrenci iptal etti ya da başka görselin hatası durdurdu).
-            return;
-          }
-          if (!isCurrent()) return;
-
-          if (result.ok) {
-            pages[index] = result.data.page;
-            cacheReadPage(cache, entry.item.id, result.data.page);
-            setStatus(entry.item.id, isReadablePage(result.data.page) ? "done" : "unreadable");
-          } else if (result.error.code === "invalid_image") {
-            invalidIndices.add(index);
-            setStatus(entry.item.id, "unreadable");
-          } else {
-            fatal ??= result.error;
-            // Uçuştaki diğer okumalar da durur; sonuçları kullanılmaz.
-            controller.abort();
-            return;
-          }
-          finishOne();
-        }
-      };
-
-      await Promise.all(
-        Array.from({ length: Math.min(READ_CONCURRENCY, pending.length) }, () => worker()),
-      );
-      if (ocrRunIdRef.current !== runId) return;
-
-      if (fatal !== null) {
-        const error: ActionError<ImageReadErrorCode> = fatal;
-        setImages((prev) =>
-          prev.map((item) => (item.status === "reading" ? { ...item, status: "pending" } : item)),
-        );
-        setOcrError({
-          code: error.code,
-          message:
-            error.code === "rate_limited" && error.retryAfterSeconds !== undefined
-              ? `${error.message} ${formatReadRetryWait(error.retryAfterSeconds)}`
-              : error.message,
-          retryable: RETRYABLE_READ_ERRORS.has(error.code),
-        });
-        return;
-      }
-      if (controller.signal.aborted) return;
-
-      const draft = mergeReadPages(pages);
-
-      const unreadableList: string[] = [...heicNotices];
-      readableEntries.forEach((entry, index) => {
-        if (invalidIndices.has(index)) {
-          unreadableList.push(`#${entry.displayIndex} (${entry.item.file.name}) — görsel okunamadı`);
-        } else if (draft.unreadableImages.includes(index)) {
-          unreadableList.push(`#${entry.displayIndex} (${entry.item.file.name}) — Wrapped kartı algılanamadı`);
-        }
+      const outcome = await runImageRead({
+        images: targetImages,
+        cache: readCacheRef.current,
+        controller,
+        isLatestRun: () => ocrRunIdRef.current === runId,
+        onStatuses: (statuses) =>
+          setImages((prev) =>
+            prev.map((item) => {
+              const status = statuses.get(item.id);
+              return status ? { ...item, status } : item;
+            }),
+          ),
+        onProgress: (finished, total) => setOcrProgress({ finished, total }),
       });
 
-      // Kart tanınsa da (ör. bulanık görsel) hiçbir değer okunmadıysa 3. adım açılmaz.
-      // Bu okumanın görselleri önbellekten atılır: "Tekrar dene" hepsini yeniden okutur.
-      if (!hasAnyReadValue(draft)) {
-        evictReadRun(cache, readableEntries.map(({ item }) => item.id));
-        setOcrError({ code: "nothing_read", message: NOTHING_READ_ERROR, retryable: true });
-        return;
+      switch (outcome.kind) {
+        case "stopped":
+          return;
+        case "heic_only":
+          setOcrError({ code: "heic_only", message: HEIC_ONLY_ERROR, retryable: false });
+          return;
+        case "fatal": {
+          const { error } = outcome;
+          setImages((prev) =>
+            prev.map((item) => (item.status === "reading" ? { ...item, status: "pending" } : item)),
+          );
+          setOcrError({
+            code: error.code,
+            message:
+              error.code === "rate_limited" && error.retryAfterSeconds !== undefined
+                ? `${error.message} ${formatReadRetryWait(error.retryAfterSeconds)}`
+                : error.message,
+            retryable: RETRYABLE_READ_ERRORS.has(error.code),
+          });
+          return;
+        }
+        case "nothing_read":
+        case "conflict":
+          // `nothing_read`: görseller önbellekten atıldı, "Tekrar dene" hepsini yeniden okutur.
+          // Çelişki: sayfalar önbellekte; öğrenci yanlış görseli kaldırıp yeniden okutur.
+          setOcrError(readStopError(outcome));
+          return;
+        case "review": {
+          // Adım 3 alanlarını taslakla doldur. Okunmayan bölümün satırı açılmaz (yazılamaz);
+          // yeniden okumada bölüm okunmadıysa kapanır ve satırları düşer.
+          const { draft } = outcome;
+          const rows = editableRowsFromDraft(draft, nextId);
+          setOcrDraft(draft);
+          setReadConflicts(outcome.conflicts);
+          setUnreadableNotices(outcome.unreadableNotices);
+          setArtists(rows.artists);
+          setTracks(rows.tracks);
+          setSubmitError(null);
+          setBotCheckPayload("");
+          setBotCheckResetKey((k) => k + 1);
+          goToStep(3);
+          return;
+        }
       }
-
-      // Adım 3 alanlarını taslakla doldur. Okunmayan bölümün satırı açılmaz (yazılamaz);
-      // yeniden okumada bölüm okunmadıysa kapanır ve satırları düşer.
-      const rows = editableRowsFromDraft(draft, nextId);
-      setOcrDraft(draft);
-      setReadConflicts(detectReadConflicts(pages, readableEntries.map((entry) => entry.displayIndex)));
-      setUnreadableNotices(unreadableList);
-      setArtists(rows.artists);
-      setTracks(rows.tracks);
-      setSubmitError(null);
-      setBotCheckPayload("");
-      setBotCheckResetKey((k) => k + 1);
-      goToStep(3);
     } catch {
       if (ocrRunIdRef.current !== runId || controller.signal.aborted) return;
       setOcrError({ code: "read_failed", message: ERROR_MESSAGES.read_failed, retryable: true });
