@@ -10,6 +10,7 @@ import {
 import { MAX_DEPARTMENT_ID_LENGTH } from "../lib/departments";
 import { parsePersonName, type PersonNameField } from "../lib/person-name";
 import type { PersonalStats } from "../lib/types";
+import type { CatalogLookupCache } from "./catalog-cache";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { findSubmissionIdByToken } from "./card-lookup";
 import { getKvkkController } from "./config";
@@ -183,6 +184,12 @@ export interface SubmitContext {
   /** ALTCHA doğrulayıcı (imza, çözüm, süre ve tekrar oynatma kontrolü). */
   botCheck: BotCheckVerifier;
   catalog: MusicCatalog;
+  /**
+   * Spotify arama önbelleği; Server Action süreç genelindekini
+   * (`getCatalogLookupCache`, kontrol ekranı önizlemesiyle ortak) verir.
+   * Verilmezse her ad doğrudan `catalog`'da aranır.
+   */
+  lookupCache?: CatalogLookupCache;
   /** Kapak indirici; gönderim kaydedildikten sonra eksik kapakları sunucuya alır. */
   covers: CoverFetcher;
   /**
@@ -308,7 +315,7 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   // Spotify araması yapılmadan önce reddedilir; yarışta benzersiz indeks yakalar.
   if (existing) return rejectDuplicate("check");
 
-  const plan = await planCanonical(db, context.catalog, input);
+  const plan = await planCanonical(db, context.catalog, input, { lookupCache: context.lookupCache });
   const cardToken = randomToken();
 
   let written: { submissionId: string; flaggedReasons: string[]; artistIds: string[]; trackIds: string[] };
