@@ -18,7 +18,6 @@ export interface SelectedImageItem {
   file: File;
   previewUrl: string;
   status: SelectedImageStatus;
-  progress: number;
 }
 
 export interface OcrStepError {
@@ -27,15 +26,16 @@ export interface OcrStepError {
   retryable: boolean;
 }
 
+/** Okuma ilerlemesi: biten (okunan ya da okunamayan) görsel / toplam okunabilir görsel. */
 export interface OcrProgressSummary {
-  stage: "loading_engine" | "reading";
-  currentIndex: number;
-  totalReadable: number;
-  overallPercent: number;
+  finished: number;
+  total: number;
 }
 
 interface OcrStepProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
+  /** Sunucuda görsel okuma yapılandırılmamışsa yalnızca elle giriş sunulur. */
+  imageReadEnabled: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
   images: SelectedImageItem[];
   dragActive: boolean;
@@ -62,31 +62,6 @@ function formatFileSize(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-function ShieldIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="none"
-      className="size-4 shrink-0"
-    >
-      <path
-        d="M10 2.5L4 5v4.6c0 3.7 2.55 7.12 6 7.9 3.45-.78 6-4.2 6-7.9V5l-6-2.5z"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M7.5 10.2l1.7 1.7 3.5-3.6"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 function WarningIcon() {
@@ -120,7 +95,7 @@ function statusBadgeMeta(item: SelectedImageItem): {
   switch (item.status) {
     case "reading":
       return {
-        label: `Okunuyor · %${Math.round(item.progress * 100)}`,
+        label: "Okunuyor…",
         toneClass: "bg-lilac text-night",
       };
     case "done":
@@ -148,6 +123,7 @@ function statusBadgeMeta(item: SelectedImageItem): {
 
 export function OcrStep({
   headingRef,
+  imageReadEnabled,
   fileInputRef,
   images,
   dragActive,
@@ -170,6 +146,50 @@ export function OcrStep({
 }: OcrStepProps) {
   const hasReadableImages = images.some((item) => item.status !== "heic");
 
+  if (!imageReadEnabled) {
+    return (
+      <div className={ui.panel}>
+        <div>
+          <p className={ui.eyebrow}>
+            Adım 2 / 3
+          </p>
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className={ui.stepHeading}
+          >
+            Wrapped’ın
+          </h1>
+          <p className={ui.lead}>
+            Wrapped bilgilerini elle gir. Sonraki adımda Wrapped kartlarındaki
+            sanatçıları, şarkıları, dakikanı ve türünü yazacaksın.
+          </p>
+        </div>
+
+        <div className={`flex flex-wrap items-center justify-between gap-3 ${ui.divider}`}>
+          <button
+            type="button"
+            onClick={onBack}
+            className={ui.secondaryButton}
+          >
+            ← Geri
+          </button>
+          <button
+            type="button"
+            onClick={onStartManual}
+            className={ui.primaryButton}
+          >
+            Elle gireceğim
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const progressPercent = ocrProgress && ocrProgress.total > 0
+    ? Math.round((ocrProgress.finished / ocrProgress.total) * 100)
+    : 0;
+
   return (
     <div className={ui.panel}>
       <div>
@@ -184,26 +204,10 @@ export function OcrStep({
           Wrapped’ın
         </h1>
         <p className={ui.lead}>
-          Wrapped’ının özet kartının ekran görüntüsünü seç; tarayıcında okunup
-          bir sonraki adıma doldurulur. İstersen görsel seçmeden elle de
+          Wrapped’ının özet kartının ekran görüntüsünü seç; okunan bilgiler bir
+          sonraki adıma doldurulur. İstersen görsel seçmeden elle de
           girebilirsin.
         </p>
-      </div>
-
-      {/* Gizlilik güvencesi */}
-      <div className={`${ui.noticeTone.success} flex items-start gap-3 py-3.5!`}>
-        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-mint text-moss">
-          <ShieldIcon />
-        </span>
-        <div className="min-w-0 space-y-0.5">
-          <p className="text-sm font-semibold leading-snug text-mint">
-            Görsellerin telefonundan çıkmaz
-          </p>
-          <p className="text-xs leading-relaxed text-cream/85">
-            Ekran görüntülerin cihazından çıkmaz; yalnızca tarayıcında okunur ve
-            sunucuya hiç gönderilmez.
-          </p>
-        </div>
       </div>
 
       <WrappedCardExamples />
@@ -328,13 +332,18 @@ export function OcrStep({
                   </span>
                 </div>
 
-                {/* Görsel bazlı ilerleme çubuğu */}
+                {/* Görsel bazlı durum çubuğu (okunurken belirsiz ilerleme) */}
                 <div className="h-1.5 w-full bg-cream/15">
                   <div
-                    className={`h-full transition-[width] duration-150 ${
-                      isErrored ? "bg-danger" : "bg-lilac"
+                    className={`h-full ${
+                      isErrored
+                        ? "w-full bg-danger"
+                        : item.status === "reading"
+                          ? "w-full animate-pulse bg-lilac/70 motion-reduce:animate-none"
+                          : item.status === "done"
+                            ? "w-full bg-lilac"
+                            : "w-0"
                     }`}
-                    style={{ width: `${Math.round(item.progress * 100)}%` }}
                   />
                 </div>
 
@@ -352,7 +361,7 @@ export function OcrStep({
         </ul>
       )}
 
-      {/* OCR ilerleme durumu + İptal */}
+      {/* Okuma ilerleme durumu + İptal */}
       {ocrRunning && ocrProgress && (
         <div
           role="status"
@@ -370,14 +379,10 @@ export function OcrStep({
               />
               <div className="min-w-0">
                 <p className="text-sm font-semibold leading-snug text-lilac">
-                  {ocrProgress.stage === "loading_engine"
-                    ? "Okuma motoru hazırlanıyor…"
-                    : `Görsel okunuyor (${Math.min(ocrProgress.currentIndex + 1, ocrProgress.totalReadable)} / ${ocrProgress.totalReadable})`}
+                  Görseller okunuyor ({ocrProgress.finished} / {ocrProgress.total})
                 </p>
                 <p className="text-xs text-cream/80">
-                  {ocrProgress.stage === "loading_engine"
-                    ? "İlk okumada dil dosyaları bu cihaza yüklenir."
-                    : "İşlem tamamen tarayıcında yapılıyor; görsellerin sunucuya gitmez."}
+                  Bu birkaç saniye sürebilir.
                 </p>
               </div>
             </div>
@@ -393,19 +398,19 @@ export function OcrStep({
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums text-cream/80">
               <span>İlerleme</span>
-              <span>%{ocrProgress.overallPercent}</span>
+              <span>{ocrProgress.finished} / {ocrProgress.total}</span>
             </div>
             <div
               role="progressbar"
               aria-label="Görsel okuma ilerlemesi"
               aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={ocrProgress.overallPercent}
+              aria-valuemax={ocrProgress.total}
+              aria-valuenow={ocrProgress.finished}
               className="h-2.5 w-full overflow-hidden rounded-full bg-cream/15"
             >
               <div
                 className="h-full rounded-full bg-lilac transition-[width] duration-150"
-                style={{ width: `${ocrProgress.overallPercent}%` }}
+                style={{ width: `${progressPercent}%` }}
               />
             </div>
           </div>
@@ -444,7 +449,7 @@ export function OcrStep({
         </div>
       )}
 
-      {/* OCR / HEIC / okunamadı hatası */}
+      {/* Okuma / HEIC / okunamadı hatası */}
       {!ocrRunning && ocrError && (
         <div
           role="alert"

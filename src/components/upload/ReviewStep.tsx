@@ -8,7 +8,7 @@ import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import * as ui from "@/components/upload/ui";
 import { useCoverPreview } from "@/components/upload/useCoverPreview";
 import { formatNumber } from "@/lib/format";
-import type { FieldConfidence, OcrDraft } from "@/lib/ocr/types";
+import type { FieldConfidence, OcrDraft } from "@/lib/wrapped-read/types";
 import { PERSON_NAME_FIELDS, type PersonNameField } from "@/lib/person-name";
 import {
   CLASS_YEARS,
@@ -72,7 +72,7 @@ interface ReviewStepProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   faculties: FacultyOption[];
   entryMethod: EntryMethod;
-  /** OCR taslağı; güvenle okunan alanlar buna göre salt okunur gösterilir. Elle girişte `null`. */
+  /** Görselden okunan taslak; okunan alanlar buna göre salt okunur gösterilir. Elle girişte `null`. */
   ocrDraft: OcrDraft | null;
   /** Doğrulama hatası yüzünden kilidi açılan OCR alanları; bunlar düzenlenebilir. */
   unlockedFields: UnlockedFields;
@@ -271,7 +271,7 @@ function LockIcon() {
 }
 
 /**
- * Görselden güvenle okunan, düzenlenemeyen değer. `<output>` etiketlenebilir bir
+ * Görselden okunan, düzenlenemeyen değer. `<output>` etiketlenebilir bir
  * öğedir: adı görünür `<label htmlFor>` ya da `aria-label` ile verilir.
  */
 function LockedValue({
@@ -402,7 +402,7 @@ export function ReviewStep({
 
   const hasWrongYear = ocrYear !== null && ocrYear !== EXPECTED_WRAPPED_YEAR;
 
-  // OCR girişinde güvenle okunan alanlar salt okunurdur (bkz. `applyOcrLocks`).
+  // Görselden okunan alanlar salt okunurdur (bkz. `applyOcrLocks`).
   const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
   const minutesLock = lockedMinutesValue(lockDraft, unlockedFields);
   const genreLock = lockedGenreValue(lockDraft, unlockedFields);
@@ -440,7 +440,7 @@ export function ReviewStep({
           </h1>
           <p className={ui.lead}>
             {entryMethod === "ocr"
-              ? "Ekran görüntülerinden okunan veriler aşağıda. Net okunanlar kilitli; yalnızca okunamayan ya da emin olunamayan alanları tamamlaman gerekiyor."
+              ? "Ekran görüntülerinden okunan veriler aşağıda. Görselden okunan alanlar kilitli; yalnızca okunamayan alanları tamamlaman gerekiyor."
               : "Wrapped kartlarındaki bilgileri aşağıya gir. Göndermeden önce her alanı kontrol et; yalnızca burada onayladığın bilgiler kaydedilir."}
           </p>
         </div>
@@ -515,8 +515,8 @@ export function ReviewStep({
           <p className="flex items-start gap-2 text-xs leading-relaxed text-cream/85 sm:text-sm">
             <span className="mt-0.5"><LockIcon /></span>
             <span>
-              Kilitli alanlar görselden okunduğu gibi gönderilir. Bir şey yanlış
-              okunduysa görselleri değiştir.
+              Görselden okunan alanlar değiştirilemez; yalnız okunamayan alanları
+              doldurabilirsin. Yanlışsa görselleri değiştir ya da bilgilerini elle gir.
             </span>
           </p>
           <button

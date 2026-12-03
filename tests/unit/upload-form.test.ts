@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OcrDraft } from "@/lib/ocr/types";
+import type { OcrDraft } from "@/lib/wrapped-read/types";
 import {
   EMPTY_ROW_ERROR,
   GENRE_UNLOCK_KEY,

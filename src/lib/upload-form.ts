@@ -1,4 +1,4 @@
-import type { OcrDraft } from "@/lib/ocr/types";
+import type { OcrDraft } from "@/lib/wrapped-read/types";
 import { MAX_DEPARTMENT_ID_LENGTH } from "@/lib/departments";
 import { normalizeGenre, normalizeName } from "@/lib/normalize";
 import { PERSON_NAME_FIELDS, parsePersonName, type PersonNameField } from "@/lib/person-name";
@@ -40,7 +40,7 @@ export interface UploadFormTrackValue {
 }
 
 /**
- * Kilidi açılmış OCR alanlarının anahtarları. Görselden güvenle okunan bir alan
+ * Kilidi açılmış OCR alanlarının anahtarları. Görselden okunan bir alan
  * doğrulamadan geçemezse (ör. iki satır aynı şarkıya çıktıysa) öğrenci takılı
  * kalmasın diye o alan kalıcı olarak düzenlenebilir olur. Anahtarlar satırın
  * arayüzdeki konumuna değil OCR yuvasına bağlıdır; satır silinse de kaymaz.
@@ -92,8 +92,9 @@ export const EMPTY_ROW_ERROR = "Bu satır boş. Doldur ya da satırı sil.";
 export const UNREAD_GAP_ERROR = "Bu sıra okunamadı. Wrapped kartından bakıp doldur.";
 
 /**
- * OCR'nin sıra konumunu korumak için bıraktığı boş yuva mı? (`wrapped-parser`
- * okunamayan sırayı `{ value: "" }` / `{ title: "", artist: null }` olarak yazar.)
+ * Görsel okumasının sıra konumunu korumak için bıraktığı boş yuva mı?
+ * (`mergeReadPages` okunamayan sırayı `{ value: "" }` / `{ title: "", artist: null }`
+ * olarak yazar.)
  */
 export function isUnreadArtistSlot(draft: OcrDraft | null, slot: OcrSlot): boolean {
   if (draft === null || slot === null) return false;
@@ -131,10 +132,11 @@ export function isUnreadGapRow(
 }
 
 /**
- * OCR'nin güvenle okuduğu alanlar kilitlidir: kontrol ekranında düzenlenemez,
- * silinemez ve gönderim yükünde taslaktaki değerle yazılır. Yalnızca okunamayan
- * (boş) ve düşük güvenli alanlar öğrencinin düzeltmesine açıktır; doğrulamadan
- * geçemeyen kilitli alanlar da `unlocked` kümesine girer ve açılır.
+ * Görselden okunan alanlar (`confidence: "high"`) kilitlidir: kontrol ekranında
+ * düzenlenemez, silinemez ve gönderim yükünde taslaktaki değerle yazılır. Yalnızca
+ * okunamayan (boş) alanlar öğrencinin doldurmasına açıktır; doğrulamadan geçemeyen
+ * kilitli alanlar da `unlocked` kümesine girer ve açılır (sunucu temizlemesi bunu
+ * pratikte gereksiz kılar; emniyet ağıdır).
  */
 export function lockedArtistValue(
   draft: OcrDraft | null,

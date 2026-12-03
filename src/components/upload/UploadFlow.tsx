@@ -19,6 +19,7 @@ import {
   type OcrProgressSummary,
   type OcrStepError,
   type SelectedImageItem,
+  type SelectedImageStatus,
 } from "@/components/upload/OcrStep";
 import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import { SubmitSuccessHeader } from "@/components/upload/SubmitSuccessHeader";
@@ -30,15 +31,26 @@ import {
 import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
 import { defaultDepartmentId } from "@/lib/departments";
-import type { FieldConfidence, OcrDraft } from "@/lib/ocr/types";
+import { readWrappedImage } from "@/lib/wrapped-read/client";
+import { hasAnyValue, mergeReadPages } from "@/lib/wrapped-read/merge";
+import { isUnsupportedHeicFile, prepareImageForRead, readFileHeaderBytes } from "@/lib/wrapped-read/prepare-image";
+import {
+  EMPTY_READ_PAGE,
+  type FieldConfidence,
+  type OcrDraft,
+  type ReadPage,
+} from "@/lib/wrapped-read/types";
 import type { CampusStats, PersonalStats } from "@/lib/types";
 import {
   CLASS_YEARS,
+  ERROR_MESSAGES,
   MAX_IMAGES,
   type ActionError,
   type ClassYear,
   type EntryMethod,
   type FacultyOption,
+  type ImageReadErrorCode,
+  type ImageReadResult,
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
@@ -66,6 +78,8 @@ import { submitWrapped } from "@/server/actions/upload";
 type UploadFlowProps = {
   faculties: FacultyOption[];
   ownCardPath: string | null;
+  /** Sunucuda görsel okuma yapılandırılmış mı? Değilse 2. adımda yalnızca elle giriş vardır. */
+  imageReadEnabled: boolean;
 };
 
 type Step = 1 | 2 | 3 | 4;
@@ -92,7 +106,7 @@ function scrollPageToTop() {
 }
 
 const HEIC_ONLY_ERROR =
-  "HEIC/HEIF biçimi tarayıcıda okunamıyor. Ekran görüntüsünü JPEG, PNG veya WebP olarak kaydet ya da bilgileri elle gir.";
+  "HEIC/HEIF biçimi desteklenmiyor. Ekran görüntüsünü JPEG, PNG veya WebP olarak kaydet ya da bilgileri elle gir.";
 const NOTHING_READ_ERROR =
   "Seçilen görsellerde Spotify Wrapped kartı okunamadı. Daha net bir ekran görüntüsü dene ya da bilgileri elle gir.";
 
@@ -120,18 +134,20 @@ function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
   };
 }
 
-async function readFileHeaderBytes(file: File): Promise<Uint8Array | undefined> {
-  try {
-    const buffer = await file.slice(0, 12).arrayBuffer();
-    return new Uint8Array(buffer);
-  } catch {
-    return undefined;
-  }
+/** Aynı anda okunan en fazla görsel. */
+const READ_CONCURRENCY = 3;
+/** Tekrar denemenin anlamlı olduğu okuma hataları. */
+const RETRYABLE_READ_ERRORS: ReadonlySet<string> = new Set<ImageReadErrorCode>(["rate_limited", "read_failed"]);
+
+function formatReadRetryWait(seconds: number): string {
+  if (seconds >= 120) return `Yaklaşık ${Math.ceil(seconds / 60)} dakika sonra tekrar dene.`;
+  return `${seconds} saniye sonra tekrar dene.`;
 }
 
 export function UploadFlow({
   faculties,
   ownCardPath,
+  imageReadEnabled,
 }: UploadFlowProps) {
   const router = useRouter();
   const [step, setStep] = useState<Step>(1);
@@ -150,7 +166,7 @@ export function UploadFlow({
   }>({});
   const [step1NameErrors, setStep1NameErrors] = useState<PersonNameErrors>({});
 
-  // Step 2 (OCR)
+  // Step 2 (görselden okuma)
   const [images, setImages] = useState<SelectedImageItem[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
@@ -203,7 +219,7 @@ export function UploadFlow({
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrRunIdRef = useRef(0);
 
-  // OCR girişinde güvenle okunan alanlar kilitli; aşağıdaki işleyiciler onları değiştirmez.
+  // Görselden okunan alanlar kilitli; aşağıdaki işleyiciler onları değiştirmez.
   const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
 
   const departmentOptions = useMemo(
@@ -337,7 +353,13 @@ export function UploadFlow({
     }
   }
 
-  async function executeBrowserOcr(targetImages: SelectedImageItem[]) {
+  /**
+   * Seçilen görselleri sunucuda okutur: her görsel tarayıcıda küçültülüp JPEG'e
+   * çevrilir (EXIF atılır), en fazla `READ_CONCURRENCY` görsel aynı anda okunur.
+   * Tek görselin geçersiz olması yalnız o görseli "okunamadı" yapar; okuma
+   * hizmeti, sınır ya da istek kapısı hatası tüm okumayı durdurur.
+   */
+  async function executeImageRead(targetImages: SelectedImageItem[]) {
     if (targetImages.length === 0) return;
 
     abortOngoingOcr();
@@ -345,41 +367,28 @@ export function UploadFlow({
     ocrRunIdRef.current = runId;
     const controller = new AbortController();
     ocrAbortRef.current = controller;
+    const isCurrent = () => !controller.signal.aborted && ocrRunIdRef.current === runId;
+    const setStatus = (id: string, status: SelectedImageStatus) =>
+      setImages((prev) => prev.map((item) => (item.id === id ? { ...item, status } : item)));
 
     setOcrRunning(true);
     setOcrCancelled(false);
     setOcrError(null);
-    setOcrProgress({
-      stage: "loading_engine",
-      currentIndex: 0,
-      totalReadable: targetImages.length,
-      overallPercent: 0,
-    });
-    setImages((prev) =>
-      prev.map((item) => ({ ...item, status: "pending", progress: 0 })),
-    );
+    setOcrProgress({ finished: 0, total: targetImages.length });
+    setImages((prev) => prev.map((item) => ({ ...item, status: "pending" })));
 
     try {
-      // OCR kütüphanesi yalnızca görsel seçildiğinde / okunurken dinamik yüklenir.
-      const ocr = await import("@/lib/ocr");
-      if (controller.signal.aborted || ocrRunIdRef.current !== runId) return;
-
       const heicIds = new Set<string>();
       const heicNotices: string[] = [];
-      const readableEntries: {
-        item: SelectedImageItem;
-        displayIndex: number;
-      }[] = [];
+      const readableEntries: { item: SelectedImageItem; displayIndex: number }[] = [];
 
       for (let i = 0; i < targetImages.length; i += 1) {
         const item = targetImages[i];
         const headerBytes = await readFileHeaderBytes(item.file);
-        if (controller.signal.aborted || ocrRunIdRef.current !== runId) return;
-        if (ocr.isUnsupportedHeicFile(item.file, headerBytes)) {
+        if (!isCurrent()) return;
+        if (isUnsupportedHeicFile(item.file, headerBytes)) {
           heicIds.add(item.id);
-          heicNotices.push(
-            `#${i + 1} (${item.file.name}) — HEIC biçimi desteklenmez`,
-          );
+          heicNotices.push(`#${i + 1} (${item.file.name}) — HEIC biçimi desteklenmez`);
         } else {
           readableEntries.push({ item, displayIndex: i + 1 });
         }
@@ -387,107 +396,114 @@ export function UploadFlow({
 
       if (heicIds.size > 0) {
         setImages((prev) =>
-          prev.map((item) =>
-            heicIds.has(item.id)
-              ? { ...item, status: "heic", progress: 1 }
-              : item,
-          ),
+          prev.map((item) => (heicIds.has(item.id) ? { ...item, status: "heic" } : item)),
         );
       }
 
       if (readableEntries.length === 0) {
-        setOcrError({
-          code: "heic_only",
-          message: HEIC_ONLY_ERROR,
-          retryable: false,
-        });
+        setOcrError({ code: "heic_only", message: HEIC_ONLY_ERROR, retryable: false });
         return;
       }
 
-      setOcrProgress({
-        stage: "loading_engine",
-        currentIndex: 0,
-        totalReadable: readableEntries.length,
-        overallPercent: 0,
-      });
+      setOcrProgress({ finished: 0, total: readableEntries.length });
 
-      const readableFiles = readableEntries.map((entry) => entry.item.file);
-      const draft = await ocr.runOcr(readableFiles, {
-        signal: controller.signal,
-        onProgress: ({ imageIndex, ratio }) => {
-          if (controller.signal.aborted || ocrRunIdRef.current !== runId) {
+      const pages: ReadPage[] = readableEntries.map(() => EMPTY_READ_PAGE);
+      const invalidIndices = new Set<number>();
+      let fatal: ActionError<ImageReadErrorCode> | null = null;
+      let finished = 0;
+      let nextIndex = 0;
+
+      const finishOne = () => {
+        finished += 1;
+        if (isCurrent()) setOcrProgress({ finished, total: readableEntries.length });
+      };
+
+      const worker = async () => {
+        while (fatal === null && nextIndex < readableEntries.length) {
+          const index = nextIndex;
+          nextIndex += 1;
+          const entry = readableEntries[index];
+          if (!isCurrent()) return;
+          setStatus(entry.item.id, "reading");
+
+          let prepared: Blob;
+          try {
+            prepared = await prepareImageForRead(entry.item.file);
+          } catch {
+            // Tarayıcı görseli çözemedi ya da sınıra sığdıramadı: yalnız bu görsel okunamadı.
+            if (!isCurrent()) return;
+            invalidIndices.add(index);
+            setStatus(entry.item.id, "unreadable");
+            finishOne();
+            continue;
+          }
+          if (!isCurrent() || fatal !== null) return;
+
+          let result: ImageReadResult;
+          try {
+            result = await readWrappedImage(prepared, controller.signal);
+          } catch {
+            // Yalnızca iptal fırlatır (öğrenci iptal etti ya da başka görselin hatası durdurdu).
             return;
           }
-          const activeEntry = readableEntries[imageIndex];
-          const overall = Math.round(
-            ((imageIndex + ratio) / readableEntries.length) * 100,
-          );
-          setOcrProgress({
-            stage: "reading",
-            currentIndex: imageIndex,
-            totalReadable: readableEntries.length,
-            overallPercent: Math.min(100, Math.max(0, overall)),
-          });
+          if (!isCurrent()) return;
 
-          if (activeEntry) {
-            setImages((prev) =>
-              prev.map((item) => {
-                if (item.id === activeEntry.item.id) {
-                  return {
-                    ...item,
-                    status: ratio >= 1 ? "done" : "reading",
-                    progress: ratio,
-                  };
-                }
-                const entryIdx = readableEntries.findIndex(
-                  (entry) => entry.item.id === item.id,
-                );
-                if (entryIdx !== -1 && entryIdx < imageIndex) {
-                  return { ...item, status: "done", progress: 1 };
-                }
-                return item;
-              }),
-            );
+          if (result.ok) {
+            pages[index] = result.data.page;
+            const readable = result.data.page.isWrapped && hasAnyValue(result.data.page);
+            setStatus(entry.item.id, readable ? "done" : "unreadable");
+          } else if (result.error.code === "invalid_image") {
+            invalidIndices.add(index);
+            setStatus(entry.item.id, "unreadable");
+          } else {
+            fatal ??= result.error;
+            // Uçuştaki diğer okumalar da durur; sonuçları kullanılmaz.
+            controller.abort();
+            return;
           }
-        },
-      });
-
-      if (controller.signal.aborted || ocrRunIdRef.current !== runId) return;
-
-      const unreadableIdSet = new Set<string>();
-      const unreadableList: string[] = [...heicNotices];
-      for (const idx of draft.unreadableImages) {
-        const entry = readableEntries[idx];
-        if (entry) {
-          unreadableIdSet.add(entry.item.id);
-          unreadableList.push(
-            `#${entry.displayIndex} (${entry.item.file.name}) — Wrapped kartı algılanamadı`,
-          );
+          finishOne();
         }
-      }
+      };
 
-      setImages((prev) =>
-        prev.map((item) => {
-          if (heicIds.has(item.id)) {
-            return { ...item, status: "heic", progress: 1 };
-          }
-          if (unreadableIdSet.has(item.id)) {
-            return { ...item, status: "unreadable", progress: 1 };
-          }
-          return { ...item, status: "done", progress: 1 };
-        }),
+      await Promise.all(
+        Array.from({ length: Math.min(READ_CONCURRENCY, readableEntries.length) }, () => worker()),
       );
+      if (ocrRunIdRef.current !== runId) return;
 
-      if (draft.recognizedCards.length === 0) {
+      if (fatal !== null) {
+        const error: ActionError<ImageReadErrorCode> = fatal;
+        setImages((prev) =>
+          prev.map((item) => (item.status === "reading" ? { ...item, status: "pending" } : item)),
+        );
         setOcrError({
-          code: "nothing_read",
-          message: NOTHING_READ_ERROR,
-          retryable: true,
+          code: error.code,
+          message:
+            error.code === "rate_limited" && error.retryAfterSeconds !== undefined
+              ? `${error.message} ${formatReadRetryWait(error.retryAfterSeconds)}`
+              : error.message,
+          retryable: RETRYABLE_READ_ERRORS.has(error.code),
         });
         return;
       }
+      if (controller.signal.aborted) return;
 
-      // Adım 3 alanlarını OcrDraft ile doldur
+      const draft = mergeReadPages(pages);
+
+      const unreadableList: string[] = [...heicNotices];
+      readableEntries.forEach((entry, index) => {
+        if (invalidIndices.has(index)) {
+          unreadableList.push(`#${entry.displayIndex} (${entry.item.file.name}) — görsel okunamadı`);
+        } else if (draft.unreadableImages.includes(index)) {
+          unreadableList.push(`#${entry.displayIndex} (${entry.item.file.name}) — Wrapped kartı algılanamadı`);
+        }
+      });
+
+      if (draft.recognizedCards.length === 0) {
+        setOcrError({ code: "nothing_read", message: NOTHING_READ_ERROR, retryable: true });
+        return;
+      }
+
+      // Adım 3 alanlarını taslakla doldur
       setEntryMethod("ocr");
       setOcrDraft(draft);
       setUnlockedFields(NO_UNLOCKED_FIELDS);
@@ -527,9 +543,7 @@ export function UploadFlow({
           };
         }),
       );
-      setMinutesInput(
-        draft.minutes !== null ? String(draft.minutes.value) : "",
-      );
+      setMinutesInput(draft.minutes !== null ? String(draft.minutes.value) : "");
       setMinutesConfidence(draft.minutes?.confidence ?? null);
       setMissingMinutesFromOcr(draft.minutes === null);
       setTopGenre(draft.topGenre?.value ?? "");
@@ -538,36 +552,9 @@ export function UploadFlow({
       setBotCheckPayload("");
       setBotCheckResetKey((k) => k + 1);
       goToStep(3);
-    } catch (error) {
-      if (ocrRunIdRef.current !== runId) return;
-
-      const isAbort =
-        controller.signal.aborted ||
-        (error instanceof Error &&
-          "code" in error &&
-          (error as { code: unknown }).code === "aborted");
-      if (isAbort) {
-        setOcrCancelled(true);
-        setOcrError(null);
-        return;
-      }
-
-      const code =
-        error instanceof Error &&
-        "code" in error &&
-        typeof (error as { code: unknown }).code === "string"
-          ? (error as { code: string }).code
-          : "ocr_failed";
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Görseller okunurken beklenmedik bir hata oluştu. Tekrar dene ya da bilgileri elle gir.";
-
-      setOcrError({
-        code,
-        message,
-        retryable: code !== "unsupported_environment" && code !== "no_files",
-      });
+    } catch {
+      if (ocrRunIdRef.current !== runId || controller.signal.aborted) return;
+      setOcrError({ code: "read_failed", message: ERROR_MESSAGES.read_failed, retryable: true });
     } finally {
       if (ocrRunIdRef.current === runId) {
         ocrAbortRef.current = null;
@@ -613,13 +600,12 @@ export function UploadFlow({
       file,
       previewUrl: URL.createObjectURL(file),
       status: "pending",
-      progress: 0,
     }));
 
     const combined = [...base, ...added];
     setImages(combined);
     imagesRef.current = combined;
-    void executeBrowserOcr(combined);
+    void executeImageRead(combined);
   }
 
   function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
@@ -1060,10 +1046,11 @@ export function UploadFlow({
         </form>
       )}
 
-      {/* ADIM 2: Görsel seç (tarayıcıda OCR) ya da elle giriş */}
+      {/* ADIM 2: Görsel seç (sunucuda okunur) ya da elle giriş */}
       {step === 2 && (
         <OcrStep
           headingRef={stepHeadingRef}
+          imageReadEnabled={imageReadEnabled}
           fileInputRef={fileInputRef}
           images={images}
           dragActive={dragActive}
@@ -1085,7 +1072,7 @@ export function UploadFlow({
           }}
           onRemoveImage={handleRemoveImage}
           onClearImages={handleClearImages}
-          onRunOcr={() => void executeBrowserOcr(imagesRef.current)}
+          onRunOcr={() => void executeImageRead(imagesRef.current)}
           onCancelOcr={handleCancelOcr}
           onStartManual={startManualEntry}
           onBack={() => {
