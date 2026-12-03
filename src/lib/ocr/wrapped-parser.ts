@@ -49,8 +49,9 @@ interface HeadingAnchor {
  *   kırpmasının bağımsız okumayla doğrulanması (`isRankDigitConfirmed`) YALNIZ bu gerekçeyi kaldırır.
  * - `layoutLow`: diğer tüm yerleşim belirsizlikleri (kapak sütunu örtüşmesi, rakip liste/aday, çok
  *   satırlı alt satır, tek kartta eş boy aday). Hiçbir okuma bunu kaldıramaz; alan düşük güvenlidir.
- * `bounds`: metnin geçemeyeceği bilinen yatay sınırlar (solda sıra sütununun sağ kenarı); kırpmanın
- * yanındaki yoklama bölgesi bunlarla kırpılır.
+ * `bounds`: metnin geçemeyeceği bilinen yatay sınırlar (solda sıra sütununun sağ kenarı, iki sütunlu
+ * özet kartında yan sütunun kenarı); kırpmanın yanındaki yoklama bölgesi ve genişletme bunlarla
+ * kırpılır.
  * `pageConfidence`: sayfa geçişinin bu satıra verdiği güven (0–100); düşükse (kelime düşmüş
  * olabilir) yüksek güven yalnız tam açıklık yeniden okumasıyla verilir.
  */
@@ -75,17 +76,31 @@ export function isStructurallyLow(source: FieldSource): boolean {
   return source.rankInferred || source.layoutLow;
 }
 
+/** İki sütunlu kartta sütunun yatay sınırları (kaynak görsel koordinatı); bilinmiyorsa `null` */
+export interface ColumnBounds {
+  left: number | null;
+  right: number | null;
+}
+
+const NO_COLUMN: ColumnBounds = { left: null, right: null };
+/** Sütun kenarı payı: yan sütunun sol kenarından bu kadar (satır yüksekliğine oranla, en az px) önce */
+const COLUMN_EDGE_MARGIN_RATIO = 0.12;
+const COLUMN_EDGE_MIN_MARGIN = 3;
+
 function fieldSource(
   box: OcrBbox,
   reasons: LowReasons,
   pageConfidence: number,
   rankLeft: number | null = null,
+  column: ColumnBounds = NO_COLUMN,
 ): FieldSource {
+  const left =
+    rankLeft === null ? column.left : column.left === null ? rankLeft : Math.max(rankLeft, column.left);
   return {
     box,
     rankInferred: reasons.rankInferred,
     layoutLow: reasons.layoutLow,
-    bounds: { left: rankLeft, right: null },
+    bounds: { left, right: column.right },
     pageConfidence,
   };
 }
@@ -1209,6 +1224,7 @@ function rankChecksFor(list: RankCheck["list"], entries: readonly RankedEntry[])
 function parseArtistsSection(
   rawLines: readonly OcrLine[],
   anchorX0: number | null,
+  column: ColumnBounds,
 ): { items: DetailedArtist[]; rankChecks: RankCheck[] } {
   const { entries } = parseRankedEntries(rawLines, anchorX0);
   const byRank = new Map<number, DetailedArtist>();
@@ -1217,7 +1233,7 @@ function parseArtistsSection(
     byRank.set(entry.rank, {
       value: entry.text,
       confidence: toFieldConfidence(entry.confidence, reasons.rankInferred || reasons.layoutLow),
-      source: fieldSource(entry.valueBox, reasons, entry.confidence, entry.leftBound),
+      source: fieldSource(entry.valueBox, reasons, entry.confidence, entry.leftBound, column),
     });
   }
   return {
@@ -1249,6 +1265,7 @@ function parseTracksSection(
   rawLines: readonly OcrLine[],
   anchorX0: number | null,
   dedicated: boolean,
+  column: ColumnBounds,
 ): { items: DetailedTrack[]; rankChecks: RankCheck[] } {
   const { entries, mergedLines } = parseRankedEntries(rawLines, anchorX0);
   if (entries.length === 0) return { items: [], rankChecks: [] };
@@ -1308,7 +1325,7 @@ function parseTracksSection(
 
     const reasons = entryReasons(current);
     const rankUncertain = reasons.rankInferred || reasons.layoutLow;
-    const titleSource = fieldSource(current.valueBox, reasons, current.confidence, current.leftBound);
+    const titleSource = fieldSource(current.valueBox, reasons, current.confidence, current.leftBound, column);
     if (trailingLines.length >= 1) {
       // Birden fazla alt satır belirsizlik işaretidir (yerleşim); ilk alt satır düşük güvenle alınır
       const artistLine = trailingLines[0];
@@ -1321,8 +1338,8 @@ function parseTracksSection(
         title: current.text,
         artist: artistLine.text,
         confidence: toFieldConfidence(minConf, pairReasons.rankInferred || pairReasons.layoutLow),
-        titleSource: fieldSource(current.valueBox, pairReasons, current.confidence, current.leftBound),
-        artistSource: fieldSource(artistLine.bbox, pairReasons, artistLine.confidence, current.leftBound),
+        titleSource: fieldSource(current.valueBox, pairReasons, current.confidence, current.leftBound, column),
+        artistSource: fieldSource(artistLine.bbox, pairReasons, artistLine.confidence, current.leftBound, column),
       });
     } else {
       const inlineSplit = splitInlineTrackTitleArtist(current.text);
@@ -1853,6 +1870,7 @@ function parseGenreSection(
   rawLines: readonly OcrLine[],
   headingRemainder: string,
   headingConfidence: number,
+  column: ColumnBounds,
 ): DetailedGenre | null {
   if (headingRemainder.trim().length > 0 && isPlausibleGenre(headingRemainder)) {
     const cleaned = cleanDisplayText(headingRemainder, OCR_LIMITS.maxGenreLength);
@@ -1873,7 +1891,7 @@ function parseGenreSection(
       return {
         value: cleaned,
         confidence: toFieldConfidence(first.confidence, reasons.rankInferred || reasons.layoutLow),
-        source: fieldSource(first.valueBox, reasons, first.confidence, first.leftBound),
+        source: fieldSource(first.valueBox, reasons, first.confidence, first.leftBound, column),
       };
     }
   }
@@ -1886,7 +1904,7 @@ function parseGenreSection(
     return {
       value: cleaned,
       confidence: toFieldConfidence(line.confidence, false),
-      source: fieldSource(line.bbox, NO_REASONS, line.confidence),
+      source: fieldSource(line.bbox, NO_REASONS, line.confidence, null, column),
     };
   }
 
@@ -2284,6 +2302,8 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
 
   const sectionLines = new Map<SectionKind, OcrLine[]>();
   const sectionAnchor = new Map<SectionKind, HeadingAnchor>();
+  // İki sütunlu bantta her bölümün sütun sınırı: yeniden okuma, yoklama ve genişletme bunu geçmez
+  const sectionColumn = new Map<SectionKind, ColumnBounds>();
   for (const a of anchors) {
     if (!sectionAnchor.has(a.kind)) {
       sectionAnchor.set(a.kind, a);
@@ -2331,6 +2351,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
         const leftTarget = sectionLines.get(leftAnchor.kind);
         const rightTarget = sectionLines.get(rightAnchor.kind);
         const columnBoundaryX = rightAnchor.x0;
+        const rightColumnLines: OcrLine[] = [];
 
         for (const line of bandLines) {
           const crossMargin = Math.max(10, Math.round(bboxHeight(line.bbox) * 0.35));
@@ -2378,6 +2399,20 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
           const columnAnchor = toRight ? rightAnchor : leftAnchor;
           if (bboxCenterY(line.bbox) <= columnAnchor.y1 - 4) continue;
           (toRight ? rightTarget : leftTarget)?.push(line);
+          if (toRight) rightColumnLines.push(line);
+        }
+
+        // Sağ sütunun sol kenarı (başlık ya da satırlarının, ör. sıra rakamının, en soldaki x'i) eksi
+        // küçük bir pay: sol sütun alanları bu kenarın sağına, sağ sütun alanları soluna geçemez
+        const rightEdge = Math.min(rightAnchor.x0, ...rightColumnLines.map((line) => line.bbox.x0));
+        const rowHeight = medianOf(
+          (rightColumnLines.length > 0 ? rightColumnLines : bandLines).map((line) => bboxHeight(line.bbox)),
+        );
+        const margin = Math.max(COLUMN_EDGE_MIN_MARGIN, Math.round(rowHeight * COLUMN_EDGE_MARGIN_RATIO));
+        const edge = rightEdge - margin;
+        if (edge > leftAnchor.x0) {
+          sectionColumn.set(leftAnchor.kind, { left: null, right: edge });
+          sectionColumn.set(rightAnchor.kind, { left: edge, right: null });
         }
       }
     }
@@ -2387,6 +2422,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
     ? parseArtistsSection(
         sectionLines.get("top_artists") ?? [],
         sectionAnchor.get("top_artists")?.x0 ?? null,
+        sectionColumn.get("top_artists") ?? NO_COLUMN,
       )
     : { items: [], rankChecks: [] };
   const tracksParsed = sectionLines.has("top_tracks")
@@ -2394,13 +2430,25 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
         sectionLines.get("top_tracks") ?? [],
         sectionAnchor.get("top_tracks")?.x0 ?? null,
         !isSummary,
+        sectionColumn.get("top_tracks") ?? NO_COLUMN,
       )
     : { items: [], rankChecks: [] };
 
   const minutesAnchor = sectionAnchor.get("minutes");
-  const minutes = minutesAnchor
+  const parsedMinutes = minutesAnchor
     ? parseMinutesSection(sectionLines.get("minutes") ?? [], minutesAnchor)
     : null;
+  const minutesColumn = sectionColumn.get("minutes") ?? NO_COLUMN;
+  const minutes =
+    parsedMinutes && parsedMinutes.source
+      ? {
+          ...parsedMinutes,
+          source: {
+            ...parsedMinutes.source,
+            bounds: { left: minutesColumn.left, right: minutesColumn.right },
+          },
+        }
+      : parsedMinutes;
 
   const genreAnchor = sectionAnchor.get("top_genre");
   const topGenre = genreAnchor
@@ -2409,6 +2457,7 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
           sectionLines.get("top_genre") ?? [],
           genreAnchor.inlineRemainder,
           genreAnchor.confidence,
+          sectionColumn.get("top_genre") ?? NO_COLUMN,
         ),
       )
     : null;

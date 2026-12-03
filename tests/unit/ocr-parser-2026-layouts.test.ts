@@ -74,6 +74,19 @@ describe("2026 card layouts", () => {
     expect(draft.topGenre?.value).toBe("Anadolu Rock");
   });
 
+  it("bounds every left-column field before the right column, and every right-column field after it", () => {
+    const page = parseWrappedPage(inAppSummary());
+    // Sağ sütunun sol kenarı x=479. Liste bandında pay = max(3, 0,12 × satır yüksekliği 24) = 3 → kenar
+    // 476; dakika/tür bandında satır yüksekliği 40 → pay 5 → kenar 474
+    for (const item of page.topArtists) expect(item.source?.bounds.right).toBe(476);
+    for (const item of page.topTracks) {
+      expect(item.titleSource?.bounds.right).toBeNull();
+      expect(item.titleSource?.bounds.left ?? 0).toBeGreaterThanOrEqual(476);
+    }
+    expect(page.minutes?.source?.bounds).toEqual({ left: null, right: 474 });
+    expect(page.topGenre?.source?.bounds).toEqual({ left: 474, right: null });
+  });
+
   it("never takes overlay chrome or the neighbour card's edge as a value", () => {
     const page = parseWrappedPage(inAppSummary());
     const values = [
