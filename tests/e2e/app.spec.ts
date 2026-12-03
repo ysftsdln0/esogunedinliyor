@@ -577,8 +577,11 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
         await expect(field).toHaveText(text);
       }
     }
-    // Düzenlenebilir her input düşük güvenlidir; net okunan hiçbir alan input değildir.
-    const editable = page.locator('input[type="text"], input[type="number"]');
+    // Düzenlenebilir her Wrapped input'u düşük güvenlidir; net okunan hiçbir alan input değildir.
+    // İsteğe bağlı ad / soyad OCR'den gelmez, sayıma girmez.
+    const editable = page.locator(
+      'input[type="text"]:not([name="firstName"]):not([name="lastName"]), input[type="number"]',
+    );
     await expect(editable).toHaveCount(await page.locator('input[data-confidence="low"]').count());
     await expect(page.getByRole("button", { name: /taşı$/ })).toHaveCount(0);
     // Silme düğmesi yalnız kilitsiz satırlarda: tamamen net okunan satır silinemez.

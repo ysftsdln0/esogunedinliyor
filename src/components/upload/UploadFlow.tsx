@@ -20,6 +20,7 @@ import {
   type OcrStepError,
   type SelectedImageItem,
 } from "@/components/upload/OcrStep";
+import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import { SubmitSuccessHeader } from "@/components/upload/SubmitSuccessHeader";
 import {
   ReviewStep,
@@ -52,11 +53,14 @@ import {
   lockedTrackFields,
   remapServerFieldErrors,
   unlockKeysForFieldErrors,
+  validatePersonNames,
   validateUploadForm,
   withUnlockedFields,
+  type PersonNameErrors,
   type UnlockedFields,
   type UploadFormValues,
 } from "@/lib/upload-form";
+import type { PersonNameField } from "@/lib/person-name";
 import { submitWrapped } from "@/server/actions/upload";
 
 type UploadFlowProps = {
@@ -144,6 +148,7 @@ export function UploadFlow({
     facultyId?: string;
     departmentId?: string;
   }>({});
+  const [step1NameErrors, setStep1NameErrors] = useState<PersonNameErrors>({});
 
   // Step 2 (OCR)
   const [images, setImages] = useState<SelectedImageItem[]>([]);
@@ -301,8 +306,28 @@ export function UploadFlow({
       errors.departmentId = "Devam etmek için bölümünü seç.";
     }
     setStep1Errors(errors);
+    const nameErrors = validatePersonNames({ firstName, lastName }).errors;
+    setStep1NameErrors(nameErrors);
     if (errors.facultyId || errors.departmentId) return;
+    const invalidName = (["firstName", "lastName"] as const).find((field) => nameErrors[field]);
+    if (invalidName) {
+      document.getElementById(`step1-${invalidName}`)?.focus();
+      return;
+    }
     goToStep(2);
+  }
+
+  /** Ad / soyad değişince o alanın 1. adım ve gönderim hatası temizlenir. */
+  function changePersonName(field: PersonNameField, value: string) {
+    if (field === "firstName") setFirstName(value);
+    else setLastName(value);
+    setStep1NameErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    clearFieldError([field]);
   }
 
   function abortOngoingOcr() {
@@ -874,7 +899,8 @@ export function UploadFlow({
             </h1>
             <p className={ui.lead}>
               E-posta veya hesap yok. Fakülte ve bölüm kapışması için yalnızca
-              fakülteni, bölümünü ve istersen sınıfını soruyoruz.
+              fakülteni, bölümünü ve istersen sınıfını soruyoruz. Adını yazmak
+              da isteğe bağlı.
             </p>
           </div>
 
@@ -1012,6 +1038,15 @@ export function UploadFlow({
             </div>
           </fieldset>
 
+          <PersonNameFields
+            idPrefix="step1"
+            firstName={firstName}
+            lastName={lastName}
+            errors={step1NameErrors}
+            announceErrors
+            onChange={changePersonName}
+          />
+
           <div className={`flex items-center justify-end ${ui.divider}`}>
             <button
               type="submit"
@@ -1072,6 +1107,8 @@ export function UploadFlow({
           unlockedFields={unlockedFields}
           ocrYear={ocrDraft?.year ?? null}
           unreadableNotices={unreadableNotices}
+          firstName={firstName}
+          lastName={lastName}
           facultyId={facultyId}
           departmentId={departmentId}
           classYear={classYear}
@@ -1101,6 +1138,7 @@ export function UploadFlow({
             setClassYear(value);
             clearFieldError(["classYear"]);
           }}
+          onPersonNameChange={changePersonName}
           onMinutesChange={(value) => {
             if (lockedMinutesValue(lockDraft, unlockedFields) !== null) return;
             setMinutesInput(value);

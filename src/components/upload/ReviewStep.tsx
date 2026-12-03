@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
+import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import * as ui from "@/components/upload/ui";
 import { useCoverPreview } from "@/components/upload/useCoverPreview";
 import { formatNumber } from "@/lib/format";
 import type { FieldConfidence, OcrDraft } from "@/lib/ocr/types";
+import { PERSON_NAME_FIELDS, type PersonNameField } from "@/lib/person-name";
 import {
   CLASS_YEARS,
   EXPECTED_WRAPPED_YEAR,
@@ -28,6 +30,7 @@ import {
   lockedGenreValue,
   lockedMinutesValue,
   lockedTrackFields,
+  type PersonNameErrors,
   type UnlockedFields,
 } from "@/lib/upload-form";
 
@@ -75,6 +78,9 @@ interface ReviewStepProps {
   unlockedFields: UnlockedFields;
   ocrYear: number | null;
   unreadableNotices: string[];
+  /** İsteğe bağlı ad / soyad; yalnızca yönetici panelinde görünür. */
+  firstName: string;
+  lastName: string;
   facultyId: string;
   /** Seçilen fakülteye ait bölüm; fakülte değişince üst bileşen sıfırlar. */
   departmentId: string;
@@ -99,6 +105,7 @@ interface ReviewStepProps {
   onFacultyChange: (value: string) => void;
   onDepartmentChange: (value: string) => void;
   onClassYearChange: (value: ClassYear | "") => void;
+  onPersonNameChange: (field: PersonNameField, value: string) => void;
   onMinutesChange: (value: string) => void;
   onTopGenreChange: (value: string) => void;
   onArtistChange: (id: string, value: string) => void;
@@ -307,6 +314,8 @@ export function ReviewStep({
   unlockedFields,
   ocrYear,
   unreadableNotices,
+  firstName,
+  lastName,
   facultyId,
   departmentId,
   classYear,
@@ -327,6 +336,7 @@ export function ReviewStep({
   onFacultyChange,
   onDepartmentChange,
   onClassYearChange,
+  onPersonNameChange,
   onMinutesChange,
   onTopGenreChange,
   onArtistChange,
@@ -342,6 +352,11 @@ export function ReviewStep({
   onSubmit,
 }: ReviewStepProps) {
   const fieldErrors = submitError?.fieldErrors ?? {};
+  const personNameErrors: PersonNameErrors = {};
+  for (const field of PERSON_NAME_FIELDS) {
+    const message = fieldErrors[field];
+    if (message) personNameErrors[field] = message;
+  }
   const formRef = useRef<HTMLFormElement>(null);
   const artistNames = artists.map((artist) => artist.value);
   const { artistCover, trackCover } = useCoverPreview(artistNames, tracks);
@@ -625,6 +640,17 @@ export function ReviewStep({
               <span>{fieldErrors.classYear}</span>
             </p>
           )}
+        </div>
+
+        <div className="min-w-0 sm:col-span-2">
+          <PersonNameFields
+            idPrefix="review"
+            firstName={firstName}
+            lastName={lastName}
+            errors={personNameErrors}
+            disabled={submitting}
+            onChange={onPersonNameChange}
+          />
         </div>
       </div>
 

@@ -121,7 +121,21 @@ test.describe("yatay taşma yok", () => {
       await expect(page.getByText("Devam etmek için fakülteni seç.")).toBeVisible();
       await expectNoHorizontalOverflow(page, "/yukle adım 1 (hata)");
 
+      // İsteğe bağlı ad / soyad: en uzun değer ve hata metniyle bile taşmaz, dokunma hedefi ≥ 44px.
+      await page.locator("#step1-firstName").fill("Ç".repeat(50));
+      await page.locator("#step1-lastName").fill("Öztürk-İnce 7");
       await page.locator("#faculty-select").selectOption("tip");
+      await page.getByRole("button", { name: "Devam et" }).click();
+      await expect(page.getByText("Soyad rakam içeremez.")).toBeVisible();
+      for (const id of ["#step1-firstName", "#step1-lastName"]) {
+        const box = await page.locator(id).boundingBox();
+        expect(box, `${id} görünür`).not.toBeNull();
+        expect(box!.height, `${id} dokunma hedefi`).toBeGreaterThanOrEqual(44);
+        expect(box!.x + box!.width, `${id} sağ kenar`).toBeLessThanOrEqual(width);
+      }
+      await expectNoHorizontalOverflow(page, "/yukle adım 1 (ad soyad)");
+      await page.locator("#step1-lastName").fill("");
+
       await page.getByRole("button", { name: "Devam et" }).click();
       await expect(page.getByTestId("wrapped-card-guide")).toBeVisible();
       await expectNoHorizontalOverflow(page, "/yukle adım 2");
@@ -130,6 +144,7 @@ test.describe("yatay taşma yok", () => {
       await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
       await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
       await page.getByRole("button", { name: "+ Şarkı ekle" }).click();
+      await expect(page.locator("#review-firstName")).toHaveValue("Ç".repeat(50));
       await expectNoHorizontalOverflow(page, "/yukle adım 3");
 
       await context.close();
