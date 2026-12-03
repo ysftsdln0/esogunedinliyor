@@ -299,16 +299,25 @@ const RANK_MIN_OTHERS = 2;
 
 /**
  * Sıra rakamı glifinin sütun denetimi. Spotify sıra rakamlarını SOLA hizalar (gerçek derlemde ölçüldü:
- * sol kenarlar ≤ 3 px saçılır, sağ kenarlar orantılı rakamlarda 12 px'e kadar). Glifin sol kenarı
- * sütunun DİĞER rakamlarının sol kenarlarının medyanından en çok max(2 px, 0,08 × satır yüksekliği)
- * sapabilir; genişliği diğerlerinin medyan genişliğinin 1,3 katını geçemez. En az iki diğer rakam
- * gerekir. Kırıntıyla ya da alanın ilk harfiyle kaynaşmış kutu ("2A") bu denetimi geçemez.
+ * sol kenarlar ≤ 3 px saçılır, sağ kenarlar orantılı rakamlarda 12 px'e kadar). Tolerans
+ * max(2 px, 0,08 × satır yüksekliği); en az iki diğer rakam gerekir. Hiza iki yoldan biriyle kurulur:
+ * - glifin sol kenarı sütunun DİĞER rakamlarının sol kenarlarının medyanından en çok tolerans kadar sapar;
+ * - ya da glifin MERKEZİ diğerlerinin merkez medyanından en çok tolerans kadar sapar VE genişliği
+ *   diğerlerinin medyan genişliğini geçmez (dar "1" sola hizalı sütunda merkezce oturur; sola kaymış ya da
+ *   genişlemiş kutu merkezi kaydırır ya da genişliği aşar).
+ * Her durumda genişlik diğerlerinin medyan genişliğinin 1,3 katını geçemez. Kırıntıyla ya da alanın ilk
+ * harfiyle kaynaşmış kutu ("2A") bu denetimi geçemez.
  */
 function rankGlyphFitsColumn(glyph: OcrBbox, others: readonly OcrBbox[], lineH: number): boolean {
   if (others.length < RANK_MIN_OTHERS) return false;
   const tol = Math.max(RANK_ALIGN_MIN_PX, lineH * RANK_ALIGN_RATIO);
-  if (Math.abs(glyph.x0 - medianOf(others.map((g) => g.x0))) > tol) return false;
-  return glyph.x1 - glyph.x0 <= medianOf(others.map((g) => g.x1 - g.x0)) * RANK_WIDTH_RATIO;
+  const width = glyph.x1 - glyph.x0;
+  const medianWidth = medianOf(others.map((g) => g.x1 - g.x0));
+  if (width > medianWidth * RANK_WIDTH_RATIO) return false;
+  const leftAligned = Math.abs(glyph.x0 - medianOf(others.map((g) => g.x0))) <= tol;
+  const centre = (g: OcrBbox) => (g.x0 + g.x1) / 2;
+  const centreAligned = Math.abs(centre(glyph) - medianOf(others.map(centre))) <= tol && width <= medianWidth;
+  return leftAligned || centreAligned;
 }
 
 /** Listedeki her girişin sol sıra sınırına sütun denetimini uygular (bkz. `rankGlyphFitsColumn`) */
@@ -2271,7 +2280,7 @@ function startsNeighbourColumn(words: readonly OcrWord[], kind: SectionKind, lin
  * Alanın satırındaki komşu sütun kanıtı. Komşu sütunun bu satırla düşeyde örtüşen (küçük yüksekliğin
  * ≥ %50'si) satırları bulunur; HER biri komşu sütunun başlaması gereken belirteçle başlamalı ve ilk
  * sembolün kutusu (kanıt glifi) bulunmalıdır. Liste sütununda glif ayrıca sütun denetimini geçmelidir
- * (`rankGlyphFitsColumn`: diğer en az iki satırın ilk glifiyle sola hizalı, onlardan belirgin geniş değil).
+ * (`rankGlyphFitsColumn`: diğer en az iki satırın ilk glifiyle hizalı, onlardan belirgin geniş değil).
  * Liste olmayan komşuda (dakika, tür) glifin sol kenarı komşu sütunun başlığının metin sol kenarına
  * max(2 px, 0,08 × satır yüksekliği) içinde olmalı ve genişliği 0,9 × satır yüksekliğini geçmemelidir.
  * Kanıt varsa sınır, glifin sol kenarı eksi küçük bir paydır (`hard`) ve glif kırpmada
