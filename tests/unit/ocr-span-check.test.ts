@@ -65,9 +65,17 @@ describe("checkTextSpan", () => {
     }
   });
 
-  it("ignores components taller than the line (cover edges) and ink outside the row band", () => {
-    expect(checkTextSpan(line([letter(20, 0, 50, 4)])).complete).toBe(true);
-    expect(checkTextSpan(line([letter(100, 42, 50)])).complete).toBe(true);
+  it("ignores components taller than the line (cover edges) beyond a chain gap and ink outside the row band", () => {
+    // Harf boyu 30 (tek boy sınıfı): işaret aralığı tahmini büyük harf boyu 43,5; kapak kenarı 52 px uzakta
+    expect(checkTextSpan(line([letter(-16, 0, 50, 4)])).complete).toBe(true);
+    // Satırın düşey kapsamının (taban çizgisi 40, altına 0,35 × büyük harf boyu) dışındaki mürekkep
+    expect(checkTextSpan(line([letter(100, 62, 70)])).complete).toBe(true);
+  });
+
+  it("chains a significant mark within the row's extent: a bar or comma one chain gap away is unexplained (J2)", () => {
+    // "|" biçimli ince çizgi (satır kapsamında) ve taban çizgisinin hemen altındaki virgül biçimli işaret
+    expect(checkTextSpan(line([letter(20, 0, 50, 4)]))).toMatchObject({ complete: false, unexplained: 1 });
+    expect(checkTextSpan(line([letter(100, 42, 50, 5)]))).toMatchObject({ complete: false, unexplained: 1 });
   });
 
   it("flags ink inside the crop that no glyph explains", () => {

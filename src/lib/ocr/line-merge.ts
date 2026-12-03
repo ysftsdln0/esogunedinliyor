@@ -650,6 +650,11 @@ export function stableTextHeight(evidence: LineEvidence): number | null {
   return height > 0 ? height : null;
 }
 
+/** Satırın yerel taban çizgisi (gövdelerin alt kenarlarından sağlam doğru); ölçülemezse `null` */
+export function lineBaseline(evidence: LineEvidence): ((x: number) => number) | null {
+  return textMetrics(evidence)?.baselineAt ?? null;
+}
+
 /**
  * Satırın tüm gövdelerinden boy sınıfları (x-yüksekliği ve büyük harf boyu; tek boy sınıflı satırda
  * `capHeight` = `null`). Ölçülemezse `null`.

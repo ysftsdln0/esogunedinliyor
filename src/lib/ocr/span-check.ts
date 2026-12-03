@@ -1,5 +1,5 @@
 import { isTextLikeComponent, type InkComponent, type LineEvidence } from "./line-image";
-import { lineHeightClasses, stableTextHeight, type GlyphBox, type LineReading } from "./line-merge";
+import { lineBaseline, lineHeightClasses, stableTextHeight, type GlyphBox, type LineReading } from "./line-merge";
 import type { OcrBbox } from "./types";
 
 /**
@@ -58,6 +58,21 @@ export const TALL_INK_MAX_RATIO = 3;
  * x-yüksekliğinin bu katı alınır (düşük x-yükseklikli Futura/Gill Sans'ta büyük harf ~1,5 × x-yüksekliği).
  */
 export const X_ONLY_CAP_RATIO = 1.45;
+/**
+ * Anlamlı işaret (J2): metin süzgecinden geçmeyen küçük mürekkep (tırnak, derece, yıldız, yüzde, hançer…)
+ * satırın düşey kapsamı içindeyse ve gürültü eşiğini aşıyorsa zincire girer. Kapsam yerel taban
+ * çizgisinden yukarı `MARK_TOP_CAP_RATIO`, aşağı `MARK_BOTTOM_CAP_RATIO` × büyük harf boyu (ölçülemezse
+ * x-yüksekliği × `X_ONLY_CAP_RATIO`). Eşik sayfa kutusundan değil harf boyundan çıkar: kutu yalnız kalan
+ * kelimeleri kapsar ve x-yüksekliğindeki kutuda tırnak işareti "satır bandı" dışında kalır (F2).
+ */
+const MARK_TOP_CAP_RATIO = 1.35;
+const MARK_BOTTOM_CAP_RATIO = 0.35;
+/** Gürültü eşiği: işaretin büyük kenarı ≥ bu oran × x-yüksekliği ve alanı bu kenarlı karenin alanı kadar */
+const MARK_MIN_SIZE_X_RATIO = 0.2;
+/** Gövdesiz işaret: alt kenarı taban çizgisinin bu kadar (× x-yüksekliği) üstünde ya da boyu bundan kısa */
+const LOOSE_MARK_RAISE_RATIO = 0.2;
+const LOOSE_MARK_HEIGHT_RATIO = 0.5;
+
 /** Çıkıntısı ve büyük harfi olmayan okuma: harfleri yalnız x-yüksekliğinde (alt uzantı serbest) */
 const X_ONLY_TEXT = /^[acemnorsuvwxzgpqyıçşğöü\P{L}]*$/u;
 
@@ -121,9 +136,79 @@ function isTallBandInk(c: InkComponent, evidence: LineEvidence, tallMax: number)
   return c.y0 > top && c.y1 < bottom;
 }
 
-/** Açıklık zincirine giren mürekkep: metin benzeri ya da satırdan uzun metin mürekkebi */
-function isTextLike(c: InkComponent, evidence: LineEvidence, tallMax: number): boolean {
-  return isTextLikeComponent(c, evidence.lineBox) || isTallBandInk(c, evidence, tallMax);
+/** Satırın düşey kapsamı ve işaret gürültü eşiği (bkz. `MARK_TOP_CAP_RATIO`); ölçülemezse `null` */
+interface MarkBand {
+  baselineAt: (x: number) => number;
+  above: number;
+  below: number;
+  minSize: number;
+  /**
+   * İşaretle zincir arasındaki en büyük aralık: büyük harf boyu (yalnız x-yüksekliğindeki satırda tahmini).
+   * Kararlı harf boyu böyle satırda x-yüksekliğidir; kelime aralığı ve simgenin yan boşluğu onu aşabilir
+   * (Futura "sumo °": aralık 32, x-yüksekliği 31).
+   */
+  reach: number;
+  xHeight: number;
+}
+
+function markBand(evidence: LineEvidence): MarkBand | null {
+  const classes = lineHeightClasses(evidence);
+  const baselineAt = lineBaseline(evidence);
+  if (classes === null || baselineAt === null) return null;
+  const cap = classes.capHeight ?? classes.xHeight * X_ONLY_CAP_RATIO;
+  return {
+    baselineAt,
+    above: cap * MARK_TOP_CAP_RATIO,
+    below: cap * MARK_BOTTOM_CAP_RATIO,
+    minSize: Math.max(2, classes.xHeight * MARK_MIN_SIZE_X_RATIO),
+    reach: cap * SPAN_CHAIN_GAP_RATIO,
+    xHeight: classes.xHeight,
+  };
+}
+
+/** Anlamlı işaret: tamamı satırın düşey kapsamında, gürültü eşiğinin üstünde */
+function isSignificantMark(c: InkComponent, band: MarkBand): boolean {
+  const base = band.baselineAt((c.x0 + c.x1) / 2);
+  if (c.y0 < base - band.above || c.y1 > base + band.below) return false;
+  return Math.max(c.x1 - c.x0, c.y1 - c.y0) >= band.minSize && c.area >= band.minSize * band.minSize * 0.5;
+}
+
+/**
+ * Harf gövdesi olmayan işaret (aralığı `MarkBand.reach`): anlamlı işaret ve ya taban çizgisinden belirgin
+ * yukarıda (tırnak, derece, yıldız) ya da x-yüksekliğinin yarısından kısa (nokta, virgül)
+ */
+function isLooseMark(c: InkComponent, band: MarkBand): boolean {
+  if (!isSignificantMark(c, band)) return false;
+  const base = band.baselineAt((c.x0 + c.x1) / 2);
+  return c.y1 < base - band.xHeight * LOOSE_MARK_RAISE_RATIO || c.y1 - c.y0 < band.xHeight * LOOSE_MARK_HEIGHT_RATIO;
+}
+
+/**
+ * Bileşenin kırpmanın düşey aralığına kırpılmış kopyası (alan orantılı). Yoklama bileşenleri bütün ölçülür;
+ * x-yüksekliğindeki satır kutusunun üstüne taşan tırnak işareti bütünüyle bandın yarısından azını örter, kırpma
+ * içindeki kopyası metin benzeridir (v5 davranışı, F2).
+ */
+function cropClippedCopy(c: InkComponent, evidence: LineEvidence): InkComponent | null {
+  const y0 = Math.max(c.y0, 0);
+  const y1 = Math.min(c.y1, evidence.height);
+  if (y1 <= y0) return null;
+  return { ...c, y0, y1, area: Math.round((c.area * (y1 - y0)) / Math.max(1, c.y1 - c.y0)) };
+}
+
+/**
+ * Açıklık zincirine giren mürekkep: metin benzeri, satırdan uzun metin mürekkebi, kırpılmış kopyası metin
+ * benzeri olan bileşen (`text`) ya da satırın düşey kapsamındaki anlamlı işaret (`mark`, J2); hiçbiri değilse
+ * `null`
+ */
+function chainKind(c: InkComponent, evidence: LineEvidence, tallMax: number, band: MarkBand | null): "text" | "mark" | null {
+  if (isTextLikeComponent(c, evidence.lineBox) || isTallBandInk(c, evidence, tallMax)) return "text";
+  const clipped = cropClippedCopy(c, evidence);
+  if (clipped !== null && isTextLikeComponent(clipped, evidence.lineBox)) return "text";
+  return band !== null && isSignificantMark(c, band) ? "mark" : null;
+}
+
+function isTextLike(c: InkComponent, evidence: LineEvidence, tallMax: number, band: MarkBand | null): boolean {
+  return chainKind(c, evidence, tallMax, band) !== null;
 }
 
 function chainGapLimit(evidence: LineEvidence): { gapLimit: number; glyphH: number } {
@@ -155,22 +240,32 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
   if (!context || glyphs.length === 0) return incomplete;
   const { gapLimit } = chainGapLimit(evidence);
   const tallMax = tallInkReference(reading) * TALL_INK_MAX_RATIO;
+  const band = markBand(evidence);
 
   const comps = context.components
-    .filter((c) => isTextLike(c, evidence, tallMax))
-    .map((c) => ({ c, explained: overlapsAny(c, glyphs) }))
+    .map((c) => ({ c, kind: chainKind(c, evidence, tallMax, band) }))
+    .filter((item) => item.kind !== null)
+    .map((item) => ({
+      c: item.c,
+      mark: band !== null && isLooseMark(item.c, band),
+      explained: overlapsAny(item.c, glyphs),
+    }))
     .sort((a, b) => a.c.x0 - b.c.x0);
   if (!comps.some((item) => item.explained)) return incomplete;
 
-  // Aralığı sınırı aşmayan bileşen öbekleri
-  const clusters: { x0: number; x1: number; items: typeof comps }[] = [];
+  // Aralığı sınırı aşmayan bileşen öbekleri. Gövdesiz işaretin iki yanında aralık büyük harf boyuna kadar
+  // olabilir
+  const markReach = Math.max(gapLimit, band?.reach ?? 0);
+  const clusters: { x0: number; x1: number; markEnd: boolean; items: typeof comps }[] = [];
   for (const item of comps) {
     const last = clusters[clusters.length - 1];
-    if (last && item.c.x0 - last.x1 <= gapLimit) {
+    const limit = last && (item.mark || last.markEnd) ? markReach : gapLimit;
+    if (last && item.c.x0 - last.x1 <= limit) {
+      if (item.c.x1 >= last.x1) last.markEnd = item.mark;
       last.x1 = Math.max(last.x1, item.c.x1);
       last.items.push(item);
     } else {
-      clusters.push({ x0: item.c.x0, x1: item.c.x1, items: [item] });
+      clusters.push({ x0: item.c.x0, x1: item.c.x1, markEnd: item.mark, items: [item] });
     }
   }
   const withText = clusters
@@ -228,7 +323,8 @@ export function trailingDigitClear(reading: LineReading, span: SpanCheck): boole
   const softRight = context.soft?.right;
   if (softRight !== null && softRight !== undefined && softRight <= reach) return false;
   const tallMax = tallInkReference(reading) * TALL_INK_MAX_RATIO;
-  return !context.components.some((c) => isTextLike(c, evidence, tallMax) && c.x0 >= x1 && c.x0 <= reach);
+  const band = markBand(evidence);
+  return !context.components.some((c) => isTextLike(c, evidence, tallMax, band) && c.x0 >= x1 && c.x0 <= reach);
 }
 
 /**
