@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import { CoverArt } from "@/components/CoverArt";
 import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
+import { guardBlockedSubmit } from "@/components/upload/blocked-submit";
 import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import * as ui from "@/components/upload/ui";
 import { useCoverPreview } from "@/components/upload/useCoverPreview";
@@ -380,6 +381,8 @@ export function ReviewStep({
     if (message) personNameErrors[field] = message;
   }
   const formRef = useRef<HTMLFormElement>(null);
+  const blockedNoticeRef = useRef<HTMLDivElement>(null);
+  const staleNoticeRef = useRef<HTMLDivElement>(null);
   const artistNames = artists.map((artist) => artist.value);
   const { artistCover, trackCover } = useCoverPreview(artistNames, tracks);
   const departmentOptions =
@@ -401,6 +404,18 @@ export function ReviewStep({
   // Uzun mesaj bölümün kendi notunda; gönder düğmesinin yanında yalnız kısa nedenler.
   const blockingReasons = requiredUnreadReasons(sections, readConflicts);
   const submitBlocked = blockingReasons.length > 0;
+  // Engelli gönderim nedenini söyleyen uyarı: site güncellendiyse yenileme uyarısı,
+  // değilse okunmayan zorunlu bölümler. Bu hâllerde düğme `aria-disabled` olur
+  // (odaklanabilir kalır, nedeni okunur) ve basınca odak uyarıya taşınır.
+  const blockedNoticeId = staleDeploy
+    ? "review-stale-deploy"
+    : submitBlocked
+      ? "review-submit-blocked"
+      : null;
+  function handleSubmit(event: FormEvent) {
+    const notice = staleDeploy ? staleNoticeRef.current : blockedNoticeRef.current;
+    guardBlockedSubmit(event, blockedNoticeId !== null, notice, onSubmit);
+  }
 
   const lowConfidenceCount =
     artists.filter((a) => a.confidence === "low" && Boolean(a.value.trim())).length +
@@ -458,7 +473,7 @@ export function ReviewStep({
   return (
     <form
       ref={formRef}
-      onSubmit={onSubmit}
+      onSubmit={handleSubmit}
       noValidate
       className={ui.panel}
     >
@@ -1243,6 +1258,9 @@ export function ReviewStep({
       {/* Site güncellendi: eski sekmenin gönderimi tanınmaz, yalnız yenileme düzeltir */}
       {staleDeploy && (
         <StaleDeployNotice
+          id="review-stale-deploy"
+          ref={staleNoticeRef}
+          tabIndex={-1}
           className={`${ui.noticeTone.danger} space-y-2.5 p-4! text-sm`}
           messageClassName="font-semibold"
           buttonClassName={ui.smallPrimaryButton}
@@ -1280,10 +1298,12 @@ export function ReviewStep({
 
       {/* Okunmayan zorunlu bölüm yazılarak tamamlanamaz: gönderim kapalı, kısa nedeni burada;
           ayrıntı bölümün kendi notunda. Yol: üstteki “Görselleri değiştir” ya da “← Geri”
-          (ikisi de 2. adıma döner). */}
+          (ikisi de 2. adıma döner). Gönder'e basınca odak buraya taşınır. */}
       {submitBlocked && (
         <div
+          ref={blockedNoticeRef}
           id="review-submit-blocked"
+          tabIndex={-1}
           role="status"
           data-testid="submit-blocked-notice"
           className={`${ui.noticeTone.danger} space-y-2.5 p-4! text-sm`}
@@ -1313,8 +1333,9 @@ export function ReviewStep({
         </button>
         <button
           type="submit"
-          disabled={submitting || staleDeploy || submitBlocked || !botCheckPayload || !kvkkConsent}
-          aria-describedby={submitBlocked ? "review-submit-blocked" : undefined}
+          disabled={blockedNoticeId === null && (submitting || !botCheckPayload || !kvkkConsent)}
+          aria-disabled={blockedNoticeId !== null || undefined}
+          aria-describedby={blockedNoticeId ?? undefined}
           className={ui.primaryButton}
         >
           {submitting ? "Kaydediliyor…" : "Gönder ve kartımı oluştur"}

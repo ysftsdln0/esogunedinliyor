@@ -812,11 +812,20 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
     const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
-    await expect(submitButton).toBeDisabled();
+    // Düğme `aria-disabled`: klavye ve ekran okuyucu kullanıcısı odaklanıp nedeni duyar.
+    await expect(submitButton).toHaveAttribute("aria-disabled", "true");
+    await expect(submitButton).not.toHaveAttribute("disabled");
     const blocked = page.getByTestId("submit-blocked-notice");
     await expect(blocked).toContainText("Gönderemezsin");
     await expect(blocked).toContainText("Dakika okunamadı");
     await expect(submitButton).toHaveAttribute("aria-describedby", "review-submit-blocked");
+    // Basmak ya da formda Enter göndermez; odak nedeni yazan uyarıya taşınır.
+    await submitButton.focus();
+    await expect(submitButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(blocked).toBeFocused();
+    await page.getByLabel("1. şarkının sanatçısı").press("Enter");
+    await expect(blocked).toBeFocused();
     expect(submitBodies).toHaveLength(0);
 
     // Yanlış okuma için yol: görselleri değiştirmek üzere 2. adıma dönülür, sayfa başa kayar.
@@ -862,7 +871,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
     const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
-    await expect(submitButton).toBeDisabled();
+    await expect(submitButton).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByTestId("submit-blocked-notice")).toContainText("Sanatçılar okunamadı");
     expect(submitBodies).toHaveLength(0);
 
@@ -1241,7 +1250,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
-    await expect(page.getByRole("button", { name: "Gönder ve kartımı oluştur" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Gönder ve kartımı oluştur" })).toHaveAttribute("aria-disabled", "true");
     // Uzun mesaj dakika alanında; düğmenin yanında yalnız kısa neden.
     await expect(page.getByTestId("submit-blocked-notice")).toContainText("Dakika görsellerde farklı okundu");
     await expect(page.getByTestId("submit-blocked-notice")).not.toContainText(conflict);
@@ -1276,7 +1285,11 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     const notice = page.getByTestId("stale-deploy-notice");
     await expect(notice).toHaveText(/Site güncellendi\. Devam etmek için sayfayı yenile\./);
     await expect(page.getByText("Gönderim sırasında bağlantı koptu")).toHaveCount(0);
-    await expect(submitButton).toBeDisabled();
+    await expect(submitButton).toHaveAttribute("aria-disabled", "true");
+    await expect(submitButton).toHaveAttribute("aria-describedby", "review-stale-deploy");
+    await submitButton.focus();
+    await page.keyboard.press("Enter");
+    await expect(notice).toBeFocused();
     expect(staleSubmits).toBe(1);
 
     // "Sayfayı yenile" sayfayı yeniden yükler: akış baştan, yeni sürümle başlar.

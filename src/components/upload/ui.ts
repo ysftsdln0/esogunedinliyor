@@ -50,7 +50,11 @@ export function field(tone: FieldTone = "default", height = "h-11"): string {
 
 const buttonBase = `inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100 ${focusRing}`;
 
-export const primaryButton = `${buttonBase} h-12 bg-salmon px-6 text-sm text-night hover:bg-[#f8b8ae] disabled:bg-salmon/35 disabled:text-night/75`;
+/**
+ * Gönderimi engellenip nedeni okunabilsin diye odaklanabilir kalan düğme
+ * (`aria-disabled="true"`) `disabled` ile aynı görünür.
+ */
+export const primaryButton = `${buttonBase} h-12 bg-salmon px-6 text-sm text-night hover:bg-[#f8b8ae] disabled:bg-salmon/35 disabled:text-night/75 aria-disabled:cursor-not-allowed aria-disabled:bg-salmon/35 aria-disabled:text-night/75 aria-disabled:hover:bg-salmon/35 aria-disabled:active:scale-100`;
 
 export const secondaryButton = `${buttonBase} h-12 border border-cream/45 px-5 text-sm text-cream hover:border-cream/80 hover:bg-cream/8 disabled:opacity-50`;
 

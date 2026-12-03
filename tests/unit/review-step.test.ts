@@ -114,6 +114,24 @@ function submitButton(markup: string): string {
   return match[0];
 }
 
+/**
+ * Engelli gönderim: düğme `aria-disabled` (odaklanabilir, nedeni okunur), doğal
+ * `disabled` değil; nedeni yazan uyarıya bağlıdır.
+ */
+function expectBlockedSubmit(markup: string, noticeId = "review-submit-blocked") {
+  const button = submitButton(markup);
+  expect(button).toContain('aria-disabled="true"');
+  expect(button).not.toContain('disabled=""');
+  expect(button).toContain(`aria-describedby="${noticeId}"`);
+  expect(markup).toMatch(new RegExp(`<div[^>]*id="${noticeId}"[^>]*tabindex="-1"|<div[^>]*tabindex="-1"[^>]*id="${noticeId}"`));
+}
+
+function expectOpenSubmit(markup: string) {
+  const button = submitButton(markup);
+  expect(button).not.toContain('disabled=""');
+  expect(button).not.toContain("aria-disabled=");
+}
+
 /** Gönder düğmesinin yanındaki engel uyarısı (kısa nedenler listesi dahil). */
 const blockedNotice = (markup: string) =>
   /<div[^>]*data-testid="submit-blocked-notice"[\s\S]*?<\/ul>/.exec(markup)?.[0] ?? "";
@@ -126,7 +144,7 @@ const countInputs = (markup: string, label: RegExp) =>
 describe("ReviewStep — unread sections stay closed", () => {
   it("leaves a fully read draft submittable, with blanks inside read sections still fillable", () => {
     const markup = render(draft());
-    expect(submitButton(markup)).not.toContain('disabled=""');
+    expectOpenSubmit(markup);
     expect(markup).not.toContain('data-testid="submit-blocked-notice"');
     // Okunan sanatçı bölümünde okunamayan 2. sıra yazılabilir, sona satır eklenebilir.
     expect(countInputs(markup, /aria-label="2\. sanatçı"/)).toBe(1);
@@ -147,15 +165,14 @@ describe("ReviewStep — unread sections stay closed", () => {
     expect(markup).toContain('data-testid="artists-unread"');
     expect(markup).toContain(html(ARTISTS_UNREAD_ERROR));
     expect(markup).toContain('data-testid="submit-blocked-notice"');
-    expect(submitButton(markup)).toContain('disabled=""');
-    expect(submitButton(markup)).toContain('aria-describedby="review-submit-blocked"');
+    expectBlockedSubmit(markup);
   });
 
   it("artists with only unread slots count as unread: no blank rows to type into", () => {
     const markup = render(draft({ topArtists: [{ value: "", confidence: "high" }, { value: "", confidence: "high" }] }));
     expect(markup).not.toMatch(/aria-label="\d\. sanatçı"/);
     expect(markup).not.toContain("+ Sanatçı ekle");
-    expect(submitButton(markup)).toContain('disabled=""');
+    expectBlockedSubmit(markup);
   });
 
   it("tracks unread: no rows, no add button, a note, and submit stays allowed", () => {
@@ -166,7 +183,7 @@ describe("ReviewStep — unread sections stay closed", () => {
     expect(markup).toContain('data-testid="tracks-unread"');
     expect(markup).toContain(html(TRACKS_UNREAD_NOTE));
     expect(markup).not.toContain('data-testid="submit-blocked-notice"');
-    expect(submitButton(markup)).not.toContain('disabled=""');
+    expectOpenSubmit(markup);
   });
 
   it("minutes unread: not editable, message shown and submit blocked", () => {
@@ -177,7 +194,7 @@ describe("ReviewStep — unread sections stay closed", () => {
     expect(markup).toContain('data-testid="minutes-unread"');
     expect(markup).toContain(html(MINUTES_UNREAD_ERROR));
     expect(markup).toContain('data-testid="submit-blocked-notice"');
-    expect(submitButton(markup)).toContain('disabled=""');
+    expectBlockedSubmit(markup);
   });
 
   it("genre unread: not editable, a note, and submit stays allowed", () => {
@@ -187,7 +204,7 @@ describe("ReviewStep — unread sections stay closed", () => {
     expect(markup).toMatch(/<output[^>]*id="review-genre"[^>]*data-unread-section="true"/);
     expect(markup).toContain(html(GENRE_UNREAD_NOTE));
     expect(markup).not.toContain('data-testid="submit-blocked-notice"');
-    expect(submitButton(markup)).not.toContain('disabled=""');
+    expectOpenSubmit(markup);
   });
 
   it("read minutes and genre stay locked values, never inputs", () => {
@@ -239,7 +256,7 @@ describe("ReviewStep — required sections unread because the images disagree", 
     expect(notice).not.toContain(html(MINUTES_CONFLICT));
     expect(notice).not.toContain("Dakika okunamadı");
     expect(occurrences(markup, MINUTES_CONFLICT)).toBe(1);
-    expect(submitButton(markup)).toContain('disabled=""');
+    expectBlockedSubmit(markup);
   });
 
   it("artists disagreement replaces the unread message when an image read an artist", () => {
@@ -250,7 +267,7 @@ describe("ReviewStep — required sections unread because the images disagree", 
     expect(markup).not.toContain(html(ARTISTS_UNREAD_ERROR));
     expect(blockedNotice(markup)).toContain("<li>Sanatçı listeleri görsellerde birbirini tutmuyor</li>");
     expect(occurrences(markup, ARTISTS_CONFLICT_ERROR)).toBe(1);
-    expect(submitButton(markup)).toContain('disabled=""');
+    expectBlockedSubmit(markup);
   });
 
   it("keeps the unread messages when nothing disagreed, and read sections show no conflict copy", () => {
@@ -284,7 +301,7 @@ describe("ReviewStep — required sections unread because the images disagree", 
     expect(markup).not.toContain(html(TRACKS_UNREAD_NOTE));
     expect(markup).not.toContain(html(GENRE_UNREAD_NOTE));
     expect(markup).not.toContain('data-testid="submit-blocked-notice"');
-    expect(submitButton(markup)).not.toContain('disabled=""');
+    expectOpenSubmit(markup);
   });
 
   it("read tracks and genre show no conflict note", () => {
@@ -297,7 +314,7 @@ describe("ReviewStep — required sections unread because the images disagree", 
 });
 
 describe("ReviewStep — stale tab after a deploy", () => {
-  it("shows the reload notice instead of the submit error and keeps submit disabled", () => {
+  it("shows the reload notice instead of the submit error and keeps submit blocked but focusable", () => {
     const markup = render(draft(), {
       staleDeploy: true,
       submitError: { code: "submit_failed", message: "Gönderim sırasında bağlantı koptu. Tekrar dene." },
@@ -306,12 +323,12 @@ describe("ReviewStep — stale tab after a deploy", () => {
     expect(markup).toContain("Site güncellendi. Devam etmek için sayfayı yenile.");
     expect(markup).toMatch(/<button type="button"[^>]*>Sayfayı yenile<\/button>/);
     expect(markup).not.toContain("bağlantı koptu");
-    expect(submitButton(markup)).toContain('disabled=""');
+    expectBlockedSubmit(markup, "review-stale-deploy");
   });
 
   it("shows no reload notice on a current tab", () => {
     const markup = render(draft());
     expect(markup).not.toContain('data-testid="stale-deploy-notice"');
-    expect(submitButton(markup)).not.toContain('disabled=""');
+    expectOpenSubmit(markup);
   });
 });
