@@ -123,9 +123,9 @@ export function getAppOrigin(): string | null {
 }
 
 /** Varsayılan görsel okuma modeli (`GEMINI_MODEL` ile değiştirilir). */
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 /** Varsayılan yedek model (`GEMINI_FALLBACK_MODEL`; boş değer yedeği kapatır). */
-export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
 /** Varsayılan günlük görsel okuma bütçesi (tüm site, `GEMINI_DAILY_IMAGE_LIMIT`). */
 export const DEFAULT_GEMINI_DAILY_IMAGE_LIMIT = 10_000;
 /** Model adı URL yoluna girer; yalnızca bu karakterler kabul edilir. */

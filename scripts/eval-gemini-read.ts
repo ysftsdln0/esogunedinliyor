@@ -15,8 +15,8 @@
  * - `GEMINI_API_KEY` yalnızca ortamdan okunur; yoksa açıklama yazılıp 0 ile çıkılır.
  * - Kilitli-YANLIŞ ya da fazladan değer (ağır sonuç) varsa çıkış kodu 1.
  *
- * Seçenekler: `--model <ad>` (varsayılan `GEMINI_MODEL` ya da `gemini-3.8-flash`),
- * `--fallback-model <ad>` (varsayılan `GEMINI_FALLBACK_MODEL` ya da `gemini-3.5-flash-lite`; boş
+ * Seçenekler: `--model <ad>` (varsayılan `GEMINI_MODEL` ya da `gemini-3.5-flash-lite`),
+ * `--fallback-model <ad>` (varsayılan `GEMINI_FALLBACK_MODEL` ya da `gemini-3.6-flash`; boş
  * değer yedeği kapatır), `--dir <klasör>`, `--no-fixtures` (yalnızca `--dir` klasörleri).
  * Sonuçlar yanıtı gerçekten veren modele göre ayrı raporlanır.
  */
@@ -31,7 +31,7 @@ import { sanitizeWrappedRead } from "../src/server/wrapped-read-sanitize";
 const FIXTURES_DIR = resolve(process.cwd(), "tests", "fixtures", "ocr");
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 /** Sunucudaki okuma bütçesiyle aynı (`IMAGE_READ_DEADLINE_MS`). */
-const PER_IMAGE_TIMEOUT_MS = 45_000;
+const PER_IMAGE_TIMEOUT_MS = 30_000;
 
 interface Truth {
   topArtists: string[];

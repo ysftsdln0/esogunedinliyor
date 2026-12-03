@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  GEMINI_ENDPOINT, ImageReaderError, MOCK_READ, RESPONSE_JSON_SCHEMA, SYSTEM_INSTRUCTION,
+  GEMINI_ENDPOINT, ImageReaderError, MOCK_READ, PRIMARY_ATTEMPT_TIMEOUT_MS, RESPONSE_JSON_SCHEMA, SYSTEM_INSTRUCTION,
   buildGeminiRequest, createGeminiReader, createMockReader, failureForStatus, isFreeTierQuotaBody,
   mockMinutesFor, parseGeminiResponse, type GeminiWrappedRead,
 } from "@/server/gemini";
@@ -206,6 +206,18 @@ describe("createGeminiReader", () => {
     const outcome = await reader.read(INPUT, new AbortController().signal, { deadlineAt: Date.now() + 45_000 });
     expect(outcome).toEqual({ read: READ, model: "backup-model", fallback: true });
     expect(calls).toHaveLength(2);
+  });
+
+  it("falls back after a 404 for a retired or unknown primary model", async () => {
+    const { fetchImpl, calls } = scriptedFetch([json({ error: { code: 404 } }, 404), json(geminiBody())]);
+    const reader = createGeminiReader({ apiKey: API_KEY, model: "primary-model", fallbackModel: "backup-model", fetchImpl });
+    const outcome = await reader.read(INPUT, new AbortController().signal, { deadlineAt: Date.now() + 30_000 });
+    expect(outcome).toEqual({ read: READ, model: "backup-model", fallback: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("caps the primary attempt at 12 seconds by default", () => {
+    expect(PRIMARY_ATTEMPT_TIMEOUT_MS).toBe(12_000);
   });
 
   it("falls back after a network error", async () => {

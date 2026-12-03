@@ -23,8 +23,8 @@ describe("getGeminiConfig", () => {
     delete process.env.GEMINI_FALLBACK_MODEL;
     expect(getGeminiConfig()).toEqual({
       apiKey: "test-key-NOT-REAL",
-      model: "gemini-3.8-flash",
-      fallbackModel: "gemini-3.5-flash-lite",
+      model: "gemini-3.5-flash-lite",
+      fallbackModel: "gemini-3.6-flash",
       dailyImageLimit: 10_000,
     });
   });

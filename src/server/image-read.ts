@@ -23,7 +23,7 @@ import { sanitizeWrappedRead } from "./wrapped-read-sanitize";
  */
 
 /** Okuyucu çağrısının toplam süre sınırı (birincil + yedek model denemesi dahil). */
-export const IMAGE_READ_DEADLINE_MS = 45_000;
+export const IMAGE_READ_DEADLINE_MS = 30_000;
 /** Süreç başına aynı anda en fazla Gemini çağrısı. */
 export const IMAGE_READ_CONCURRENCY = 8;
 /** Yuva bekleyebilecek en fazla istek ve en uzun bekleme. */

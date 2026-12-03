@@ -16,8 +16,9 @@ import { logError } from "./log";
  *   temizlenir; model metni yalnızca React metni olarak gösterilir.
  * - Hatalar yalnızca neden kodu ve HTTP durumu taşır: yanıt gövdesi, istem, görsel
  *   ya da API anahtarı hiçbir hata mesajına, günlüğe veya olaya girmez.
- * - Model başına en fazla bir deneme. Birincil model 503, 429, 500/502/504, deneme
- *   süresinin dolması ya da ağ hatasıyla düşerse hemen yedek modele geçilir
+ * - Model başına en fazla bir deneme. Birincil model 404 (kaldırılmış ya da bilinmeyen
+ *   model), 429, 5xx, deneme süresinin dolması ya da ağ hatasıyla düşerse hemen yedek
+ *   modele geçilir
  *   (`GEMINI_FALLBACK_MODEL`; 429'dan sonra kısa rastgele bekleme, diğerlerinde
  *   bekleme yok). Birincil deneme en fazla `PRIMARY_ATTEMPT_TIMEOUT_MS` sürer; yedek
  *   kalan bütçeyi alır. Asılı kalan istek bütçenin tamamını yiyemez.
@@ -27,14 +28,14 @@ export const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta
 /** Yanıt için en fazla çıktı belirteci (düşünme dahil). */
 export const GEMINI_MAX_OUTPUT_TOKENS = 4096;
 /** Yedek model varken birincil denemenin en uzun süresi. */
-export const PRIMARY_ATTEMPT_TIMEOUT_MS = 20_000;
+export const PRIMARY_ATTEMPT_TIMEOUT_MS = 12_000;
 /** Yedeğe geçmek için kalması gereken en az süre. */
 const FALLBACK_MIN_REMAINING_MS = 3_000;
 /** 429'dan sonra yedeğe geçmeden önceki kısa rastgele bekleme. */
 const QUOTA_JITTER_MIN_MS = 200;
 const QUOTA_JITTER_MAX_MS = 800;
-/** Yedek modele geçiren HTTP durumları. */
-const FALLBACK_STATUSES = new Set([429, 500, 502, 503, 504]);
+/** Yedek modele geçiren HTTP durumları (404: model kaldırılmış ya da bilinmiyor). */
+const FALLBACK_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
 /** 429 gövdesinden okunacak en fazla bayt (yalnızca ücretsiz katman denetimi için). */
 const MAX_ERROR_BODY_BYTES = 16_384;
 

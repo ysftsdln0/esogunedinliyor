@@ -6,8 +6,11 @@ import {
 } from "@/lib/upload-contract";
 import type { ReadPage, RecognizedCardKind } from "./types";
 
-/** Tek görsel okumasının istemci tarafı süre sınırı (sunucu bütçesi + yükleme süresi). */
-export const READ_REQUEST_TIMEOUT_MS = 75_000;
+/**
+ * Tek görsel okumasının istemci tarafı süre sınırı: sunucu sırasında en fazla 15 sn
+ * bekleme + 30 sn okuma bütçesi.
+ */
+export const READ_REQUEST_TIMEOUT_MS = 45_000;
 
 const ERROR_CODES: ReadonlySet<string> = new Set<ImageReadErrorCode>([
   "upload_closed", "origin_rejected", "server_misconfigured", "rate_limited",
