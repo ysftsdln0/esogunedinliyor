@@ -5,9 +5,9 @@ map $request_method $wrapped_post_key {
 }
 
 # POST-only, per client IP. A whole campus NAT or carrier CGNAT can share one IP.
-# Every student costs at least 7 POSTs: up to 5 image reads (POST /api/gorsel-oku,
-# one per screenshot) and two for the submit (bot challenge + submit). Busy
-# responses and automatic retries add more under overload. This limit (600/min
+# Each student costs up to 7 POSTs: 5 image reads (POST /api/gorsel-oku, one per
+# screenshot) and 2 for the submit (bot challenge + submit). Automatic retries add
+# more, e.g. after busy responses under overload. This limit (600/min
 # sustained, 300-request burst) is only the coarse outer layer. Students behind
 # one NAT IP meet the app's own per-IP image read limits first: 120 reads/min
 # (~24 students/min at 5 images each) and 1000 reads/hour (~200 students/hour).
