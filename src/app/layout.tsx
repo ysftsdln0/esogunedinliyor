@@ -51,12 +51,34 @@ const figtree = Figtree({
   adjustFontFallback: true,
 });
 
+const SHARE_TITLE = `${SITE.name} ${SITE.year} · ESOGÜ ne dinliyor?`;
+
+/**
+ * Bağlantı önizlemesi (WhatsApp, X, Telegram). Görsel `opengraph-image.jpg` dosyasıdır
+ * (`npm run og:image` üretir) ve her sayfaya aynı, genel görsel olarak miras kalır.
+ * `og:url` her sayfada ana sayfadır: kişisel kart bağlantısı (/sen/<token>) paylaşılsa
+ * bile token önizleme etiketlerine yazılmaz.
+ */
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE.url),
   title: {
-    default: `${SITE.name} ${SITE.year} · ESOGÜ ne dinliyor?`,
+    default: SHARE_TITLE,
     template: `%s · ${SITE.name}`,
   },
   description: SITE.description,
+  openGraph: {
+    type: "website",
+    locale: "tr_TR",
+    siteName: SITE.name,
+    url: "/",
+    title: SHARE_TITLE,
+    description: SITE.shareDescription,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SHARE_TITLE,
+    description: SITE.shareDescription,
+  },
 };
 
 export const viewport: Viewport = {
