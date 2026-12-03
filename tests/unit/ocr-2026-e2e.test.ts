@@ -2,12 +2,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createWorker, OEM, type Worker } from "tesseract.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { OCR_LANGS, parseWrappedOcr, type OcrPage } from "@/lib/ocr";
+import { OCR_LANGS, combineParsedPages, parseWrappedOcr, type OcrPage } from "@/lib/ocr";
 import { isCloseNameMatch, recognizeLikeRunOcr, type RecognizedPass } from "./ocr-helpers";
+import { createNodePaddle, loadImageRgba, recordImage } from "./ocr-node-engines";
 
 const FIXTURE_DIR = resolve(process.cwd(), "tests", "fixtures", "ocr");
 const REAL_DIR = resolve(FIXTURE_DIR, "real-2026");
-const REAL_LOCAL_DIR = resolve(REAL_DIR, "local");
+// Sahibin görselleri yerelde local/user/ altında (eski düzen: doğrudan local/)
+const REAL_LOCAL_DIR = existsSync(resolve(REAL_DIR, "local", "user"))
+  ? resolve(REAL_DIR, "local", "user")
+  : resolve(REAL_DIR, "local");
 const LANG_DIR = resolve(process.cwd(), "public", "ocr", "lang");
 
 interface Synthetic2026Manifest {
@@ -194,14 +198,23 @@ describe("real tesseract.js OCR on Spotify Wrapped 2026 layouts", () => {
         }
       }
 
-      const draft = parseWrappedOcr(chosenPages);
-      const expectedTracks = REAL.topSongs.topTracks;
+      // Tarayıcıdaki tam akış (sayfa geçişi + alan kırpmalarının iki motorla yeniden okunması);
+      // değerler harfi harfine karşılaştırılır
+      const paddle = await createNodePaddle();
+      const refined = [];
+      for (const image of REAL_IMAGES) {
+        const rgba = await loadImageRgba(resolve(REAL_LOCAL_DIR, image));
+        const { result } = await recordImage(image, rgba, worker, paddle);
+        refined.push(result.refined);
+      }
+      await paddle.release();
+      const draft = combineParsedPages(refined);
 
+      expect(chosenPages).toHaveLength(REAL_IMAGES.length);
       expect(draft.topArtists.map((a) => a.value)).toEqual(REAL.topArtists.topArtists);
-      expect(draft.topTracks.map((t) => t.title)).toEqual(expectedTracks.map((t) => t.title));
-      expect(
-        expectedTracks.filter((exp, idx) => isCloseNameMatch(draft.topTracks[idx]?.artist, exp.artist)),
-      ).toHaveLength(expectedTracks.length);
+      expect(draft.topTracks.map(({ title, artist }) => ({ title, artist }))).toEqual(
+        REAL.topSongs.topTracks,
+      );
       expect(draft.minutes?.value).toBe(REAL.summary.minutes);
       expect(draft.topGenre?.value).toBe(REAL.summary.topGenre);
       expect(draft.unreadableImages).toEqual([]);

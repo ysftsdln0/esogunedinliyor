@@ -1,0 +1,349 @@
+import { describe, expect, it } from "vitest";
+import type { InkComponent, LineEvidence } from "@/lib/ocr/line-image";
+import {
+  casingRule,
+  classifyGap,
+  dotTest,
+  markTest,
+  mergeLineReadings,
+  type EngineReading,
+  type GlyphBox,
+} from "@/lib/ocr/line-merge";
+
+/**
+ * Elle kurulmuş piksel kanıtıyla birleştirme kuralları. Satır: üst 10, x-yüksekliği 20, taban 40.
+ * Büyük harf/çıkıntı 10–40, küçük harf 20–40, alt uzantı 20–48.
+ */
+
+type Kind = "cap" | "x" | "dotted-x" | "dotted-cap" | "cedilla-x" | "cedilla-cap" | "desc";
+
+interface Spec {
+  ch: string;
+  kind: Kind;
+  /** Harften önceki boşluk (px) */
+  gap: number;
+  width?: number;
+}
+
+function comp(x0: number, y0: number, x1: number, y1: number, neckY: number | null = null): InkComponent {
+  return { x0, y0, x1, y1, area: Math.max(1, (x1 - x0) * (y1 - y0)), neckY };
+}
+
+/** Glif listesinden kanıt ve glif kutuları üretir */
+function layout(specs: readonly Spec[]): { evidence: LineEvidence; glyphs: GlyphBox[] } {
+  const components: InkComponent[] = [];
+  const glyphs: GlyphBox[] = [];
+  let x = 4;
+  for (const spec of specs) {
+    x += spec.gap;
+    const narrow = spec.kind === "dotted-x" || spec.kind === "dotted-cap";
+    const w = spec.width ?? (narrow ? 3 : 14);
+    const x0 = x;
+    const x1 = x + w;
+    switch (spec.kind) {
+      case "cap":
+        components.push(comp(x0, 10, x1, 40));
+        break;
+      case "x":
+        components.push(comp(x0, 20, x1, 40));
+        break;
+      case "desc":
+        components.push(comp(x0, 20, x1, 48));
+        break;
+      case "dotted-x":
+        components.push(comp(x0, 20, x1, 40));
+        components.push(comp(x0, 13, x1, 17));
+        break;
+      case "dotted-cap":
+        components.push(comp(x0, 10, x1, 40));
+        components.push(comp(x0, 3, x1, 7));
+        break;
+      case "cedilla-x":
+        components.push(comp(x0, 20, x1, 40));
+        components.push(comp(x0 + 4, 42, x0 + 9, 47));
+        break;
+      case "cedilla-cap":
+        components.push(comp(x0, 10, x1, 40));
+        components.push(comp(x0 + 4, 42, x0 + 9, 47));
+        break;
+    }
+    glyphs.push({ ch: spec.ch, x0, x1 });
+    x = x1;
+  }
+  return {
+    evidence: { width: x + 8, height: 52, lineBox: { x0: 4, y0: 10, x1: x, y1: 40 }, components },
+    glyphs,
+  };
+}
+
+/** Motor okuması: metindeki boşluk dışı her karakter sırayla bir glif kutusu alır */
+function reading(text: string, glyphs: readonly GlyphBox[], confidence = 95): EngineReading {
+  const chars = [...text].filter((ch) => ch !== " ");
+  if (chars.length !== glyphs.length) throw new Error(`glif sayısı uyuşmuyor: ${text}`);
+  return { text, confidence, glyphs: chars.map((ch, i) => ({ ...glyphs[i], ch })) };
+}
+
+const WORD_GAP = 12;
+const LETTER_GAP = 2;
+
+function word(letters: string, kinds: readonly Kind[], firstGap: number): Spec[] {
+  return [...letters].map((ch, i) => ({ ch, kind: kinds[i], gap: i === 0 ? firstGap : LETTER_GAP }));
+}
+
+describe("mergeLineReadings", () => {
+  it("keeps identical readings at high confidence", () => {
+    const { evidence, glyphs } = layout(word("Jefe", ["cap", "x", "cap", "x"], 0));
+    const merged = mergeLineReadings({
+      tesseract: reading("Jefe", glyphs),
+      paddle: reading("Jefe", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "Jefe", confidence: "high" });
+  });
+
+  it("never reports a single-engine reading as high confidence", () => {
+    const { evidence, glyphs } = layout(word("Jefe", ["cap", "x", "cap", "x"], 0));
+    expect(mergeLineReadings({ tesseract: reading("Jefe", glyphs), paddle: null, evidence })).toMatchObject({
+      text: "Jefe",
+      confidence: "low",
+    });
+    expect(mergeLineReadings({ tesseract: null, paddle: null, evidence })).toMatchObject({
+      text: "",
+      confidence: "low",
+    });
+  });
+
+  it("keeps a space only one engine read when the ink gap is word-sized", () => {
+    const specs = [...word("Lil", ["cap", "dotted-x", "cap"], 0), ...word("Zey", ["cap", "x", "desc"], WORD_GAP)];
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("LilZey", glyphs),
+      paddle: reading("Lil Zey", glyphs),
+      evidence,
+    });
+    expect(merged.text).toBe("Lil Zey");
+    expect(merged.notes).toContain("space-verified@2");
+  });
+
+  it("drops a space when the ink gap is a letter gap", () => {
+    const specs = word("Prens", ["cap", "x", "x", "x", "x"], 0);
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("Prens", glyphs),
+      paddle: reading("Pre ns", glyphs),
+      evidence,
+    });
+    expect(merged.text).toBe("Prens");
+  });
+
+  it("keeps an engine space at low confidence when the gap is neither clearly a word nor a letter gap", () => {
+    // Harf arası 2 px, şüpheli aralık 5 px (satır yüksekliği 30: 0,16 × 30 = 4,8 ile 0,23 × 30 = 6,9 arası)
+    const specs = [...word("ab", ["x", "x"], 0), ...word("cd", ["x", "x"], 5)];
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("ab cd", glyphs),
+      paddle: reading("abcd", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "ab cd", confidence: "low" });
+    expect(merged.notes).toContain("space-uncertain@1");
+  });
+
+  it("resolves a bar dispute with the dot test: dotted short stem is 'i'", () => {
+    const specs = word("Ride", ["cap", "dotted-x", "cap", "x"], 0);
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("Rlde", glyphs),
+      paddle: reading("Ride", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "Ride", confidence: "high" });
+  });
+
+  it("resolves a dotted tall stem to 'İ' (Turkish capital) with pixel evidence", () => {
+    const specs = word("ESKİ", ["cap", "cap", "cap", "dotted-cap"], 0);
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("ESKİ", glyphs),
+      paddle: reading("ESKI", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "ESKİ", confidence: "high" });
+  });
+
+  it("keeps an undotted tall bar dispute (I vs l) at low confidence", () => {
+    const specs = [
+      ...word("Tame", ["cap", "x", "x", "x"], 0),
+      ...word("Impala", ["cap", "x", "desc", "x", "cap", "x"], WORD_GAP),
+    ];
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("Tame lmpala", glyphs),
+      paddle: reading("Tame Impala", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "Tame Impala", confidence: "low" });
+  });
+
+  it("takes the Turkish marked letter when the cedilla is in the pixels", () => {
+    const specs = word("Çay", ["cedilla-cap", "x", "desc"], 0);
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("Çay", glyphs),
+      paddle: reading("Cay", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "Çay", confidence: "high" });
+  });
+
+  it("drops the mark when the pixels show none", () => {
+    const specs = word("Cay", ["cap", "x", "desc"], 0);
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("Çay", glyphs),
+      paddle: reading("Cay", glyphs),
+      evidence,
+    });
+    expect(merged.text).toBe("Cay");
+  });
+
+  it("lets the pixels overrule a letter both engines agree on, at low confidence", () => {
+    const specs = word("Çay", ["cedilla-cap", "x", "desc"], 0);
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("Cay", glyphs),
+      paddle: reading("Cay", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "Çay", confidence: "low" });
+  });
+
+  it("does not overrule agreement when the two engines' glyph boxes disagree about the pixels", () => {
+    const specs = word("Mot", ["cap", "x", "cap"], 0);
+    const { evidence, glyphs } = layout([...specs, { ch: "i", kind: "dotted-x", gap: LETTER_GAP }]);
+    // Tesseract'ın "i" kutusu bir harf sola kaymış (t gövdesinin üstünde): tek kutu çelişki göstermez
+    const shifted = glyphs.map((g, i) => (i === 3 ? { ...g, x0: glyphs[2].x0, x1: glyphs[2].x1 } : g));
+    const merged = mergeLineReadings({
+      tesseract: reading("Moti", shifted),
+      paddle: reading("Moti", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "Moti", confidence: "high" });
+  });
+
+  it("gives no pixel verdict on a bar dispute when the engines' boxes land on different stems", () => {
+    // "r" dar (çubuğa benzer); Tesseract'ın son harf kutusu "r" gövdesine kaymış
+    const specs = (last: Kind) => [
+      ...word("Yar", ["cap", "x", "x"], 0).map((s) => (s.ch === "r" ? { ...s, width: 10 } : s)),
+      { ch: "ı", kind: last, gap: LETTER_GAP, width: 3 },
+    ];
+    for (const [last, text] of [
+      ["x", "Yarı"],
+      ["dotted-x", "Yari"],
+    ] as const) {
+      const { evidence, glyphs } = layout(specs(last));
+      const shifted = glyphs.map((g, i) => (i === 3 ? { ...g, x0: glyphs[2].x0, x1: glyphs[2].x1 } : g));
+      const merged = mergeLineReadings({
+        tesseract: reading("Yarı", shifted),
+        paddle: reading("Yari", glyphs),
+        evidence,
+      });
+      // Karar yok: değer motorlardan birinin harfiyle kalır (iki motorun da okumadığı "l" değil), düşük güvenli
+      expect(merged.confidence, text).toBe("low");
+      expect(merged.text, text).toBe("Yarı");
+    }
+  });
+
+  it("keeps a truncated value verbatim at low confidence", () => {
+    const specs = [
+      ...word("The", ["cap", "cap", "x"], 0),
+      ...word("Win", ["cap", "dotted-x", "x"], WORD_GAP),
+      { ch: ".", kind: "x" as const, gap: LETTER_GAP, width: 3 },
+      { ch: ".", kind: "x" as const, gap: LETTER_GAP, width: 3 },
+      { ch: ".", kind: "x" as const, gap: LETTER_GAP, width: 3 },
+    ];
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("The Win...", glyphs),
+      paddle: reading("The Win...", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "The Win...", confidence: "low" });
+  });
+
+  it("takes a conflicting block from the side with Turkish letters, else Paddle, always low", () => {
+    const specs = word("Gold", ["cap", "x", "cap", "cap"], 0);
+    const { evidence, glyphs } = layout(specs);
+    const merged = mergeLineReadings({
+      tesseract: reading("Gole", glyphs),
+      paddle: reading("Gold", glyphs),
+      evidence,
+    });
+    expect(merged).toMatchObject({ text: "Gold", confidence: "low" });
+  });
+});
+
+describe("pixel tests", () => {
+  it("dotTest finds a separate dot above a narrow stem and the stem height class", () => {
+    const { evidence, glyphs } = layout(word("Kai", ["cap", "x", "dotted-x"], 0));
+    const g = glyphs[2];
+    expect(dotTest(evidence, (g.x0 + g.x1) / 2)).toEqual({ dot: true, tall: false });
+    // Yakında tek boy sınıfı varsa boy kararı verilmez
+    const single = layout(word("Ki", ["cap", "dotted-x"], 0));
+    const s = single.glyphs[1];
+    expect(dotTest(single.evidence, (s.x0 + s.x1) / 2)).toEqual({ dot: true, tall: null });
+  });
+
+  it("dotTest treats a dot bridged to the stem by a thin neck as a dot", () => {
+    const evidence: LineEvidence = {
+      width: 60,
+      height: 52,
+      lineBox: { x0: 4, y0: 10, x1: 40, y1: 40 },
+      components: [comp(4, 10, 18, 40), comp(22, 13, 25, 40, 18)],
+    };
+    expect(dotTest(evidence, 23.5)?.dot).toBe(true);
+  });
+
+  it("markTest sees a cedilla below the baseline and a breve above", () => {
+    const { evidence, glyphs } = layout(word("ça", ["cedilla-x", "x"], 0));
+    expect(markTest(evidence, "c", glyphs[0].x0, glyphs[0].x1)).toBe(true);
+    expect(markTest(evidence, "c", glyphs[1].x0, glyphs[1].x1)).toBe(false);
+  });
+
+  it("classifyGap separates word gaps, letter gaps, and the uncertain middle", () => {
+    expect(classifyGap({ widest: 12, lineHeight: 30, medianGap: 2, bodyHeight: 20 })).toBe("word");
+    expect(classifyGap({ widest: 2, lineHeight: 30, medianGap: 2, bodyHeight: 20 })).toBe("none");
+    expect(classifyGap({ widest: 5, lineHeight: 30, medianGap: 2, bodyHeight: 20 })).toBe("uncertain");
+  });
+});
+
+describe("casingRule", () => {
+  const split = (text: string) => {
+    const chars: string[] = [];
+    const spaceAfter: boolean[] = [];
+    for (const ch of text) {
+      if (ch === " ") {
+        spaceAfter[chars.length - 1] = true;
+        continue;
+      }
+      chars.push(ch);
+      spaceAfter.push(false);
+    }
+    return { chars, spaceAfter };
+  };
+
+  it("a bar after a lowercase letter is 'l'", () => {
+    const { chars, spaceAfter } = split("Bowie AIl");
+    expect(casingRule(chars, spaceAfter, chars.length - 2)).toBe("l");
+  });
+
+  it("a bar starting a word in a title-cased line is 'I'", () => {
+    const { chars, spaceAfter } = split("Risk lt All");
+    expect(casingRule(chars, spaceAfter, 4)).toBe("I");
+  });
+
+  it("a bar in an all-lowercase line is 'l'", () => {
+    const { chars, spaceAfter } = split("muamma lo");
+    expect(casingRule(chars, spaceAfter, 6)).toBe("l");
+  });
+});

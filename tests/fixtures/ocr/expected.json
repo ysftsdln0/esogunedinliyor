@@ -14,11 +14,26 @@
     "file": "tr-top-songs.png",
     "year": 2026,
     "topTracks": [
-      { "title": "Gece Feneri", "artist": "Kuzey Rüzgarı" },
-      { "title": "Yağmur Şarkısı", "artist": "Mavi İstasyon" },
-      { "title": "Çayır Yolu", "artist": "Gölge Atölyesi" },
-      { "title": "Kış Güneşi", "artist": "Sarı Tramvay" },
-      { "title": "Deniz Kıyısı", "artist": "Akşam Vapuru" }
+      {
+        "title": "Gece Feneri",
+        "artist": "Kuzey Rüzgarı"
+      },
+      {
+        "title": "Yağmur Şarkısı",
+        "artist": "Mavi İstasyon"
+      },
+      {
+        "title": "Çayır Yolu",
+        "artist": "Gölge Atölyesi"
+      },
+      {
+        "title": "Kış Güneşi",
+        "artist": "Sarı Tramvay"
+      },
+      {
+        "title": "Deniz Kıyısı",
+        "artist": "Akşam Vapuru"
+      }
     ]
   },
   "trMinutesGenre": {
@@ -38,11 +53,26 @@
       "Quiet Meridian"
     ],
     "topTracks": [
-      { "title": "Midnight Platform", "artist": null },
-      { "title": "Amber Coastline", "artist": null },
-      { "title": "Glass Horizon", "artist": null },
-      { "title": "Copper Rain", "artist": null },
-      { "title": "Paper Boats", "artist": null }
+      {
+        "title": "Midnight Platform",
+        "artist": null
+      },
+      {
+        "title": "Amber Coastline",
+        "artist": null
+      },
+      {
+        "title": "Glass Horizon",
+        "artist": null
+      },
+      {
+        "title": "Copper Rain",
+        "artist": null
+      },
+      {
+        "title": "Paper Boats",
+        "artist": null
+      }
     ],
     "minutes": 34820,
     "topGenre": "Indie Pop"
@@ -58,18 +88,51 @@
   "en2026TopSongs": {
     "file": "en-2026-top-songs.png",
     "topTracks": [
-      { "title": "TIDEWATER", "artist": "Velvet Quarry" },
-      { "title": "LANTERN SEASON", "artist": "Oren Sato" },
-      { "title": "Glass Orchard", "artist": "Juno Marsh, Kite Theory, 9 Lanterns" },
-      { "title": "emberline", "artist": "Lio Brand" },
-      { "title": "Halcyon", "artist": "Oren Sato" }
+      {
+        "title": "TIDEWATER",
+        "artist": "Velvet Quarry"
+      },
+      {
+        "title": "LANTERN SEASON",
+        "artist": "Oren Sato"
+      },
+      {
+        "title": "Glass Orchard",
+        "artist": "Juno Marsh, Kite Theory, 9 Lanterns"
+      },
+      {
+        "title": "emberline",
+        "artist": "Lio Brand"
+      },
+      {
+        "title": "Halcyon",
+        "artist": "Oren Sato"
+      }
     ]
   },
   "en2026TopArtists": {
     "file": "en-2026-top-artists.png",
-    "topArtists": ["Marlow Finch", "Oren Sato", "Velvet Quarry", "Juno Marsh", "Teo Vale"],
-    "cardTopFanPercents": ["2%", "1%", "2%", "4%", "3%"],
-    "cardGlobalFanNumbers": ["4,815,162", "27,450", "193,377", "12,004,519", "768,231"]
+    "topArtists": [
+      "Marlow Finch",
+      "Oren Sato",
+      "Velvet Quarry",
+      "Juno Marsh",
+      "Teo Vale"
+    ],
+    "cardTopFanPercents": [
+      "2%",
+      "1%",
+      "2%",
+      "4%",
+      "3%"
+    ],
+    "cardGlobalFanNumbers": [
+      "4,815,162",
+      "27,450",
+      "193,377",
+      "12,004,519",
+      "768,231"
+    ]
   },
   "enBigBoldMinutes": {
     "file": "en-big-bold-minutes.png",
@@ -78,6 +141,80 @@
   },
   "enPanelTopArtists": {
     "file": "en-panel-top-artists.png",
-    "topArtists": ["Kanye West", "Jefe", "Yung Ouzo", "Drake", "Motive"]
+    "topArtists": [
+      "Kanye West",
+      "Jefe",
+      "Yung Ouzo",
+      "Drake",
+      "Motive"
+    ]
+  },
+  "trSingleArtist": {
+    "file": "tr-single-artist.png",
+    "topArtists": [
+      "Deniz Yıldızı"
+    ]
+  },
+  "trSingleSong": {
+    "file": "tr-single-song.png",
+    "topTracks": [
+      {
+        "title": "Işıklı Sokak",
+        "artist": "Gölge Atölyesi"
+      }
+    ]
+  },
+  "trTopAlbums": {
+    "file": "tr-top-albums.png",
+    "albums": [
+      "Kırık Pusula",
+      "Mavi Saat",
+      "Uzun Yol",
+      "Kış Defteri",
+      "Son Vapur"
+    ]
+  },
+  "trForArtists": {
+    "file": "tr-for-artists.png",
+    "stats": [
+      "13,3 Mn",
+      "304 Mn",
+      "180"
+    ]
+  },
+  "trInappSummary": {
+    "file": "tr-inapp-summary.png",
+    "topArtists": [
+      "NİSAN",
+      "Kırık Saat",
+      "OKYANUS",
+      "Deniz Yıldızı",
+      "Ayaz"
+    ],
+    "topTracks": [
+      {
+        "title": "Gece Treni",
+        "artist": null
+      },
+      {
+        "title": "YOL!",
+        "artist": null
+      },
+      {
+        "title": "Şimdi Değil",
+        "artist": null
+      },
+      {
+        "title": "Çınar",
+        "artist": null
+      },
+      {
+        "title": "Son Bahar",
+        "artist": null
+      }
+    ],
+    "minutesText": "27.418",
+    "minutes": 27418,
+    "topGenre": "Türkçe Rock"
   }
 }

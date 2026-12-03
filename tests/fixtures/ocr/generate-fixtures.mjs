@@ -426,6 +426,153 @@ function renderPanelTopArtists() {
   </body></html>`;
 }
 
+// Tek sanatçı kartı (TR): başlık tekil, ad büyük, altında hayran istatistikleri
+function renderTrSingleArtist() {
+  const name = EXPECTED.trSingleArtist.topArtists[0];
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: linear-gradient(160deg, #3B0D2E, #120914); color: #FFFFFF; position: relative; }
+    .k { position: absolute; top: 260px; left: 0; width: 1080px; text-align: center; font-size: 52px; font-weight: 800; }
+    .photo { position: absolute; top: 420px; left: 290px; width: 500px; height: 500px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #F59E0B, #7C2D12 70%); }
+    .n { position: absolute; top: 1010px; left: 0; width: 1080px; text-align: center; font-size: 96px; font-weight: 900; }
+    .s1 { position: absolute; top: 1220px; left: 0; width: 1080px; text-align: center; font-size: 40px; font-weight: 600; }
+    .s2 { position: absolute; top: 1300px; left: 0; width: 1080px; text-align: center; font-size: 40px; font-weight: 600; }
+    footer { position: absolute; bottom: 90px; left: 0; width: 1080px; text-align: center; font-size: 34px; font-weight: 700; }
+  </style></head>
+  <body>
+    <div class="k">En Çok Dinlediğim Sanatçı</div>
+    <div class="photo"></div>
+    <div class="n">${escapeHtml(name)}</div>
+    <div class="s1">En sadık hayranlarının %1'indesin</div>
+    <div class="s2">Global hayran sıralaması: 4.812</div>
+    <footer>SPOTIFY.COM/WRAPPED</footer>
+  </body></html>`;
+}
+
+// Tek şarkı kartı (TR): başlık, şarkı adı, sanatçı, toplam çalma sayısı
+function renderTrSingleSong() {
+  const track = EXPECTED.trSingleSong.topTracks[0];
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: linear-gradient(160deg, #0B2A4A, #071423); color: #FFFFFF; position: relative; }
+    .k { position: absolute; top: 260px; left: 0; width: 1080px; text-align: center; font-size: 52px; font-weight: 800; }
+    .cover { position: absolute; top: 400px; left: 290px; width: 500px; height: 500px; background: linear-gradient(45deg, #22D3EE, #1E3A8A); }
+    .t { position: absolute; top: 990px; left: 0; width: 1080px; text-align: center; font-size: 88px; font-weight: 900; }
+    .a { position: absolute; top: 1110px; left: 0; width: 1080px; text-align: center; font-size: 48px; font-weight: 600; }
+    .c { position: absolute; top: 1300px; left: 0; width: 1080px; text-align: center; font-size: 40px; font-weight: 600; }
+    .cn { position: absolute; top: 1360px; left: 0; width: 1080px; text-align: center; font-size: 72px; font-weight: 900; }
+    footer { position: absolute; bottom: 90px; left: 0; width: 1080px; text-align: center; font-size: 34px; font-weight: 700; }
+  </style></head>
+  <body>
+    <div class="k">En Çok Dinlediğim Şarkı</div>
+    <div class="cover"></div>
+    <div class="t">${escapeHtml(track.title)}</div>
+    <div class="a">${escapeHtml(track.artist)}</div>
+    <div class="c">Toplam Çalma Sayısı</div>
+    <div class="cn">312</div>
+    <footer>SPOTIFY.COM/WRAPPED</footer>
+  </body></html>`;
+}
+
+// Albüm listesi (TR): değer üretmemeli
+function renderTrTopAlbums() {
+  const rows = EXPECTED.trTopAlbums.albums
+    .map((name, idx) => `<div class="r"><span class="rk">${idx + 1}</span><span class="cv"></span>${escapeHtml(name)}</div>`)
+    .join("\n");
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: #1A1A2E; color: #FFFFFF; position: relative; }
+    .k { position: absolute; top: 300px; left: 90px; font-size: 64px; font-weight: 800; }
+    .l { position: absolute; top: 520px; left: 90px; }
+    .r { display: flex; align-items: center; font-size: 56px; font-weight: 800; height: 190px; }
+    .rk { width: 80px; }
+    .cv { width: 150px; height: 150px; margin-right: 40px; background: linear-gradient(45deg, #E11D48, #F97316); }
+    footer { position: absolute; bottom: 90px; left: 90px; font-size: 34px; font-weight: 700; }
+  </style></head>
+  <body>
+    <div class="k">En Çok Dinlediğim Albümler</div>
+    <div class="l">${rows}</div>
+    <footer>SPOTIFY.COM/WRAPPED</footer>
+  </body></html>`;
+}
+
+// Spotify for Artists istatistik kartı (TR): değer üretmemeli
+function renderTrForArtists() {
+  const [listeners, hours, countries] = EXPECTED.trForArtists.stats;
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: #0F0F0F; color: #FFFFFF; position: relative; }
+    .k { position: absolute; top: 280px; left: 90px; font-size: 60px; font-weight: 800; width: 900px; }
+    .g { position: absolute; top: 640px; left: 90px; display: grid; grid-template-columns: 450px 450px; row-gap: 120px; }
+    .v { font-size: 96px; font-weight: 900; }
+    .lb { font-size: 44px; font-weight: 600; color: #B3B3B3; }
+    footer { position: absolute; bottom: 90px; left: 90px; font-size: 40px; font-weight: 800; }
+  </style></head>
+  <body>
+    <div class="k">Dinleyicilerimle geçen bir yıl</div>
+    <div class="g">
+      <div><div class="v">${escapeHtml(listeners)}</div><div class="lb">Dinleyici</div></div>
+      <div><div class="v">${escapeHtml(hours)}</div><div class="lb">Saat</div></div>
+      <div><div class="v">${escapeHtml(countries)}</div><div class="lb">Ülke</div></div>
+    </div>
+    <footer>Spotify for Artists</footer>
+  </body></html>`;
+}
+
+// Uygulama içi özet (TR): durum çubuğu, kaplama düğmeleri, iki satıra kayan sütun etiketi,
+// "." binlik ayraçlı dakika, sağ kenarda kesik komşu kart
+function renderTrInappSummary() {
+  const data = EXPECTED.trInappSummary;
+  const artists = data.topArtists.map((name, idx) => `<div class="i">${idx + 1} ${escapeHtml(name)}</div>`).join("\n");
+  const songs = data.topTracks.map((track, idx) => `<div class="i">${idx + 1} ${escapeHtml(track.title)}</div>`).join("\n");
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: #121212; color: #FFFFFF; position: relative; }
+    .status { position: absolute; top: 40px; left: 110px; font-size: 34px; font-weight: 700; }
+    .net { position: absolute; top: 40px; right: 120px; font-size: 32px; font-weight: 700; }
+    .back { position: absolute; top: 250px; left: 60px; font-size: 44px; font-weight: 700; }
+    .card { position: absolute; top: 380px; left: 60px; width: 760px; height: 1300px; border-radius: 20px;
+      background: #262626; padding: 60px 40px; }
+    .art { height: 420px; margin: 0 -10px 70px; border-radius: 4px;
+      background: radial-gradient(ellipse at 30% 40%, #22D3EE 0%, #7C3AED 35%, #F97316 60%, #1F1F1F 80%); }
+    .grid { display: grid; grid-template-columns: 330px 330px; column-gap: 40px; row-gap: 60px; color: #F4A8A0; }
+    .h { font-size: 24px; font-weight: 500; margin-bottom: 14px; width: 220px; }
+    .h.wide { width: 330px; }
+    .i { font-size: 30px; font-weight: 800; line-height: 1.4; }
+    .m { font-size: 52px; font-weight: 900; }
+    .next { position: absolute; top: 380px; left: 860px; width: 400px; height: 620px; border-radius: 20px;
+      background: radial-gradient(ellipse at 40% 30%, #F43F5E, #0EA5E9 55%, #111827 80%); padding: 260px 20px; font-size: 64px; font-weight: 900; color: #F4A8A0; }
+    .next2 { position: absolute; top: 1040px; left: 860px; width: 400px; height: 640px; border-radius: 20px;
+      background: radial-gradient(ellipse at 40% 30%, #84CC16, #7C3AED 55%, #111827 80%); padding: 260px 20px; font-size: 64px; font-weight: 900; color: #D9F99D; }
+    .foot { position: absolute; top: 1720px; left: 60px; font-size: 30px; font-weight: 700; }
+    .other { position: absolute; top: 1720px; left: 860px; font-size: 30px; font-weight: 700; white-space: nowrap; }
+  </style></head>
+  <body>
+    <div class="status">02:03</div>
+    <div class="net">5G 62</div>
+    <div class="back">Özetine tekrar göz at</div>
+    <div class="card">
+      <div class="art"></div>
+      <div class="grid">
+        <div><div class="h">En Çok Dinlenen Sanatçılar</div>${artists}</div>
+        <div><div class="h wide">En Çok Dinlenen Şarkılar</div>${songs}</div>
+        <div><div class="h">Dinlenen Dakika</div><div class="m">${escapeHtml(data.minutesText)}</div></div>
+        <div><div class="h wide">En Çok Dinlenen Tür</div><div class="m">${escapeHtml(data.topGenre)}</div></div>
+      </div>
+    </div>
+    <div class="next">Gizli</div>
+    <div class="next2">Dinlenen</div>
+    <div class="foot">Kısa özetin</div>
+    <div class="other">Diğer hikaye</div>
+  </body></html>`;
+}
+
 const FIXTURES = [
   { file: EXPECTED.trTopArtists.file, html: renderTrTopArtists() },
   { file: EXPECTED.trTopSongs.file, html: renderTrTopSongs() },
@@ -437,6 +584,11 @@ const FIXTURES = [
   { file: EXPECTED.en2026TopArtists.file, html: render2026TopArtists() },
   { file: EXPECTED.enBigBoldMinutes.file, html: renderBigBoldMinutes() },
   { file: EXPECTED.enPanelTopArtists.file, html: renderPanelTopArtists() },
+  { file: EXPECTED.trSingleArtist.file, html: renderTrSingleArtist() },
+  { file: EXPECTED.trSingleSong.file, html: renderTrSingleSong() },
+  { file: EXPECTED.trTopAlbums.file, html: renderTrTopAlbums() },
+  { file: EXPECTED.trForArtists.file, html: renderTrForArtists() },
+  { file: EXPECTED.trInappSummary.file, html: renderTrInappSummary() },
 ];
 
 // İsteğe bağlı dosya adı argümanları yalnız o fikstürleri yeniden üretir:

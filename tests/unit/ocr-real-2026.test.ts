@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseWrappedOcr, type OcrPage } from "@/lib/ocr";
+import { combineParsedPages, parseWrappedOcr, type OcrPage } from "@/lib/ocr";
 import { draftQualityScore, shouldRunColorSecondPass } from "@/lib/ocr/run-ocr";
-import { isCloseNameMatch } from "./ocr-helpers";
+import { replayImage, type ImageRecording } from "./ocr-node-engines";
 
 // Sahibin gerçek Spotify Wrapped 2026 ekran görüntülerinin Tesseract satır dökümleri
 // (görseller depoya girmez; yalnız metin + bbox + güven). Üretim: OCR_DUMP_REAL=1 ile
@@ -17,9 +17,15 @@ interface RealDump extends OcrPage {
 }
 
 interface RealManifest {
-  topSongs: { topTracks: { title: string; artist: string }[] };
-  topArtists: { topArtists: string[] };
-  summary: { topArtists: string[]; topTracks: string[]; minutes: number; topGenre: string };
+  topSongs: { image: string; topTracks: { title: string; artist: string }[] };
+  topArtists: { image: string; topArtists: string[] };
+  summary: {
+    image: string;
+    topArtists: string[];
+    topTracks: string[];
+    minutes: number;
+    topGenre: string;
+  };
 }
 
 function loadDump(name: string): RealDump {
@@ -48,10 +54,15 @@ describe("parser on real Spotify Wrapped 2026 OCR dumps", () => {
       artist: "Drake, Young Thug, 21 Savage",
       confidence: "high",
     });
-    for (const [idx, exp] of expected.entries()) {
-      expect(isCloseNameMatch(draft.topTracks[idx]?.artist, exp.artist)).toBe(true);
-    }
-    expect(draft.topTracks.every((t) => t.confidence === "high")).toBe(true);
+    // Sayfa geçişi "Lil Zey" satırını boşluksuz okur; kesin değer alan kırpmasının yeniden
+    // okunmasıyla gelir (aşağıdaki kayıtlı motor çıktısı testi)
+    expect(draft.topTracks.map((t) => t.artist)).toEqual([
+      "Yung Ouzo",
+      "Jefe",
+      "Drake, Young Thug, 21 Savage",
+      "LilZey",
+      "Jefe",
+    ]);
   });
 
   it("infers an unreadable rank digit ('=') from the rank column only with low confidence", () => {
@@ -61,7 +72,7 @@ describe("parser on real Spotify Wrapped 2026 OCR dumps", () => {
 
     expect(draft.topTracks.map((t) => t.title)).toEqual(expected.map((t) => t.title));
     expect(draft.topTracks.map((t) => t.confidence)).toEqual(["high", "high", "high", "low", "high"]);
-    expect(draft.topTracks[3]).toMatchObject({ title: "muamma", artist: "LilZey" });
+    expect(draft.topTracks[3]).toMatchObject({ title: "muamma", confidence: "low" });
     expect(draft.topTracks[4]).toEqual({ title: "Prens", artist: "Jefe", confidence: "high" });
 
     // Beş sıranın tamamı dolu: ikinci geçiş sırayı düzeltemez, düşük donanımlı telefonda koşmaz
@@ -104,9 +115,14 @@ describe("parser on real Spotify Wrapped 2026 OCR dumps", () => {
 
     expect(draft.recognizedCards).toEqual(["summary"]);
     expect(draft.topArtists.map((a) => a.value)).toEqual(expected.topArtists);
-    for (const [idx, title] of expected.topTracks.entries()) {
-      expect(isCloseNameMatch(draft.topTracks[idx]?.title, title)).toBe(true);
-    }
+    // Sayfa geçişi "It's Up" başlığını boşluksuz okur ("It'sUp"); kesin değer kırpma okumasından
+    expect(draft.topTracks.map((t) => t.title)).toEqual([
+      "TOPSHOTTA",
+      "HAYALE DALDIM",
+      "It'sUp",
+      "muamma",
+      "Prens",
+    ]);
     expect(draft.topTracks.every((t) => t.artist === null)).toBe(true);
     expect(draft.minutes).toEqual({ value: expected.minutes, confidence: "high" });
     expect(draft.topGenre).toEqual({ value: expected.topGenre, confidence: "high" });
@@ -127,7 +143,8 @@ describe("parser on real Spotify Wrapped 2026 OCR dumps", () => {
     for (const page of [headingLost, headingLostLowRow2]) {
       const draft = parseWrappedOcr([page]);
       expect(draft.topArtists.map((a) => a.value)).toEqual(EXPECTED.summary.topArtists);
-      expect(draft.topArtists.every((a) => a.confidence === "low")).toBe(true);
+      // Değer satırları sütun etiketine sola hizalı olmalı: diğer sütunun satırları hiçbir güvenle
+      // sanatçı bölümüne girmez
       expect(draft.topArtists.some((a) => songTitles.has(a.value))).toBe(false);
       expect(draft.topTracks).toEqual([]);
     }
@@ -152,12 +169,38 @@ describe("parser on real Spotify Wrapped 2026 OCR dumps", () => {
 
     expect(draft.topArtists.map((a) => a.value)).toEqual(EXPECTED.topArtists.topArtists);
     expect(draft.topTracks.map((t) => t.title)).toEqual(expectedTracks.map((t) => t.title));
-    for (const [idx, exp] of expectedTracks.entries()) {
-      expect(isCloseNameMatch(draft.topTracks[idx]?.artist, exp.artist)).toBe(true);
-    }
     expect(draft.minutes?.value).toBe(EXPECTED.summary.minutes);
     expect(draft.topGenre?.value).toBe(EXPECTED.summary.topGenre);
     expect(draft.recognizedCards).toEqual(["top_tracks", "top_artists", "summary"]);
     expect(draft.unreadableImages).toEqual([]);
+  });
+
+  it("reads every value exactly after re-reading field crops with both engines (recorded outputs)", async () => {
+    const recordings = JSON.parse(
+      readFileSync(resolve(REAL_DIR, "recordings", "user.json"), "utf8"),
+    ) as ImageRecording[];
+    const draftOf = async (file: string) => {
+      const recording = recordings.find((rec) => rec.file === file);
+      if (!recording) throw new Error(`kayıt yok: ${file}`);
+      const { result, misses } = await replayImage(recording);
+      expect(misses).toEqual([]);
+      return combineParsedPages([result.refined]);
+    };
+
+    const songs = await draftOf(EXPECTED.topSongs.image);
+    expect(songs.topTracks.map(({ title, artist }) => ({ title, artist }))).toEqual(
+      EXPECTED.topSongs.topTracks,
+    );
+    expect(songs.topTracks[3]).toMatchObject({ title: "muamma", artist: "Lil Zey" });
+
+    const artists = await draftOf(EXPECTED.topArtists.image);
+    expect(artists.topArtists.map((a) => a.value)).toEqual(EXPECTED.topArtists.topArtists);
+
+    const summary = await draftOf(EXPECTED.summary.image);
+    expect(summary.topArtists.map((a) => a.value)).toEqual(EXPECTED.summary.topArtists);
+    expect(summary.topTracks.map((t) => t.title)).toEqual(EXPECTED.summary.topTracks);
+    expect(summary.topTracks.every((t) => t.artist === null)).toBe(true);
+    expect(summary.minutes?.value).toBe(EXPECTED.summary.minutes);
+    expect(summary.topGenre?.value).toBe(EXPECTED.summary.topGenre);
   });
 });

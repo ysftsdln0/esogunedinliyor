@@ -1,0 +1,8 @@
+[
+  {"file":"webrazzi-top-songs.png","lang":"en","card":"top_tracks",
+   "topTracks":[{"title":"Call It In","artist":"Editors"},{"title":"Heart","artist":"Pet Shop Boys"},{"title":"Dracula","artist":"Tame Impala"},{"title":"Gold","artist":"Spandau Ballet"},{"title":"Changing of the Seasons","artist":"Two Door Cinema Club"}]},
+  {"file":"webrazzi-top-artists.png","lang":"en","card":"top_artists",
+   "topArtists":["Oasis","Pet Shop Boys","David Bowie","Fontaines D.C.","New Order"]},
+  {"file":"webrazzi-top-genres.png","lang":"en","card":"top_genre","topGenre":"Britpop"},
+  {"file":"webrazzi-top-albums.png","lang":"en","card":"none","topArtists":[],"topTracks":[],"minutes":null,"topGenre":null}
+]
