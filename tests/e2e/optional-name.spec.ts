@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page, type Response } from "./fixtures";
+import { MOCK_READ_ARTISTS, fillUnreadTrackArtists, readMockSummary } from "./upload-helpers";
 
 /**
  * İsteğe bağlı ad / soyad: yükleme formunda girilir, yalnızca yönetici panelinde
@@ -24,15 +25,12 @@ async function chooseFaculty(page: Page) {
   await department.selectOption("kimya");
 }
 
-async function startManualEntry(page: Page) {
-  await page.getByRole("button", { name: "Elle gireceğim" }).click();
-  await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
-}
-
-/** Kontrol ekranında tek sanatçılık benzersiz bir Wrapped gönderir; kart yolunu döner. */
-async function submitManualWrapped(page: Page, artist: string, minutes: string) {
-  await page.getByLabel("1. sanatçı", { exact: true }).fill(artist);
-  await page.locator("#review-minutes").fill(minutes);
+/**
+ * Kontrol ekranında, sahte okumada boş kalan şarkı sanatçılarını `tag` ile doldurup
+ * benzersiz bir Wrapped gönderir; kart yolunu döner.
+ */
+async function submitReadWrapped(page: Page, tag: string) {
+  await fillUnreadTrackArtists(page, tag);
   await page.locator("#kvkk-consent").check();
   await expect(page.getByTestId("bot-check")).toHaveAttribute("data-state", "verified", { timeout: 15_000 });
   await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
@@ -89,11 +87,11 @@ test.describe("isteğe bağlı ad soyad", () => {
     await lastName.fill(LAST_NAME);
     await page.getByRole("button", { name: "Devam et" }).click();
 
-    await startManualEntry(page);
+    await readMockSummary(page);
     // Kontrol ekranında ad / soyad düzenlenebilir olarak görünür.
     await expect(page.locator("#review-firstName")).toHaveValue(`  ${FIRST_NAME} `);
     await expect(page.locator("#review-lastName")).toHaveValue(LAST_NAME);
-    const cardPath = await submitManualWrapped(page, "E2E İsimli Grup", "16180");
+    const cardPath = await submitReadWrapped(page, "E2E İsimli Grup");
 
     // Başarı ekranındaki kart ve paylaşım kartı DOM'u isim içermez.
     await expect(page.getByTestId("submitted-card")).toBeVisible();
@@ -106,7 +104,7 @@ test.describe("isteğe bağlı ad soyad", () => {
     // Kart sayfası: görünen metin, HTML ve RSC yükü (paylaşım kartı aynı veriden çizilir).
     await page.goto(cardPath);
     await expect(page.getByRole("region", { name: "Kişisel ESOGÜ Wrapped kartın" })).toBeVisible();
-    await expect(page.getByText("E2E İsimli Grup").first()).toBeVisible();
+    await expect(page.getByText(MOCK_READ_ARTISTS[0]).first()).toBeVisible();
     expect(await page.content()).not.toMatch(NAME_PATTERN);
     const headerSets: Record<string, string>[] = [{}, { RSC: "1" }];
     for (const headers of headerSets) {
@@ -129,8 +127,8 @@ test.describe("isteğe bağlı ad soyad", () => {
     await page.goto("/yukle");
     await chooseFaculty(page);
     await page.getByRole("button", { name: "Devam et" }).click();
-    await startManualEntry(page);
-    await submitManualWrapped(page, "E2E İsimsiz Grup", "14142");
+    await readMockSummary(page);
+    await submitReadWrapped(page, "E2E İsimsiz Grup");
     await context.close();
   });
 

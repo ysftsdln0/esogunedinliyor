@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 import { PERSONAL_CARD_PATH } from "./reveal-fixture";
+import { readMockSummary } from "./upload-helpers";
 
 const WIDTHS = [320, 360, 375, 390, 414, 768, 1024] as const;
 
@@ -107,6 +108,8 @@ test.describe("yatay taşma yok", () => {
         viewport: { width, height: 800 },
         isMobile: width < 768,
         hasTouch: width < 768,
+        // Görsel okuma isteği istemci IP'si ister (Nginx'in yazdığı başlık taklit edilir).
+        extraHTTPHeaders: { "x-real-ip": "203.0.113.95" },
       });
       const page = await context.newPage();
 
@@ -140,10 +143,8 @@ test.describe("yatay taşma yok", () => {
       await expect(page.getByTestId("wrapped-card-guide")).toBeVisible();
       await expectNoHorizontalOverflow(page, "/yukle adım 2");
 
-      await page.getByRole("button", { name: "Elle gireceğim" }).click();
-      await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible();
-      await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
-      await page.getByRole("button", { name: "+ Şarkı ekle" }).click();
+      // Sahte okuyucu 5 sanatçı ve 5 şarkı okur: dolu kontrol ekranı da taşmamalı.
+      await readMockSummary(page);
       await expect(page.locator("#review-firstName")).toHaveValue("Ç".repeat(50));
       await expectNoHorizontalOverflow(page, "/yukle adım 3");
 
