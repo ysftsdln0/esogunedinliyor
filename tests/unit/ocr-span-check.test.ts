@@ -336,12 +336,16 @@ describe("tall ink in the span chain", () => {
     expect(checkTextSpan(xLine([paren(28)]))).toMatchObject({ complete: false, unexplained: 1 });
   });
 
-  it("ink taller than the cap (3 × the x-only cap estimate) or touching the probe's top/bottom is a cover, not text", () => {
-    // x-only okumada harf boyu tahmini 20 × 1,45 = 29; sınır 87 px
-    expect(checkTextSpan(xLine([paren(86, -20, 70)])).complete).toBe(true);
-    expect(checkTextSpan(xLine([paren(86, -28, 50)])).complete).toBe(true);
+  it("ink taller than the cap (3 × the x-only cap estimate) or touching the probe's top/bottom is not text but blocks the span within a chain gap (J6)", () => {
+    // x-only okumada harf boyu tahmini 20 × 1,45 = 29; sınır 87 px. Zincire bir aralık yakınındaki
+    // mürekkep kaynaşmış bir harf içerebilir: açıklık kanıtlanamaz
+    expect(checkTextSpan(xLine([paren(86, -20, 70)]))).toMatchObject({ complete: false, unexplained: 0, foreignInk: true });
+    expect(checkTextSpan(xLine([paren(86, -28, 50)]))).toMatchObject({ complete: false, unexplained: 0, foreignInk: true });
+    // Bir zincir aralığından (20 px) uzaktaki kapak açıklığı etkilemez
+    expect(checkTextSpan(xLine([paren(130, -20, 70)]))).toMatchObject({ complete: true, foreignInk: false });
+    expect(checkTextSpan(xLine([paren(130, -28, 50)]))).toMatchObject({ complete: true, foreignInk: false });
     // Satır bandının ortasını kesmeyen mürekkep (komşu satırın harfi) zincire girmez
-    expect(checkTextSpan(xLine([paren(86, -20, 26)])).complete).toBe(true);
+    expect(checkTextSpan(xLine([paren(86, -20, 26)]))).toMatchObject({ complete: true, foreignInk: false });
   });
 
   it("on an x-only line the cap height is estimated as 1,45 × x-height: a 70 px bracket (3,5 × the line box) is still text", () => {

@@ -383,17 +383,19 @@ function boxGap(a: InkComponent, b: InkComponent): number {
 }
 
 /**
- * Küçük mürekkep başka satırın glifine mi ait? Tamamı `top`un üstünde kalan nokta boyundan büyük bir
- * bileşene `OTHER_ROW_TOUCH_RATIO` × harf boyundan yakınsa ve kendi gövdesine (`own`) o gliften daha
- * yakın değilse (üst satırın alt uzantısı, çengeli, noktası). Gövdesine daha yakın işaret bu satırındır:
- * sıkı satır aralığında üst satırın alt uzantısı "İ" noktasının çaprazında birkaç piksel ötede kalabilir.
+ * Küçük mürekkep başka satırın glifine mi ait? Tamamı `edge`in üstünde (`above`: üst satır) ya da altında
+ * (`below`: alt satır) kalan nokta boyundan büyük bir bileşene `OTHER_ROW_TOUCH_RATIO` × harf boyundan
+ * yakınsa ve kendi gövdesine (`own`) o gliften daha yakın değilse (üst satırın alt uzantısı, çengeli, virgülü;
+ * alt satırın "İ" noktası, şapkası). Gövdesine daha yakın işaret bu satırındır: sıkı satır aralığında üst
+ * satırın alt uzantısı "İ" noktasının çaprazında birkaç piksel ötede kalabilir.
  */
 function belongsToOtherRow(
   c: InkComponent,
   own: InkComponent | null,
   comps: readonly InkComponent[],
-  top: number,
+  edge: number,
   span: number,
+  side: "above" | "below" = "above",
 ): boolean {
   const ownGap = own === null ? Number.POSITIVE_INFINITY : boxGap(c, own);
   return comps.some(
@@ -401,7 +403,7 @@ function belongsToOtherRow(
       g !== c &&
       g !== own &&
       g.y1 - g.y0 > span * DOT_MAX_HEIGHT_RATIO &&
-      g.y1 <= top + 1 &&
+      (side === "above" ? g.y1 <= edge + 1 : g.y0 >= edge - 1) &&
       boxGap(c, g) <= span * OTHER_ROW_TOUCH_RATIO &&
       boxGap(c, g) <= ownGap,
   );
@@ -542,6 +544,11 @@ export interface MarkResult {
    * denetlenir (`contradictsAt`).
    */
   attached?: boolean;
+  /**
+   * İşaret olabilecek ama işaret sayılmayan mürekkep var (kesilmiş, başka satırın glifine yakın ya da
+   * işaret bölgesine inen başka satır mürekkebi): taban harfi onunla kanıtlanamaz (J6).
+   */
+  possible?: boolean;
 }
 
 /**
@@ -582,37 +589,47 @@ export function markTest(evidence: LineEvidence, base: string, x0: number, x1: n
   const baseline = metrics.baselineAt(centerX(body));
   const lower = base.toLowerCase();
   const isUpper = base !== lower;
+  const pool = markPool(evidence);
 
   if (lower === "c" || lower === "s") {
     // Gövde tek harften geniş (bitişik harf öbeği, ör. "sy"): taban çizgisinin altındaki mürekkep
     // komşu harfin alt uzantısı olabilir; çengel bu harfe yüklenemez, karar verilmez
     if (isFusedBody(body, isUpper, scale?.classes ?? null)) return none;
     if (body.y1 > baseline + span * 0.12) return { present: true, certain: true, body, attached: true };
-    const below = textComponents(evidence).some(
-      (c) =>
-        c !== body &&
-        c.y0 >= body.y1 - 1 &&
-        c.y0 - body.y1 <= bodyH * 0.5 &&
-        overlapX(c, body.x0, body.x1) > 0,
-    );
-    if (below) return { present: true, certain: true, body };
+    // Ayrı çengel: kesilmemiş ve alt satırın glifine (ör. "İ" noktası) ait olmayan mürekkep (J6)
+    const minArea = Math.max(2, (lineH * lineH) / 400);
+    let possibleBelow = false;
+    for (const c of pool.comps) {
+      if (c === body || c.area < minArea || c.y1 - c.y0 >= lineH * 1.6) continue;
+      if (!(c.y0 >= body.y1 - 1 && c.y0 - body.y1 <= bodyH * 0.5 && overlapX(c, body.x0, body.x1) > 0)) continue;
+      if (!pool.clipped(c) && !belongsToOtherRow(c, body, pool.comps, body.y1, span, "below")) {
+        return { present: true, certain: true, body };
+      }
+      possibleBelow = true;
+    }
     const certain =
+      !possibleBelow &&
       scale !== null &&
       body.y1 <= baseline + span * 0.08 &&
       evidence.height - body.y1 >= span * 0.2;
-    return { present: false, certain, body };
+    return { present: false, certain, body, possible: possibleBelow };
   }
 
-  const allComps = evidence.components.filter((c) => c.area >= 2);
-  const above = allComps.some(
-    (c) =>
-      c !== body &&
-      c.y1 <= body.y0 + 1 &&
-      body.y0 - c.y1 <= bodyH * 0.8 &&
-      c.y1 - c.y0 <= bodyH * 0.6 &&
-      overlapX(c, body.x0, body.x1) > 0,
-  );
-  if (above) return { present: true, certain: true, body };
+  // Üst işaret: kesilmemiş ve üst satırın glifine ait olmayan küçük mürekkep (J6). Tamamı gövdenin üstünde
+  // kalıp işaret bölgesine inen büyük mürekkep (üst satırın alt uzantısı) gerçek işareti örtebilir: olası
+  let possible = false;
+  for (const c of pool.comps) {
+    if (c === body || c.area < 2 || overlapX(c, body.x0, body.x1) <= 0) continue;
+    if (!(c.y1 <= body.y0 + 1 && body.y0 - c.y1 <= bodyH * 0.8)) continue;
+    if (c.y1 - c.y0 > bodyH * 0.6) {
+      possible = true;
+      continue;
+    }
+    if (!pool.clipped(c) && !belongsToOtherRow(c, body, pool.comps, body.y0, span)) {
+      return { present: true, certain: true, body };
+    }
+    possible = true;
+  }
   // İşaret gövdeye kaynamışsa gövde kendi boy sınıfından uzun görünür; o zaman "yok" kesin değildir
   let certain = false;
   if (scale !== null) {
@@ -622,9 +639,9 @@ export function markTest(evidence: LineEvidence, base: string, x0: number, x1: n
       ? h <= (capHeight ?? Math.max(...scale.heights)) * 1.1
       : capHeight !== null && h <= xHeight * SHORT_MAX_X_RATIO && h <= capHeight * SHORT_MAX_CAP_RATIO;
     const room = body.y0 >= Math.max(2, span * 0.2);
-    certain = fitsClass && room;
+    certain = fitsClass && room && !possible;
   }
-  return { present: false, certain, body };
+  return { present: false, certain, body, possible };
 }
 
 interface InkGaps {
@@ -960,7 +977,9 @@ function agreedStemEvidence(
 function contradictsAt(ch: string, glyph: GlyphBox, evidence: LineEvidence): boolean {
   const marked = MARK_OF[ch];
   if (marked !== undefined) {
-    return markTest(evidence, ch, glyph.x0, glyph.x1).present === true || caseShapeContradicts(ch, glyph, evidence);
+    // Taban harfi: işaret görüldü ya da işaret olabilecek mürekkep var (taban harfi kanıtlanamaz)
+    const test = markTest(evidence, ch, glyph.x0, glyph.x1);
+    return test.present === true || test.possible === true || caseShapeContradicts(ch, glyph, evidence);
   }
   const base = TURKISH_MARKED[ch];
   if (base !== undefined) {

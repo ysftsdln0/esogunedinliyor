@@ -92,6 +92,11 @@ export interface SpanCheck {
   /** Zincir tahmini (`soft`) bir sütun sınırını geçiyor: okuma sınırda kesilir, metin eksik kalır */
   crossesSoftBound: boolean;
   /**
+   * Zincire bir zincir aralığından yakın, satır ortasını kesen ama boyu bilinmeyen mürekkep (uzun mürekkep
+   * sınırını aşan ya da yoklamanın üst/alt kenarına değen; J6): içinde kaynaşmış bir harf olabilir
+   */
+  foreignInk: boolean;
+  /**
    * Zincir, iki motorun okuduğu kırpmanın (kırpma çerçevesinde `0…evidence.width`) dışına taşıyor:
    * yoklamanın gördüğü bir glif kırpmada kesilmiş ya da hiç okunmamış olabilir. Kesik glif motorların bir
    * harfiyle örtüşüp "açıklanmış" görünebilir; bu yüzden zincirin TAMAMI kırpmada olmalıdır.
@@ -207,6 +212,24 @@ function chainKind(c: InkComponent, evidence: LineEvidence, tallMax: number, ban
   return band !== null && isSignificantMark(c, band) ? "mark" : null;
 }
 
+/**
+ * Boyu bilinmeyen satır mürekkebi (J6): satır kutusunun düşey ortasını keser, gürültü eşiğinden büyüktür,
+ * `[left, right]` ile örtüşür ve ya uzun mürekkep sınırını aşar ya da yoklamanın üst/alt kenarına değer.
+ * Zincire giren mürekkep (metin benzeri, uzun metin mürekkebi) bu sınıfa girmez.
+ */
+function isForeignInk(c: InkComponent, evidence: LineEvidence, tallMax: number, left: number, right: number): boolean {
+  if (c.x1 < left || c.x0 > right) return false;
+  const lineBox = evidence.lineBox;
+  const lineH = lineHeightOf(evidence);
+  if (c.area < Math.max(2, (lineH * lineH) / 150)) return false;
+  const midY = (lineBox.y0 + lineBox.y1) / 2;
+  if (!(c.y0 < midY && c.y1 > midY)) return false;
+  if (isTextLikeComponent(c, lineBox) || isTallBandInk(c, evidence, tallMax)) return false;
+  const top = evidence.context?.y0 ?? 0;
+  const bottom = evidence.context?.y1 ?? evidence.height;
+  return c.y1 - c.y0 > tallMax || c.y0 <= top || c.y1 >= bottom;
+}
+
 function isTextLike(c: InkComponent, evidence: LineEvidence, tallMax: number, band: MarkBand | null): boolean {
   return chainKind(c, evidence, tallMax, band) !== null;
 }
@@ -236,6 +259,7 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
     touchesProbeEdge: false,
     crossesSoftBound: false,
     outsideCrop: false,
+    foreignInk: false,
   };
   if (!context || glyphs.length === 0) return incomplete;
   const { gapLimit } = chainGapLimit(evidence);
@@ -295,13 +319,17 @@ export function checkTextSpan(reading: LineReading): SpanCheck {
   // Zincirin tamamı iki motorun okuduğu kırpmada olmalı: kırpmanın kestiği glif yoklamada bütündür ve
   // motorların bir harfiyle örtüşebilir ("um"un kesik "m"si "n" okunur); bu, açıklanmış sayılamaz
   const outsideCrop = x0 < 0 || x1 > evidence.width;
+  // Zincir dışı bırakılan uzun ya da kenara değen mürekkep zincire yakınsa harf onunla kaynaşmış olabilir
+  // (kapak ya da üst satırın glifiyle birleşen harf zincirden düşer, okuma kısalır): açıklık kanıtlanamaz
+  const foreignInk = context.components.some((c) => isForeignInk(c, evidence, tallMax, x0 - gapLimit, x1 + gapLimit));
   return {
-    complete: unexplained === 0 && !touchesProbeEdge && !crossesSoftBound && !outsideCrop,
+    complete: unexplained === 0 && !touchesProbeEdge && !crossesSoftBound && !outsideCrop && !foreignInk,
     extent: { x0, x1, y0, y1 },
     unexplained,
     touchesProbeEdge,
     crossesSoftBound,
     outsideCrop,
+    foreignInk,
   };
 }
 
