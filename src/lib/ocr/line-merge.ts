@@ -210,16 +210,24 @@ function lineHeightOf(evidence: LineEvidence): number {
   return Math.max(1, evidence.lineBox.y1 - evidence.lineBox.y0);
 }
 
-/** Satır bandıyla örtüşen, gürültü olmayan bileşenler */
+/**
+ * Satır bandıyla örtüşen, gürültü olmayan bileşenler. Kırpmanın üst kenarına değip satır kutusunun düşey
+ * ortasından önce biten (ya da alt kenarına değip ortadan sonra başlayan) parça komşu satırın kesilmiş
+ * glifidir: bu satırın gövdesi taban çizgisine, yani ortanın altına iner. Üst üste binen satırlarda bu
+ * parçalar boy sınıflarını bozar (x-yüksekliği yarıya iner, zincir aralığı düşen kelimeye yetmez).
+ */
 function textComponents(evidence: LineEvidence): InkComponent[] {
   const lineH = lineHeightOf(evidence);
   const minArea = Math.max(2, (lineH * lineH) / 400);
+  const midY = (evidence.lineBox.y0 + evidence.lineBox.y1) / 2;
   return evidence.components.filter(
     (c) =>
       c.area >= minArea &&
       c.y1 > evidence.lineBox.y0 - lineH * 0.1 &&
       c.y0 < evidence.lineBox.y1 + lineH * 0.1 &&
-      c.y1 - c.y0 < lineH * 1.6,
+      c.y1 - c.y0 < lineH * 1.6 &&
+      !(c.y0 <= 0 && c.y1 < midY) &&
+      !(c.y1 >= evidence.height && c.y0 > midY),
   );
 }
 
