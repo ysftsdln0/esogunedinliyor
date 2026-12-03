@@ -549,6 +549,11 @@ function isLower(ch: string): boolean {
 
 /** Yalnız çubuk gliflerinden (I, l, 1, |) oluşan belirteç */
 const BAR_ONLY_TOKEN = /^[Il1|]{2,}$/u;
+/**
+ * Kelime başındaki "Mc"/"Mac" önekinden hemen sonra çubuk glifi: "McIlgaz" ile "Mcllgaz" pikselde aynıdır ve
+ * önekten sonra büyük harf düzenli olduğundan yanlış okumanın büyük/küçük harf düzeni de düzenli görünür
+ */
+const MC_BAR = /(?:^|[^\p{L}])Ma?c[Il1|]/u;
 
 /**
  * Uzlaşılan değerde bile güvenilmeyen çubuk glifi (bkz. kural 7): çubukların I/l/1/| ayrımı pikselde
@@ -562,6 +567,7 @@ export function barGlyphRisk(text: string): string | null {
   for (const token of text.trim().split(/\s+/u)) {
     if (token.length === 0) continue;
     if (BAR_ONLY_TOKEN.test(token)) return `bar-token:${token}`;
+    if (MC_BAR.test(token)) return `bar-mc:${token}`;
     const chars = [...token];
     const others = chars.filter((c) => /\p{L}/u.test(c) && !BAR_GLYPHS.has(c));
     const allCaps = others.length > 0 && others.every(isUpper);
