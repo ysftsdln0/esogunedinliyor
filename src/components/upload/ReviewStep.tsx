@@ -25,6 +25,7 @@ import {
 } from "@/lib/upload-contract";
 import {
   canAddListRows,
+  canRemoveTrackRow,
   isUnreadGapRow,
   lockedArtistValue,
   lockedGenreValue,
@@ -1020,8 +1021,8 @@ export function ReviewStep({
               const isUnread = isUnreadTrackBlank(track);
               const isLow = track.confidence === "low" && !isUnread;
               const locks = lockedTrackFields(lockDraft, track.ocrSlot);
-              const rowLocked = locks.title !== null && locks.artist !== null;
               const mustFill = isUnreadGapRow(entryMethod, tracks, index, track.unread);
+              const removable = canRemoveTrackRow(entryMethod, lockDraft, tracks, index);
               const titleErrorId = `track-title-err-${track.id}`;
               const artistErrorId = `track-artist-err-${track.id}`;
               const trackHintId = `track-hint-${track.id}`;
@@ -1065,7 +1066,7 @@ export function ReviewStep({
                       )}
                     </div>
 
-                    {!rowLocked && !mustFill && (
+                    {removable && (
                       <button
                         type="button"
                         disabled={submitting}

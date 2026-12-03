@@ -7,6 +7,7 @@ import {
   UNREAD_SLOT_ERROR,
   applyOcrLocks,
   canAddListRows,
+  canRemoveTrackRow,
   computeOcrCorrections,
   isUnreadGapRow,
   lockedArtistValue,
@@ -15,6 +16,7 @@ import {
   lockedFieldErrorKeys,
   lockedTrackFields,
   remapServerFieldErrors,
+  trackRowHasReadValue,
   validateUploadForm,
   withLockedFieldErrorsAsFormError,
   type OcrSlot,
@@ -821,6 +823,75 @@ describe("OCR field locks", () => {
     expect(isUnreadGapRow("ocr", rows, 2, true)).toBe(false);
     expect(isUnreadGapRow("ocr", rows, 3, true)).toBe(false);
     expect(isUnreadGapRow("manual", rows, 1, true)).toBe(false);
+  });
+
+  it("never removes a track row that has any read field, title or artist", () => {
+    const partial = sampleDraft({
+      topTracks: [
+        { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+        { title: "Yağmur Şarkısı", artist: null, confidence: "high" },
+        { title: "", artist: "Gölge", confidence: "high" },
+        { title: "Sis", artist: "Gölge", confidence: "low" },
+      ],
+    });
+    const rows = [
+      { ocrSlot: 0, unread: false },
+      { ocrSlot: 1, unread: false },
+      { ocrSlot: 2, unread: false },
+      { ocrSlot: 3, unread: false },
+      { ocrSlot: null, unread: false },
+    ];
+
+    // İki alan da okundu.
+    expect(trackRowHasReadValue(partial, 0)).toBe(true);
+    expect(canRemoveTrackRow("ocr", partial, rows, 0)).toBe(false);
+    // Ad okundu, sanatçı okunamadı.
+    expect(trackRowHasReadValue(partial, 1)).toBe(true);
+    expect(canRemoveTrackRow("ocr", partial, rows, 1)).toBe(false);
+    // Ad boş, sanatçı okundu.
+    expect(trackRowHasReadValue(partial, 2)).toBe(true);
+    expect(canRemoveTrackRow("ocr", partial, rows, 2)).toBe(false);
+    // Hiçbir alan kilitli değil (düşük güven) ve ardından okunan sıra yok.
+    expect(trackRowHasReadValue(partial, 3)).toBe(false);
+    expect(canRemoveTrackRow("ocr", partial, rows, 3)).toBe(true);
+    // Elle eklenen satır.
+    expect(trackRowHasReadValue(partial, null)).toBe(false);
+    expect(canRemoveTrackRow("ocr", partial, rows, 4)).toBe(true);
+    // Var olmayan satır.
+    expect(canRemoveTrackRow("ocr", partial, rows, 5)).toBe(false);
+  });
+
+  it("keeps unread gap rows undeletable and unread trailing rows removable", () => {
+    const gapped = sampleDraft({
+      topTracks: [
+        { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+        { title: "", artist: null, confidence: "high" },
+        { title: "Sis", artist: "Gölge", confidence: "high" },
+        { title: "", artist: null, confidence: "high" },
+      ],
+    });
+    const rows = [
+      { ocrSlot: 0, unread: false },
+      { ocrSlot: 1, unread: true },
+      { ocrSlot: 2, unread: false },
+      { ocrSlot: 3, unread: true },
+      { ocrSlot: null, unread: false },
+    ];
+    expect(canRemoveTrackRow("ocr", gapped, rows, 1)).toBe(false);
+    expect(canRemoveTrackRow("ocr", gapped, rows, 3)).toBe(true);
+    expect(canRemoveTrackRow("ocr", gapped, rows, 4)).toBe(true);
+  });
+
+  it("lets every row be removed in manual entry, even with a stale draft", () => {
+    const rows = [
+      { ocrSlot: 0, unread: false },
+      { ocrSlot: 1, unread: true },
+      { ocrSlot: null, unread: false },
+    ];
+    const stale = sampleDraft();
+    expect(canRemoveTrackRow("manual", stale, rows, 0)).toBe(true);
+    expect(canRemoveTrackRow("manual", stale, rows, 1)).toBe(true);
+    expect(canRemoveTrackRow("manual", null, rows, 2)).toBe(true);
   });
 
   it("pins locked fields to the draft in the submitted payload, keeping editable fields", () => {

@@ -142,6 +142,37 @@ export function lockedTrackFields(draft: OcrDraft | null, slot: OcrSlot): TrackF
   };
 }
 
+/**
+ * Şarkı satırında görselden okunan (kilitli) en az bir alan var mı? Adı ya da
+ * sanatçısı okunan satır silinemez: silmek okunan değeri atar ve alttaki okunan
+ * sıraları bir üste kaydırırdı.
+ */
+export function trackRowHasReadValue(draft: OcrDraft | null, slot: OcrSlot): boolean {
+  const locks = lockedTrackFields(draft, slot);
+  return locks.title !== null || locks.artist !== null;
+}
+
+/**
+ * Şarkı satırı kontrol ekranında silinebilir mi? Okunan alanı olan satır ve
+ * ardından okunan sıralar gelen okunamayan satır (`isUnreadGapRow`) silinemez.
+ * Elle eklenen satırlar, sondaki okunamayan satırlar ve elle girişteki tüm
+ * satırlar silinebilir.
+ */
+export function canRemoveTrackRow(
+  entryMethod: EntryMethod,
+  draft: OcrDraft | null,
+  rows: readonly { ocrSlot: OcrSlot; unread: boolean }[],
+  index: number,
+): boolean {
+  const row = rows[index];
+  if (row === undefined) return false;
+  if (entryMethod !== "ocr") return true;
+  return (
+    !trackRowHasReadValue(draft, row.ocrSlot) &&
+    !isUnreadGapRow(entryMethod, rows, index, row.unread)
+  );
+}
+
 /** Kilitli dakika değeri (taslakta yüksek güvenle okunduysa), aksi hâlde `null`. */
 export function lockedMinutesValue(draft: OcrDraft | null): number | null {
   return draft?.minutes?.confidence === "high" ? draft.minutes.value : null;

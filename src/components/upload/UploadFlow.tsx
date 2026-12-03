@@ -55,6 +55,7 @@ import {
 } from "@/lib/upload-contract";
 import {
   canAddListRows,
+  canRemoveTrackRow,
   isUnreadArtistSlot,
   isUnreadGapRow,
   isUnreadTrackSlot,
@@ -1256,13 +1257,7 @@ export function UploadFlow({
           }}
           onTrackRemove={(id) => {
             const idx = tracks.findIndex((item) => item.id === id);
-            if (idx < 0) return;
-            const row = tracks[idx];
-            const locks = lockedTrackFields(lockDraft, row.ocrSlot);
-            if (
-              (locks.title !== null && locks.artist !== null) ||
-              isUnreadGapRow(entryMethod, tracks, idx, row.unread)
-            ) {
+            if (idx < 0 || !canRemoveTrackRow(entryMethod, lockDraft, tracks, idx)) {
               return;
             }
             setTracks((prev) => prev.filter((item) => item.id !== id));

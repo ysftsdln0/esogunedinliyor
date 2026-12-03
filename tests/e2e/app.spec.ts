@@ -668,6 +668,8 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       const field = page.getByLabel(`${index + 1}. şarkı adı`);
       await expect(field).toHaveAttribute("data-locked", "true");
       await expect(field).toHaveText(title);
+      // Yalnız adı okunan (sanatçısı okunamayan) satır da silinemez.
+      await expect(page.getByRole("button", { name: `${index + 1}. şarkıyı sil` })).toHaveCount(0);
     }
     await expect(page.locator("#review-minutes")).toHaveAttribute("data-locked", "true");
     await expect(page.locator("#review-minutes")).toHaveText(/^[\d.]+ dakika$/);
