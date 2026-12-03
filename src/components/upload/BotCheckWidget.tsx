@@ -87,7 +87,8 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   const retryRequestedRef = useRef(false);
   /**
    * Sonuç gelince odak kutuda yeni bir öğeye taşınmalıysa artar: "Tekrar dene"nin sonucu
-   * geldiğinde (düğme basılınca kalktı) ya da odak kalkan yavaşlık notunun düğmesindeyken.
+   * geldiğinde (düğme basılınca kalktı), odak kalkan yavaşlık notunun düğmesindeyken ya da
+   * süre dolumu yenilemesinde yerine yenisi gelen eski widget'tayken.
    */
   const [focusRequestKey, setFocusRequestKey] = useState(0);
   /** Meydan okuma widget'a kuruldu; widget kendi durumunu bildirene kadar "loading" sürer. */
@@ -154,12 +155,15 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
         if (cancelled || runRef.current !== run) return;
         clearTimeout(slowTimer);
         // Not sonuçla kalkar; odağı düğmesindeyse `body`ye düşmesin, kutuda kalsın.
-        // "Tekrar dene" düğmesi basılınca kalktı; sonuç ne olursa olsun odak kutuya döner.
         const slowNoteFocused =
           slowReloadButtonRef.current !== null && document.activeElement === slowReloadButtonRef.current;
+        // "Tekrar dene" düğmesi basılınca kalktı; sonuç ne olursa olsun odak kutuya döner.
         const retried = retryRequestedRef.current;
         retryRequestedRef.current = false;
-        if (slowNoteFocused || retried) setFocusRequestKey((key) => key + 1);
+        // Süre dolumu yenilemesi: yeni widget eskisinin yerine geçince (`replaceChildren`) ya da
+        // hata çıkınca eski widget'taki odak `body`ye düşmesin, kutuda kalsın.
+        const widgetFocused = mountRef.current?.contains(document.activeElement) ?? false;
+        if (slowNoteFocused || retried || widgetFocused) setFocusRequestKey((key) => key + 1);
         setSlow(false);
         let failure: Exclude<BotCheckStart, { kind: "ready" }>;
         if (outcome.kind === "ready") {
@@ -188,9 +192,9 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
     };
   }, [resetKey, retryKey, mountWidget]);
 
-  // Odak yalnız "Tekrar dene"nin hemen ardından gelen sonuçta ya da yavaşlık notunun düğmesi
-  // odaktayken gelen sonuçta taşınır: yenileme uyarısının ya da yeni "Tekrar dene"nin
-  // düğmesine, ikisi de yoksa (widget kuruldu) kutunun kendisine. İlk açılışta odak adım
+  // Odak yalnız "Tekrar dene"nin hemen ardından gelen sonuçta ya da odak yavaşlık notunun
+  // düğmesinde veya eski widget'tayken gelen sonuçta taşınır: yenileme uyarısının ya da yeni
+  // "Tekrar dene"nin düğmesine, ikisi de yoksa (widget kuruldu) kutunun kendisine. İlk açılışta odak adım
   // başlığında, sonraki süre dolumu yenilemesinde öğrencinin yazdığı alanda kalır.
   useEffect(() => {
     if (focusRequestKey === 0) return;

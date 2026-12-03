@@ -385,6 +385,44 @@ describe("BotCheckWidget — focus on the slow note's reload button", () => {
   });
 });
 
+describe("BotCheckWidget — focus on an expired challenge refresh", () => {
+  /** Widget kuruldu, odak eski widget'ın içinde; süre dolar, yeni istek bekler. */
+  async function expireWithFocusInWidget() {
+    mocks.requestBotChallenge.mockResolvedValueOnce(success);
+    await render();
+    await advance(0);
+    const oldWidget = widget()!;
+    // happy-dom tanımadığı öğeyi odaklamaz; kutucuğun yerine bir düğme konur.
+    const checkbox = document.createElement("button");
+    oldWidget.append(checkbox);
+    checkbox.focus();
+    expect(document.activeElement).toBe(checkbox);
+    const request = pendingChallenge();
+    await settle(() => oldWidget.dispatchEvent(new CustomEvent("statechange", { detail: { state: "expired" } })));
+    return { oldWidget, request };
+  }
+
+  it("moves focus from the old widget into the box when the new one replaces it", async () => {
+    const { oldWidget, request } = await expireWithFocusInWidget();
+    await settle(() => request.resolve(success));
+    expect(widget()).not.toBe(oldWidget);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("moves focus to “Tekrar dene” when the refresh fails", async () => {
+    const { request } = await expireWithFocusInWidget();
+    await settle(() => request.reject(new TypeError("Failed to fetch")));
+    expect(document.activeElement).toBe(button("Tekrar dene"));
+  });
+
+  it("leaves focus in a field outside the box", async () => {
+    const { request } = await expireWithFocusInWidget();
+    field.focus();
+    await settle(() => request.resolve(success));
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe("BotCheckWidget — polite live region", () => {
   it("does not announce “Doğrulama hazırlanıyor…” again after a slow success", async () => {
     const request = pendingChallenge();
