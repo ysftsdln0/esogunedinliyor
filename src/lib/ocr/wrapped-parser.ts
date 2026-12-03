@@ -1508,6 +1508,16 @@ function parseTracksSection(
 
   const inferredChecks = dedicated ? pairTitleArtistRows(rawLines, entries, trackByRank) : [];
 
+  // Listede sanatçısı okunan giriş varsa sanatçısız giriş, sayfa geçişinin düşürdüğü sanatçı satırı
+  // olabilir: başlık doğru olsa da giriş eksiktir, yüksek güven verilmez (X1)
+  if ([...trackByRank.values()].some((track) => track.artist !== null)) {
+    for (const [rank, track] of trackByRank) {
+      if (track.artist !== null || track.title.length === 0) continue;
+      const titleSource = track.titleSource === null ? null : { ...track.titleSource, layoutLow: true };
+      trackByRank.set(rank, { ...track, confidence: "low", titleSource });
+    }
+  }
+
   return {
     items: fillRankSlots(trackByRank, () => ({
       title: "",

@@ -374,9 +374,10 @@ describe("parseWrappedOcr", () => {
       ],
     };
 
+    // Listede sanatçısı okunan giriş var: sanatçısız giriş düşmüş bir sanatçı satırı olabilir (X1)
     expect(parseWrappedOcr([distantCaptionPage]).topTracks).toEqual([
       { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
-      { title: "Midnight Platform", artist: null, confidence: "high" },
+      { title: "Midnight Platform", artist: null, confidence: "low" },
     ]);
   });
 
@@ -460,7 +461,8 @@ describe("parseWrappedOcr", () => {
     const draft = parseWrappedOcr([tracksPage]);
     expect(draft.topTracks).toEqual([
       { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
-      { title: "Yağmur Şarkısı", artist: null, confidence: "high" },
+      // Sanatçı uydurulmaz; listede sanatçılı giriş olduğundan sanatçısız giriş düşük güvenlidir (X1)
+      { title: "Yağmur Şarkısı", artist: null, confidence: "low" },
       { title: "Çayır Yolu", artist: "Gölge Atölyesi", confidence: "high" },
     ]);
   });
