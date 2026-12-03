@@ -94,8 +94,17 @@ describe("spotify catalog retries (re-match only)", () => {
     expect(retryAfterMs("5", now)).toBe(5_000);
     expect(retryAfterMs("Sat, 05 Dec 2026 12:00:10 GMT", now)).toBe(10_000);
     expect(retryAfterMs("Sat, 05 Dec 2026 11:00:00 GMT", now)).toBe(0);
+    expect(retryAfterMs("Saturday, 05-Dec-26 12:00:20 GMT", now)).toBe(20_000);
     expect(retryAfterMs("soon", now)).toBeNull();
     expect(retryAfterMs(null, now)).toBeNull();
+  });
+
+  it("rejects Retry-After values that are neither whole seconds nor an HTTP date", () => {
+    const now = Date.parse("2026-12-05T12:00:00Z");
+    // `Date.parse` bunları bir tarih olarak okur; saniye/HTTP tarihi değildir.
+    for (const value of ["1.5", "-1", "+5", "2026-12-05T12:00:10Z", "12/05/2026", "Sat Dec  5 12:00:10 2026"]) {
+      expect(retryAfterMs(value, now), value).toBeNull();
+    }
   });
 });
 

@@ -84,6 +84,15 @@ describe("spotify catalog block after 429", () => {
     expect(await catalog.searchArtist("Tarkan")).toMatchObject({ status: "found" });
   });
 
+  it("blocks for the default 30 s when Retry-After is a fraction or negative", async () => {
+    for (const retryAfter of ["1.5", "-1"]) {
+      const { fetchImpl } = fakeSpotify([() => rateLimited(retryAfter)]);
+      const catalog = createSpotifyCatalog(CREDENTIALS, { fetchImpl, now });
+      await catalog.searchArtist("Tarkan");
+      expect(catalog.blockedUntil(), retryAfter).toBe(T0 + 30_000);
+    }
+  });
+
   it("honors an HTTP-date Retry-After", async () => {
     const until = new Date(T0 + 2 * 60 * 60_000).toUTCString();
     const { fetchImpl } = fakeSpotify([() => rateLimited(until)]);
