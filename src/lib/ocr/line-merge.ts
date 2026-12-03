@@ -24,9 +24,15 @@ import type { FieldConfidence } from "./types";
  *    boyundaysa (≥ 0,22 × satır yüksekliği ve ≥ 1,8 × medyan harf arası) tutulur.
  * 6. "..." / "…" ile biten (kesilmiş) değer aynen bırakılır ve düşük güvenlidir.
  * 7. Çubuk glifleri (I, l, 1, |) iki motor uzlaşsa da pikselde ayırt edilemez (`barGlyphRisk`): yalnız
- *    çubuklardan oluşan en az iki karakterli belirteç ("II", "lll") ve kelime içinde düzensiz büyük/küçük
- *    harfli çubuk (küçük harften sonra "I", tümü büyük harfli kelimede "l") düşük güvenlidir. Tek başına
- *    "I" belirteci (zamir) kurala girmez.
+ *    çubuklardan oluşan en az iki karakterli belirteç ("II", "lll"), tek başına küçük "l" belirteci
+ *    ("oya | Kum" → "oya l Kum"), kelime başındaki "Mc"/"Mac" önekinden hemen sonra çubuk ("McIlgaz" →
+ *    "Mcllgaz") ve kelime içinde düzensiz büyük/küçük harfli çubuk (küçük harften sonra "I", tümü büyük
+ *    harfli kelimede "l") düşük güvenlidir. Tek başına "I" belirteci (zamir) kurala girmez.
+ * 8. İki motorun UZLAŞTIĞI harf de pikselle denetlenir (`verifyAgreedChar`): i/ı/I/İ/l noktası ve boyu,
+ *    ç/ş/ğ/ö/ü işareti, biçimi büyük/küçük harfte aynı olan harflerin (c, o, s, u, v, w, x, z…) boyu. İki
+ *    motorun konumunda da KESİN çelişki varsa değer düşük güvenlidir; değer asla yeniden yazılmaz, karar
+ *    verilemeyen test uzlaşmayı düşürmez. İki motor bitişik okuduğu harflerin arasında açıkça kelime
+ *    boyunda mürekkep aralığı varsa da ("mavirn") değer düşük güvenlidir.
  */
 
 export interface GlyphBox {
@@ -302,7 +308,10 @@ function neighbourClasses(
   lineH: number,
 ): { classes: HeightClasses; heights: number[] } | null {
   const cx = centerX(body);
-  const neighbours = metrics.bodies.filter((c) => c !== body && Math.abs(centerX(c) - cx) <= lineH * 3);
+  // Kırpmanın üst kenarına değen gövdenin boyu bilinmez (kırpma kesmiş olabilir): sınıfı kurmaz
+  const neighbours = metrics.bodies.filter(
+    (c) => c !== body && c.y0 > 0 && Math.abs(centerX(c) - cx) <= lineH * 3,
+  );
   if (neighbours.length === 0) return null;
   const heights = neighbours.map((c) => heightAboveBase(metrics, c));
   const classes = heightClasses(heights);
@@ -355,7 +364,8 @@ function dotTestAt(
       overlapX(c, Math.max(stem.x0, cx - halfW * 1.5), Math.min(stem.x1, cx + halfW * 1.5)) > 0,
   );
   const dot = separateDot || stem.neckY !== null;
-  const tall = stemHeightClass(heightAboveBase(metrics, stem, top), scale.classes);
+  // Kırpmanın üst kenarına değen gövdenin boyu bilinmez
+  const tall = stem.y0 > 0 ? stemHeightClass(heightAboveBase(metrics, stem, top), scale.classes) : null;
   return { dot, tall, stem };
 }
 
@@ -369,6 +379,12 @@ export interface MarkResult {
   present: boolean | null;
   certain: boolean;
   body: InkComponent | null;
+  /**
+   * İşaret gövdeye bitişik mi görüldü (ç/ş: gövde taban çizgisinin altına sarkıyor)? Bitişik "çengel"
+   * gövdeyi dikine kesen bir çizgi de olabilir ("$"): uzlaşılan işaretli harfte gövdenin boyu ayrıca
+   * denetlenir (`contradictsAt`).
+   */
+  attached?: boolean;
 }
 
 /**
@@ -414,7 +430,7 @@ export function markTest(evidence: LineEvidence, base: string, x0: number, x1: n
     // Gövde tek harften geniş (bitişik harf öbeği, ör. "sy"): taban çizgisinin altındaki mürekkep
     // komşu harfin alt uzantısı olabilir; çengel bu harfe yüklenemez, karar verilmez
     if (isFusedBody(body, isUpper, scale?.classes ?? null)) return none;
-    if (body.y1 > baseline + span * 0.12) return { present: true, certain: true, body };
+    if (body.y1 > baseline + span * 0.12) return { present: true, certain: true, body, attached: true };
     const below = textComponents(evidence).some(
       (c) =>
         c !== body &&
@@ -535,6 +551,16 @@ export function classifyGap(m: GapMeasure): GapVerdict {
   return "uncertain";
 }
 
+/**
+ * İki motorun bitişik okuduğu harfler arasında AÇIKÇA kelime boyunda aralık: ≥ 0,23 × satır yüksekliği ve
+ * ≥ 1,75 × medyan harf arası (kelime aralığının birinci koşulu). Sıkı aralıklı yazıda medyan harf arası
+ * 1 px olabildiğinden "≥ 3 × harf arası" koşulu bitişik uzlaşmayı düşürmeye yetmez.
+ */
+function clearWordGap(m: GapMeasure): boolean {
+  if (m.widest <= 0 || m.medianGap <= 0) return false;
+  return m.widest >= m.lineHeight * SPACE_WORD_LINE_RATIO && m.widest >= m.medianGap * SPACE_WORD_GLYPH_RATIO;
+}
+
 // ---------------------------------------------------------------------------
 // Büyük/küçük harf düzeni kuralı (I/l)
 // ---------------------------------------------------------------------------
@@ -566,7 +592,7 @@ const MC_BAR = /(?:^|[^\p{L}])Ma?c[Il1|]/u;
 export function barGlyphRisk(text: string): string | null {
   for (const token of text.trim().split(/\s+/u)) {
     if (token.length === 0) continue;
-    if (BAR_ONLY_TOKEN.test(token)) return `bar-token:${token}`;
+    if (BAR_ONLY_TOKEN.test(token) || token === "l") return `bar-token:${token}`;
     if (MC_BAR.test(token)) return `bar-mc:${token}`;
     const chars = [...token];
     const others = chars.filter((c) => /\p{L}/u.test(c) && !BAR_GLYPHS.has(c));
@@ -699,36 +725,151 @@ const MARK_OF: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(TURKISH_MARKED).map(([marked, base]) => [base, marked]),
 );
 
-/** Tek glif konumunda piksel denetimi (bkz. `verifyAgreedChar`) */
-function verifyAt(ch: string, glyph: GlyphBox, evidence: LineEvidence): string | null {
-  const marked = MARK_OF[ch];
-  if (marked !== undefined) {
-    return markTest(evidence, ch, glyph.x0, glyph.x1).present === true ? marked : ch;
-  }
-  const base = TURKISH_MARKED[ch];
-  if (base !== undefined) {
-    // İşaret bulunamadıysa (kesin olsun olmasın) uzlaşılan işaretli harf güvenilmez
-    return markTest(evidence, base, glyph.x0, glyph.x1).present === false ? null : ch;
-  }
-  if (ch === "i" || ch === "ı" || ch === "I" || ch === "İ") {
-    const test = dotTest(evidence, (glyph.x0 + glyph.x1) / 2);
-    if (!test) return ch;
-    if (ch === "i" && !test.dot && test.tall === false) return "ı";
-    if (ch === "İ" && !test.dot) return null;
-    // Noktasız okunan harfin üstünde nokta var: boy belliyse noktalı karşılığı, değilse karar yok
-    if ((ch === "ı" || ch === "I") && test.dot) {
-      return test.tall === false ? "i" : test.tall === true ? "İ" : null;
-    }
-  }
-  return ch;
+/** Uzlaşılan çubuk harfin (i/ı/I/İ/l) gövdesi: çubuk ya da serifli çubuk (genişlik ≤ bu oran × boy) */
+const AGREED_STEM_WIDTH_RATIO = 0.8;
+/**
+ * Kesin nokta yokluğu: gövde tepesinin üstünde harf boyunun bu oranı kadar bölge görülmüş (kırpmada ya da
+ * yoklamada) ve gövdenin yatay aralığında mürekkepsiz olmalı
+ */
+const DOT_WINDOW_RATIO = 0.7;
+
+/**
+ * Uzlaşılan i/ı/I/İ/l konumunun piksel kanıtı. `dotTest`ten farkı: gövde biçimi serifli çubuğa izin verir
+ * (Georgia "ı" gövdesi boyunun ~0,66'sı genişliğindedir; `dotTest` buna karar vermez) ve nokta kırpmanın
+ * düşey payının üstünde de yoklama bileşenlerinde (`InkContext`) aranır. `dot`: `true` nokta var, `false`
+ * nokta KESİN yok (pencere görüldü ve boş), `null` karar yok. `tall`: gövde boy sınıfı (`stemHeightClass`).
+ */
+function agreedStemEvidence(
+  evidence: LineEvidence,
+  cx: number,
+): { stem: InkComponent; dot: boolean | null; tall: boolean | null } | null {
+  const metrics = textMetrics(evidence);
+  if (!metrics) return null;
+  const lineH = lineHeightOf(evidence);
+  const halfW = Math.max(2, lineH * 0.12);
+  const stem = metrics.bodies
+    .filter((c) => overlapX(c, cx - halfW, cx + halfW) > 0)
+    .sort((a, b) => Math.abs(centerX(a) - cx) - Math.abs(centerX(b) - cx))[0];
+  if (!stem) return null;
+  const top = bodyTop(stem);
+  if (stem.x1 - stem.x0 > (stem.y1 - top) * AGREED_STEM_WIDTH_RATIO) return null;
+  const scale = neighbourClasses(metrics, stem, lineH);
+  const span = Math.max(1, scale ? (scale.classes.capHeight ?? Math.max(...scale.heights)) : stem.y1 - top);
+  const pool = [...evidence.components, ...(evidence.context?.components ?? [])];
+  const tall = scale && stem.y0 > 0 ? stemHeightClass(heightAboveBase(metrics, stem, top), scale.classes) : null;
+  const dotSeen =
+    stem.neckY !== null ||
+    pool.some(
+      (c) =>
+        c !== stem &&
+        c.area >= 2 &&
+        c.y1 <= top + 1 &&
+        top - c.y1 <= span * 0.6 &&
+        c.y1 - c.y0 <= span * 0.4 &&
+        overlapX(c, stem.x0, stem.x1) > 0,
+    );
+  if (dotSeen) return { stem, dot: true, tall };
+  // Yokluk ancak pencere görüldüyse ve gövdenin yatay aralığında HİÇ mürekkep yoksa kesindir (komşu harfin
+  // çıkıntısı ya da kırpmanın kestiği gövde pencereye girerse karar yok)
+  const windowTop = top - span * DOT_WINDOW_RATIO;
+  const observedTop = evidence.context?.y0 ?? 0;
+  const anything = pool.some(
+    (c) => c !== stem && c.y1 > windowTop && c.y0 < top - 1 && overlapX(c, stem.x0, stem.x1) > 0,
+  );
+  return { stem, dot: windowTop >= observedTop && !anything ? false : null, tall };
 }
 
 /**
- * Motorların uzlaştığı harfin piksel denetimi. Her iki motorun glif konumunda ayrı ayrı yapılır;
- * yalnız ikisi aynı çelişkiyi gösterirse sonuç değişir (motorların karakter kutuları bir harf
- * kayabilir). Dönüş: aynı harf (tutarlı), başka harf (pikselin gösterdiği harf) ya da `null`
- * (piksel çelişiyor ama doğru harf belirlenemiyor; harf korunur, değer düşük güvenlidir).
+ * Uzlaşılan harfin tek glif konumunda piksel denetimi (bkz. `verifyAgreedChar`). Dönüş: `true` piksel
+ * harfle KESİN çelişiyor, `false` tutarlı ya da karar yok.
+ * - `i`/`İ`: noktası kesin yok; `i` uzun ya da `İ` kısa gövde.
+ * - `ı`/`I`/`l`: üstünde nokta var; `ı` uzun ya da `I`/`l` kısa gövde.
+ * - Taban harfi (c, s, g, o, u ve büyükleri): işareti pikselde var.
+ * - İşaretli harf: işareti bulunamadı (kesin olsun olmasın: uzlaşılan işaretli harf güvenilmez).
  */
+function contradictsAt(ch: string, glyph: GlyphBox, evidence: LineEvidence): boolean {
+  const marked = MARK_OF[ch];
+  if (marked !== undefined) {
+    return markTest(evidence, ch, glyph.x0, glyph.x1).present === true || caseShapeContradicts(ch, glyph, evidence);
+  }
+  const base = TURKISH_MARKED[ch];
+  if (base !== undefined) {
+    const test = markTest(evidence, base, glyph.x0, glyph.x1);
+    if (test.present === false || caseShapeContradicts(ch, glyph, evidence)) return true;
+    // Gövdeye bitişik çengel: gövde harfin boy sınıfını üstten aşıyorsa (dikine çizgi gövdenin üstünden de
+    // taşar: Futura'da "$" iki motorca "Ş" okunur) ya da boy sınıfı kurulamıyorsa işaret doğrulanmış sayılmaz
+    if (test.present === true && test.attached === true && test.body !== null) {
+      return !bodyTopFitsCase(evidence, test.body, ch !== ch.toLowerCase());
+    }
+    return false;
+  }
+  if (ch === "i" || ch === "ı" || ch === "I" || ch === "İ" || ch === "l") {
+    const test = agreedStemEvidence(evidence, (glyph.x0 + glyph.x1) / 2);
+    if (!test) return false;
+    const dotted = ch === "i" || ch === "İ";
+    const shortLetter = ch === "i" || ch === "ı";
+    return (dotted ? test.dot === false : test.dot === true) || (shortLetter ? test.tall === true : test.tall === false);
+  }
+  return caseShapeContradicts(ch, glyph, evidence);
+}
+
+/** Büyük harf gövdesinin tepesi en çok büyük harf boyunun bu katına uzanır (yuvarlak harf taşması) */
+const CAP_TOP_OVERSHOOT_RATIO = 1.03;
+
+/**
+ * Gövdenin tepesi harf büyüklüğünün boy sınıfında mı? Büyük harf: yerel taban çizgisinden boyu ≤ 1,03 ×
+ * komşuların büyük harf boyu; küçük harf: x-yüksekliği sınıfında. Komşu boy sınıfı kurulamıyorsa `false`.
+ */
+function bodyTopFitsCase(evidence: LineEvidence, body: InkComponent, upper: boolean): boolean {
+  const metrics = textMetrics(evidence);
+  if (!metrics) return false;
+  const scale = neighbourClasses(metrics, body, lineHeightOf(evidence));
+  if (!scale || scale.classes.capHeight === null) return false;
+  if (body.y0 <= 0) return false;
+  const h = heightAboveBase(metrics, body, body.y0);
+  return upper
+    ? h <= scale.classes.capHeight * CAP_TOP_OVERSHOOT_RATIO
+    : h <= scale.classes.xHeight * SHORT_MAX_X_RATIO && h <= scale.classes.capHeight * SHORT_MAX_CAP_RATIO;
+}
+
+/**
+ * Büyük ve küçük biçimi yalnız boyca ayrılan harfler (Futura'da küçük "s" büyük "S"nin küçültülmüşüdür:
+ * iki motor "sus"u "SUS" okuyabilir)
+ */
+const CASE_SHAPE_LETTERS = new Set([..."cosuvwxzçöşü"]);
+/** Tek harf gövdesi: genişlik ≤ bu oran × boy (daha genişi kaynaşmış harf öbeğidir) */
+const CASE_SHAPE_WIDTH_RATIO = 1.6;
+
+/**
+ * Biçimi büyük/küçük harfte aynı olan harfin boyu harf büyüklüğüyle çelişiyor mu? Gövde glif konumuna en
+ * yakın harf gövdesidir; komşu gövdelerde iki boy sınıfı kurulamıyorsa ya da gövde kaynaşmışsa karar yok.
+ */
+function caseShapeContradicts(ch: string, glyph: GlyphBox, evidence: LineEvidence): boolean {
+  const lower = ch.toLowerCase();
+  if (!CASE_SHAPE_LETTERS.has(lower)) return false;
+  const metrics = textMetrics(evidence);
+  if (!metrics) return false;
+  const cx = (glyph.x0 + glyph.x1) / 2;
+  const body = metrics.bodies
+    .filter((c) => c.x0 <= cx && c.x1 >= cx)
+    .sort((a, b) => Math.abs(centerX(a) - cx) - Math.abs(centerX(b) - cx))[0];
+  if (!body || body.y0 <= 0 || body.x1 - body.x0 > (body.y1 - body.y0) * CASE_SHAPE_WIDTH_RATIO) return false;
+  const scale = neighbourClasses(metrics, body, lineHeightOf(evidence));
+  if (!scale) return false;
+  const tall = stemHeightClass(heightAboveBase(metrics, body, body.y0), scale.classes);
+  return ch === lower ? tall === true : tall === false;
+}
+
+/**
+ * Değerin tüm harfleri biçimi büyük/küçük harfte aynı olan harflerse ve satırda iki boy sınıfı yoksa harf
+ * büyüklüğü pikselden çıkarılamaz ("SUS" mu "sus" mu): değer düşük güvenlidir.
+ */
+function caseShapeAmbiguous(text: string, evidence: LineEvidence): boolean {
+  const letters = [...text].filter((c) => /\p{L}/u.test(c));
+  if (letters.length === 0 || !letters.every((c) => CASE_SHAPE_LETTERS.has(c.toLowerCase()))) return false;
+  return lineHeightClasses(evidence)?.capHeight == null;
+}
+
 /**
  * Çelişen işaret çiftinin (ö/o, ş/s…) piksel kararı. İki motorun glif konumunda ayrı ayrı bakılır:
  * - `present`: işaret görüldü (tüm denenebilen konumlarda);
@@ -753,16 +894,20 @@ function markVerdict(
   return sameBody && results.every((r) => r.certain) ? "absent" : "absent-uncertain";
 }
 
+/**
+ * Motorların uzlaştığı harfin piksel denetimi (nokta: i/ı/I/İ/l; işaret: ş/s, ç/c, ğ/g, ö/o, ü/u). İki
+ * motorun glif konumunda ayrı ayrı yapılır; yalnız İKİ konum da kesin çelişki gösterirse (motorların
+ * karakter kutuları bir harf kayabilir: tek konum yetmez) harf pikselle çelişir: `false` döner ve değer
+ * düşük güvenlidir. Değer ASLA yeniden yazılmaz; karar verilemeyen test uzlaşılan okumayı düşürmez.
+ */
 export function verifyAgreedChar(
   ch: string,
   glyphs: readonly (GlyphBox | null)[],
   evidence: LineEvidence,
-): string | null {
+): boolean {
   const present = glyphs.filter((g): g is GlyphBox => g !== null);
-  if (present.length < 2) return ch;
-  const verdicts = present.map((g) => verifyAt(ch, g, evidence));
-  const first = verdicts[0];
-  return verdicts.every((v) => v === first) ? first : ch;
+  if (present.length < 2) return true;
+  return !present.every((g) => contradictsAt(ch, g, evidence));
 }
 
 export function mergeLineReadings(reading: LineReading): MergedLine {
@@ -800,12 +945,11 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
       if (ct === cp) {
         // İki motorun aynı okuduğu harf de pikselle denetlenir; çelişki varsa piksel kazanır ve
         // değer düşük güvenlidir
-        const checked = verifyAgreedChar(ct, [gt, gp], evidence);
-        if (checked !== ct) {
+        if (!verifyAgreedChar(ct, [gt, gp], evidence)) {
           low = true;
-          notes.push(`pixel-contradicts:${ct}->${checked ?? ct}`);
+          notes.push(`pixel-contradicts:${ct}`);
         }
-        out.push({ ch: checked ?? ct, ...box(gt, gp), tIndex: op.t, pIndex: op.p, disputedBar: false });
+        out.push({ ch: ct, ...box(gt, gp), tIndex: op.t, pIndex: op.p, disputedBar: false });
         k += 1;
         continue;
       }
@@ -937,8 +1081,17 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
     const b = out[i + 1];
     const tSpace = hasSpaceBetween(ts, a.tIndex, b.tIndex);
     const pSpace = hasSpaceBetween(ps, a.pIndex, b.pIndex);
-    // İki motor da boşluk okumadı (ya da çift bir motorda yok): boşluk eklenmez
-    if (tSpace !== true && pSpace !== true) continue;
+    // İki motor da boşluk okumadı (ya da çift bir motorda yok): boşluk eklenmez. İki motor da bitişik
+    // okuduysa ama aradaki mürekkep aralığı kelime boyundaysa ("mavirn") uzlaşma piksele aykırıdır
+    if (tSpace !== true && pSpace !== true) {
+      if (tSpace === false && pSpace === false) {
+        if (clearWordGap(measureGap(evidence, (a.x0 + a.x1) / 2, (b.x0 + b.x1) / 2))) {
+          low = true;
+          notes.push(`space-missing@${i}`);
+        }
+      }
+      continue;
+    }
     const verdict = classifyGap(measureGap(evidence, (a.x0 + a.x1) / 2, (b.x0 + b.x1) / 2));
     const both = tSpace === true && pSpace === true;
     if (verdict === "word") {
@@ -979,6 +1132,10 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
   if (text.length === 0) return { text: "", confidence: "low", notes: [...notes, "empty"] };
   if (isTruncated(text)) {
     notes.push("truncated");
+    low = true;
+  }
+  if (caseShapeAmbiguous(text, evidence)) {
+    notes.push("case-shape-ambiguous");
     low = true;
   }
   const barRisk = barGlyphRisk(text);
