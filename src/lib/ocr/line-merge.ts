@@ -603,10 +603,6 @@ function glyphAt(reading: EngineReading | null, index: number | null): GlyphBox 
   return reading.glyphs[index] ?? null;
 }
 
-function readingSpaces(reading: EngineReading): { chars: string[]; spaceAfter: boolean[] } {
-  return splitGlyphs(reading);
-}
-
 /** Tek motorlu okumada (diğeri yok) metin aynen alınır ve düşük güvenlidir */
 function singleEngine(reading: EngineReading, notes: string[]): MergedLine {
   const text = reading.text.normalize("NFC").replace(/\s+/gu, " ").trim();
@@ -694,8 +690,8 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
   const t = T as EngineReading;
   const p = P as EngineReading;
 
-  const ts = readingSpaces(t);
-  const ps = readingSpaces(p);
+  const ts = splitGlyphs(t);
+  const ps = splitGlyphs(p);
   const evidence = reading.evidence;
   let low = false;
 
@@ -800,7 +796,6 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
           (BAR_FAMILY.has(ct) && BAR_FAMILY.has(cp)) ||
           TURKISH_MARKED[ct] === cp ||
           TURKISH_MARKED[cp] === ct;
-        if (resolvable && block.length > 0) break;
         if (resolvable) break;
       }
       block.push(cur);
@@ -857,13 +852,8 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
     const b = out[i + 1];
     const tSpace = hasSpaceBetween(ts, a.tIndex, b.tIndex);
     const pSpace = hasSpaceBetween(ps, a.pIndex, b.pIndex);
-    if (tSpace !== true && pSpace !== true) {
-      if (tSpace === null || pSpace === null) {
-        // Bir motorda bu çift yok: diğerinin boşluksuz okuması da tek kaynaktır
-        continue;
-      }
-      continue;
-    }
+    // İki motor da boşluk okumadı (ya da çift bir motorda yok): boşluk eklenmez
+    if (tSpace !== true && pSpace !== true) continue;
     const verdict = classifyGap(measureGap(evidence, (a.x0 + a.x1) / 2, (b.x0 + b.x1) / 2));
     const both = tSpace === true && pSpace === true;
     if (verdict === "word") {
