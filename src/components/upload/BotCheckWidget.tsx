@@ -37,7 +37,9 @@ function workerCount(): number {
 
 /**
  * Web Component'i yalnızca tarayıcıda, bir kez kaydeder (SSR'da `customElements` yok).
- * Yükleme başarısızsa unutulur: "Tekrar dene" ya da yeni meydan okuma yeniden dener.
+ * Reddedilen yükleme unutulur; sonraki meydan okuma (ör. yeni okumadan sonra kontrol
+ * ekranı yeniden açılınca) modülü yeniden yükler. Yükleme hatasında "Tekrar dene"
+ * çıkmaz, yenileme uyarısı gösterilir.
  */
 const loadAltcha = cachedLoader(() => import("altcha").then(() => import("altcha/i18n/tr")));
 
