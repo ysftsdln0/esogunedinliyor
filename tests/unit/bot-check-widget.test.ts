@@ -44,9 +44,9 @@ let host: HTMLDivElement;
 let field: HTMLInputElement;
 let mounted = false;
 
-async function render(resetKey = 0) {
+async function render(resetKey = 0, onPayload: (payload: string) => void = () => undefined) {
   await act(async () => {
-    root.render(createElement(BotCheckWidget, { resetKey, onPayload: () => undefined }));
+    root.render(createElement(BotCheckWidget, { resetKey, onPayload }));
   });
   mounted = true;
 }
@@ -411,5 +411,43 @@ describe("BotCheckWidget — retryable error announced once", () => {
     expect(box().dataset.state).toBe("error");
     expect(liveText()).toBe("");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Doğrulama yüklenemedi.");
+  });
+});
+
+describe("BotCheckWidget — superseded runs", () => {
+  it("ignores a late result from a run that a newer one replaced", async () => {
+    const old = pendingChallenge();
+    await render(0);
+    const current = pendingChallenge();
+    await render(1);
+
+    // Eski açılışın her sonucu atılır: ne uyarı ne widget ne de odak değişir.
+    await settle(() => old.reject(unrecognized()));
+    expect(reloadNotice()).toBeNull();
+    expect(box().dataset.state).toBe("loading");
+    await settle(() => old.resolve(success));
+    expect(widget()).toBeNull();
+
+    await settle(() => current.resolve(success));
+    expect(widget()).not.toBeNull();
+    expect(box().dataset.state).toBe("loading");
+  });
+
+  it("ignores state changes from the widget of a replaced run", async () => {
+    const onPayload = vi.fn<(payload: string) => void>();
+    mocks.requestBotChallenge.mockResolvedValueOnce(success);
+    await render(0, onPayload);
+    await advance(0);
+    const oldWidget = widget()!;
+    pendingChallenge();
+    await render(1, onPayload);
+    expect(widget()).toBeNull();
+    onPayload.mockClear();
+
+    await settle(() => oldWidget.dispatchEvent(
+      new CustomEvent("statechange", { detail: { state: "verified", payload: "eski" } }),
+    ));
+    expect(onPayload).not.toHaveBeenCalled();
+    expect(box().dataset.state).toBe("loading");
   });
 });
