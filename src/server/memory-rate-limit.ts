@@ -117,12 +117,13 @@ export function takeCoverPreviewToken(subject: string, nowMs: number, limiter = 
 }
 
 /**
- * Görsel okumada IP (IPv6'da /64) başına ani yük sınırı: dakikada 20 görsel, 20'lik
- * ani yük. Bir öğrenci en fazla 5 görsel seçer; tekrar denemeler dahil tek kişi
- * bunu nadiren aşar. Saatlik sınır (`RATE_LIMITS.image_read`) ayrıca veritabanında
- * tutulur. Konu `rateLimitSubject` çıktısıdır.
+ * Görsel okumada IP (IPv6'da /64) başına ani yük sınırı: dakikada 120 görsel, 120'lik
+ * ani yük. Kampüs NAT'ında tek IP'nin arkasında çok öğrenci olur ve her öğrenci en
+ * fazla 5 görsel okutur; bu yüzden cömerttir. Asıl korumalar saatlik IP sınırı
+ * (`RATE_LIMITS.image_read`, veritabanı), günlük site bütçesi ve süreç
+ * eşzamanlılık sınırıdır. Konu `rateLimitSubject` çıktısıdır.
  */
-export const IMAGE_READ_BURST: TokenBucketOptions = { capacity: 20, refillPerMinute: 20, maxKeys: 10_000 };
+export const IMAGE_READ_BURST: TokenBucketOptions = { capacity: 120, refillPerMinute: 120, maxKeys: 10_000 };
 
 const globalImageReadLimits = globalThis as typeof globalThis & { wrappedImageReadLimiter?: TokenBucketLimiter };
 

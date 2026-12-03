@@ -4,11 +4,14 @@ map $request_method $wrapped_post_key {
     POST $binary_remote_addr;
 }
 
-# POST-only, per client IP. A whole campus NAT or carrier CGNAT can share one IP and
-# every submit costs two POSTs (bot challenge + submit), so the cap is generous:
-# 120/min sustained (= 60 submits/min behind one IP) with a 120-request burst.
-# The app enforces the finer per-IP limits itself; see deploy/README.md.
-limit_req_zone $wrapped_post_key zone=wrapped_post_rate:10m rate=120r/m;
+# POST-only, per client IP. A whole campus NAT or carrier CGNAT can share one IP.
+# Every student costs up to 7 POSTs: up to 5 image reads (POST /api/gorsel-oku, one
+# per screenshot, plus automatic retries when the server is busy) and two for the
+# submit (bot challenge + submit). So the cap is generous: 600/min sustained
+# (~85 students/min behind one IP) with a 300-request burst. The app enforces the
+# finer per-IP limits itself (image reads: 120/min burst, 1000/hour); see
+# deploy/README.md.
+limit_req_zone $wrapped_post_key zone=wrapped_post_rate:10m rate=600r/m;
 limit_conn_zone $wrapped_post_key zone=wrapped_post_conn:10m;
 
 # $uri is the normalized path without arguments. Omit IP, Referer and headers.
@@ -49,14 +52,16 @@ server {
     access_log /var/log/nginx/wrapped.access.log wrapped_privacy;
     error_log /var/log/nginx/wrapped.error.log crit;
 
-    # Screenshots never reach the server; Server Actions carry form text only.
-    # Next enforces 100 KB per action body; the proxy cap is a coarse outer limit.
+    # Screenshots arrive re-encoded as JPEG (<= 900 KB) on /api/gorsel-oku; Server
+    # Actions carry form text only (Next enforces 100 KB per action body). The proxy
+    # cap is a coarse outer limit above both.
     client_max_body_size 1m;
     client_body_timeout 30s;
-    limit_req zone=wrapped_post_rate burst=120 nodelay;
+    limit_req zone=wrapped_post_rate burst=300 nodelay;
     limit_req_status 429;
-    # Concurrent POSTs per IP; a submit can stay open ~2 s (Spotify lookups + cover wait).
-    limit_conn wrapped_post_conn 30;
+    # Concurrent POSTs per IP; an image read can stay open up to ~45 s (server queue
+    # + Gemini call), a submit ~2 s (Spotify lookups + cover wait).
+    limit_conn wrapped_post_conn 60;
     limit_conn_status 429;
 
     proxy_http_version 1.1;
