@@ -167,3 +167,29 @@ describe("0007 departments migration", () => {
       .rejects.toMatchObject({ code: "23503", constraint_name: "submissions_department_faculty_fk" });
   });
 });
+
+describe("0011 submission person name migration", () => {
+  it("adds nullable name columns, keeps earlier rows NULL and enforces length and control-character checks", async () => {
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS });
+    const [{ total, named }] = await client<{ total: number; named: number }[]>`
+      select count(*)::int as total, count(first_name)::int + count(last_name)::int as named from submissions`;
+    expect(total).toBeGreaterThan(0);
+    expect(named).toBe(0);
+
+    const insert = (token: string, firstName: string | null, lastName: string | null) => client`
+      insert into submissions (token_hash, faculty_id, department_id, minutes, entry_method, first_name, last_name)
+      values (${Buffer.from(token.repeat(32), "hex")}, 'fen', 'fen-diger', 10, 'manual', ${firstName}, ${lastName})`;
+
+    await insert("61", "Şeyma Gül", null);
+    await insert("62", null, "Öztürk-İnce");
+    await insert("63", "Ç".repeat(50), "O'Neil");
+    await expect(insert("64", "Ç".repeat(51), null))
+      .rejects.toMatchObject({ code: "23514", constraint_name: "submissions_first_name_valid" });
+    await expect(insert("65", "", null))
+      .rejects.toMatchObject({ code: "23514", constraint_name: "submissions_first_name_valid" });
+    await expect(insert("66", null, "Ali\nVeli"))
+      .rejects.toMatchObject({ code: "23514", constraint_name: "submissions_last_name_valid" });
+    await expect(insert("67", null, "x".repeat(51)))
+      .rejects.toMatchObject({ code: "23514", constraint_name: "submissions_last_name_valid" });
+  });
+});

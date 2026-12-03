@@ -1,0 +1,4 @@
+ALTER TABLE "submissions" ADD COLUMN "first_name" text;--> statement-breakpoint
+ALTER TABLE "submissions" ADD COLUMN "last_name" text;--> statement-breakpoint
+ALTER TABLE "submissions" ADD CONSTRAINT "submissions_first_name_valid" CHECK ("submissions"."first_name" is null or (char_length("submissions"."first_name") between 1 and 50 and "submissions"."first_name" !~ '[[:cntrl:]]'));--> statement-breakpoint
+ALTER TABLE "submissions" ADD CONSTRAINT "submissions_last_name_valid" CHECK ("submissions"."last_name" is null or (char_length("submissions"."last_name") between 1 and 50 and "submissions"."last_name" !~ '[[:cntrl:]]'));

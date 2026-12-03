@@ -104,6 +104,13 @@ export const submissions = pgTable("submissions", {
    * Aynı içeriğin ikinci kez gönderilmesini engeller; eski satırlarda `NULL` (benzersizliği bozmaz).
    */
   contentHash: bytea("content_hash").unique(),
+  /**
+   * İsteğe bağlı ad ve soyad (NFC, kırpılmış; boşsa `NULL`). YALNIZCA yönetici
+   * paneli okur: kişisel kart, paylaşım, kampüs istatistiği ve günlükler bu
+   * sütunları asla seçmez. Satırla birlikte silinir (saklama / KVKK silme).
+   */
+  firstName: text("first_name"),
+  lastName: text("last_name"),
   createdAt: createdAt(),
 }, (table) => [
   check("submissions_minutes_range", sql`${table.minutes} between 0 and 525600`),
@@ -112,6 +119,8 @@ export const submissions = pgTable("submissions", {
   check("submissions_ocr_corrections_range", sql`${table.ocrCorrections} between 0 and 20`),
   check("submissions_manual_without_corrections", sql`${table.entryMethod} = 'ocr' or ${table.ocrCorrections} = 0`),
   check("submissions_content_hash_length", sql`${table.contentHash} is null or octet_length(${table.contentHash}) = 32`),
+  check("submissions_first_name_valid", sql`${table.firstName} is null or (char_length(${table.firstName}) between 1 and 50 and ${table.firstName} !~ '[[:cntrl:]]')`),
+  check("submissions_last_name_valid", sql`${table.lastName} is null or (char_length(${table.lastName}) between 1 and 50 and ${table.lastName} !~ '[[:cntrl:]]')`),
   index("submissions_created_at_idx").on(table.createdAt),
   index("submissions_faculty_id_idx").on(table.facultyId),
   index("submissions_department_id_idx").on(table.departmentId),
