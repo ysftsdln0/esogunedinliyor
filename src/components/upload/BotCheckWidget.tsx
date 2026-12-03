@@ -23,11 +23,11 @@ import { requestBotChallenge } from "@/server/actions/bot-check";
 
 type WidgetState = "loading" | "verifying" | "verified" | "error";
 
-const STATE_TEXT: Record<WidgetState, string> = {
+/** Kibar canlı bölgenin metni; hatalar kendi `role="alert"` kutularında okunur. */
+const STATE_TEXT: Record<Exclude<WidgetState, "error">, string> = {
   loading: "Doğrulama hazırlanıyor…",
   verifying: "Doğrulanıyor…",
   verified: "Doğrulandı",
-  error: "Doğrulama yüklenemedi.",
 };
 
 interface AltchaStateDetail {
@@ -202,13 +202,11 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   const showReload = state === "error" && reloadReason !== null;
   const showSlow = state === "loading" && slow;
 
-  // Yenileme uyarısı kendi `role="alert"` kutusunda okunur; burada ikinci kez okunmaz. Widget
+  // Hatalar kendi `role="alert"` kutularında okunur; burada ikinci kez okunmaz. Widget
   // kurulduktan sonra "hazırlanıyor" yeniden okunmaz (yavaşlık notundan sonra yeni metin olurdu).
   const liveText = showSlow
     ? BOT_CHECK_SLOW_MESSAGE
-    : state !== "error"
-      ? (state === "loading" && widgetMounted ? "" : STATE_TEXT[state])
-      : reloadReason !== null ? "" : (errorText ?? STATE_TEXT.error);
+    : state === "error" || (state === "loading" && widgetMounted) ? "" : STATE_TEXT[state];
 
   return (
     <div

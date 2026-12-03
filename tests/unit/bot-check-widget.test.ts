@@ -377,3 +377,39 @@ describe("BotCheckWidget — polite live region", () => {
     expect(liveText()).toBe("Doğrulama hazırlanıyor…");
   });
 });
+
+describe("BotCheckWidget — retryable error announced once", () => {
+  const rateLimited = "Çok fazla doğrulama isteği. Biraz bekleyip tekrar dene.";
+  const announcers = () => [...host.querySelectorAll('[aria-live], [role="alert"]')];
+
+  it.each([
+    ["a failed request", () => mocks.requestBotChallenge.mockRejectedValueOnce(new TypeError("Failed to fetch")), null],
+    [
+      "a rate limit",
+      () => mocks.requestBotChallenge.mockResolvedValueOnce({
+        ok: false,
+        error: { code: "rate_limited", message: rateLimited },
+      }),
+      rateLimited,
+    ],
+  ])("reads the error of %s only from the alert", async (_label, arrange, message) => {
+    arrange();
+    await render();
+    await advance(0);
+    expect(liveText()).toBe("");
+    const alert = host.querySelector('[role="alert"]')!;
+    const text = message ?? "Doğrulama yüklenemedi. Bağlantını kontrol edip tekrar dene.";
+    expect(alert.textContent).toContain(text);
+    expect(announcers().filter((region) => region.textContent?.includes(text))).toHaveLength(1);
+  });
+
+  it("reads the widget's own error only from the alert", async () => {
+    mocks.requestBotChallenge.mockResolvedValueOnce(success);
+    await render();
+    await advance(0);
+    await settle(() => widget()!.dispatchEvent(new CustomEvent("statechange", { detail: { state: "error" } })));
+    expect(box().dataset.state).toBe("error");
+    expect(liveText()).toBe("");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Doğrulama yüklenemedi.");
+  });
+});
