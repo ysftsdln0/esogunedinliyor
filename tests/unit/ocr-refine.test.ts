@@ -213,6 +213,7 @@ describe("refineParsedPage", () => {
       constrained,
       free,
       paddle,
+      paddleAvailable: true,
     });
     const confidences = async (two: RankDigitReading, three: RankDigitReading) =>
       (await refineParsedPage(parsed, reader(lines, { "60,200,90,230": two, "60,300,90,330": three }))).topArtists.map(
@@ -220,8 +221,9 @@ describe("refineParsedPage", () => {
       );
     // Beyaz listeli okuma + Paddle aynı rakam; ikinci satırda beyaz listeli okuma başka rakam
     expect(await confidences(digit(2, "=", "2"), digit(5, "5", "5"))).toEqual(["high", "high", "low"]);
-    // Beyaz listesiz okuma aynı rakamı verirse de bağımsız kanıt sayılır
-    expect(await confidences(digit(2, "2", null), digit(3, "3", "3"))).toEqual(["high", "high", "high"]);
+    // Paddle yüklüyken yalnız Paddle doğrular: beyaz listesiz Tesseract okuması (aynı motor, aynı
+    // görüntü) bağımsız kanıt değildir
+    expect(await confidences(digit(2, "2", null), digit(3, "3", "3"))).toEqual(["high", "low", "high"]);
   });
 
   it("does not confirm a rank from the whitelisted digit read alone", async () => {
@@ -237,10 +239,10 @@ describe("refineParsedPage", () => {
       [boxKey(box(200))]: both("Mavi İstasyon", "Mavi İstasyon"),
     };
     for (const unconfirmed of [
-      { constrained: 2, free: "=", paddle: "»" },
-      { constrained: 2, free: "2.", paddle: null },
-      { constrained: 2, free: null, paddle: "23" },
-      { constrained: null, free: "2", paddle: "2" },
+      { constrained: 2, free: null, paddle: "»", paddleAvailable: true },
+      { constrained: 2, free: "2.", paddle: null, paddleAvailable: false },
+      { constrained: 2, free: null, paddle: "23", paddleAvailable: true },
+      { constrained: null, free: null, paddle: "2", paddleAvailable: true },
     ] satisfies RankDigitReading[]) {
       const refined = await refineParsedPage(parsed, reader(lines, { "60,200,90,230": unconfirmed }));
       expect(refined.topArtists[1].confidence, JSON.stringify(unconfirmed)).toBe("low");

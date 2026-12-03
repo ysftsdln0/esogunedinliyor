@@ -32,8 +32,8 @@ export const TESSERACT_RANK_DIGIT_PARAMS = {
 } as const;
 
 /**
- * Aynı kırpmanın beyaz listesiz tek karakter okuması: beyaz liste her lekeyi bir rakama zorlar, bu
- * okuma ise ancak gerçekten o rakam varsa aynı sonucu verir (bağımsız kanıt).
+ * Aynı kırpmanın beyaz listesiz tek karakter okuması. Aynı motor, aynı PNG olduğundan bağımsız kanıt
+ * DEĞİLDİR; yalnız Paddle yüklenemediğinde yapılır ve sırayı doğrulamaz (alan düşük güvenli kalır).
  */
 export const TESSERACT_RANK_FREE_PARAMS = {
   tessedit_pageseg_mode: "10",
@@ -41,18 +41,24 @@ export const TESSERACT_RANK_FREE_PARAMS = {
 } as const;
 
 /**
- * Sıra sütunu kırpmasının üç okuması. Sıra yalnız beyaz listeli okuma o rakamı verir VE bağımsız
- * okumalardan biri (Paddle ya da beyaz listesiz Tesseract) tam olarak aynı tek rakamı okursa
- * doğrulanmış sayılır.
+ * Sıra sütunu kırpmasının okumaları. Sıra yalnız beyaz listeli Tesseract okuması o rakamı verir VE
+ * bağımsız motor Paddle tam olarak aynı tek rakamı okursa doğrulanmış sayılır. Paddle yüklü değilse
+ * beyaz listesiz Tesseract okuması yapılır; ama aynı motorun aynı görüntüsü olduğundan bu zayıf
+ * kanıttır ve sırayı doğrulamaz.
  */
 export interface RankDigitReading {
   /** Beyaz listeli (1–5) tek karakter okuması; güven < 60 ya da rakam değilse `null` */
   constrained: number | null;
-  /** Beyaz listesiz tek karakter okumasının metni (kırpılmış) */
+  /** Beyaz listesiz tek karakter okumasının metni (kırpılmış); yalnız Paddle yokken okunur */
   free: string | null;
-  /** Paddle okumasının metni (kırpılmış); Paddle yoksa `null` */
+  /** Paddle okumasının metni (kırpılmış); Paddle yoksa ya da okuyamadıysa `null` */
   paddle: string | null;
+  /** Paddle yüklüydü ve bu kırpmada çalıştı (`paddle` metni bağımsız kanıttır) */
+  paddleAvailable: boolean;
 }
+
+/** Sıra doğrulaması: `confirmed` yalnız bağımsız motorla; `weak` yalnız aynı motorun okumalarıyla */
+export type RankDigitVerdict = "confirmed" | "weak" | "unconfirmed";
 
 interface TesseractBboxLike {
   x0: number;
@@ -261,8 +267,9 @@ export async function readLineBox(
 }
 
 /**
- * Sıra rakamı kırpmasını üç kez okur: tek karakter modunda 1–5 beyaz listesiyle, beyaz listesiz ve
- * (varsa) Paddle ile. Karar `isRankDigitConfirmed` ile verilir.
+ * Sıra rakamı kırpmasını tek karakter modunda 1–5 beyaz listesiyle ve (varsa) Paddle ile okur; Paddle
+ * yoksa ya da çalışmadıysa beyaz listesiz Tesseract okuması da yapılır (zayıf kanıt). Karar
+ * `rankDigitVerdict` / `isRankDigitConfirmed` ile verilir.
  */
 export async function readRankDigit(
   image: RgbaImage,
@@ -274,29 +281,45 @@ export async function readRankDigit(
   const scaled = scaleGrayForTesseract(crop);
   const png = encodeGrayPng(scaled.image);
   const constrainedData = await engines.tesseract(png, TESSERACT_RANK_DIGIT_PARAMS);
-  const freeData = await engines.tesseract(png, TESSERACT_RANK_FREE_PARAMS);
   let paddle: string | null = null;
+  let paddleAvailable = false;
   if (engines.paddle) {
     try {
       const input = buildPaddleInput(crop);
       const out = await engines.paddle.run(input);
       paddle = decodePaddleCtc(out, engines.paddle.charset, input.width, input.scale)?.text.trim() ?? null;
+      paddleAvailable = true;
     } catch {
       paddle = null;
     }
   }
+  // Beyaz listesiz okuma yalnız Paddle yokken (zayıf yedek kanıt; sırayı doğrulamaz)
+  const free = paddleAvailable ? null : (await engines.tesseract(png, TESSERACT_RANK_FREE_PARAMS)).text.trim();
   const text = constrainedData.text.trim();
   const confident = Number.isFinite(constrainedData.confidence) && constrainedData.confidence >= 60;
   return {
     constrained: /^[1-5]$/.test(text) && confident ? Number.parseInt(text, 10) : null,
-    free: freeData.text.trim(),
+    free,
     paddle,
+    paddleAvailable,
   };
 }
 
-/** Sıra yalnız beyaz listeli okuma VE bağımsız bir okuma aynı tek rakamı verirse doğrulanır */
-export function isRankDigitConfirmed(reading: RankDigitReading | null, rank: number): boolean {
-  if (reading === null || reading.constrained !== rank) return false;
+/**
+ * Sıra rakamı kararı. Beyaz listeli okuma beklenen rakamı vermeli; ardından:
+ * - Paddle yüklüyse YALNIZ Paddle'ın aynı tek rakamı okuması doğrular (`confirmed`); beyaz listesiz
+ *   Tesseract okuması aynı motorun aynı görüntüsüdür, bağımsız sayılmaz.
+ * - Paddle yoksa beyaz listesiz okumanın aynı rakamı vermesi en fazla `weak`tir: sıra çıkarımı
+ *   gerekçesi kalkmaz, alan düşük güvenli kalır.
+ */
+export function rankDigitVerdict(reading: RankDigitReading | null, rank: number): RankDigitVerdict {
+  if (reading === null || reading.constrained !== rank) return "unconfirmed";
   const digit = String(rank);
-  return reading.paddle === digit || reading.free === digit;
+  if (reading.paddleAvailable) return reading.paddle === digit ? "confirmed" : "unconfirmed";
+  return reading.free === digit ? "weak" : "unconfirmed";
+}
+
+/** Sıra yalnız beyaz listeli okuma VE bağımsız motor (Paddle) aynı tek rakamı verirse doğrulanır */
+export function isRankDigitConfirmed(reading: RankDigitReading | null, rank: number): boolean {
+  return rankDigitVerdict(reading, rank) === "confirmed";
 }

@@ -3,6 +3,7 @@ import {
   TESSERACT_RANK_DIGIT_PARAMS,
   TESSERACT_RANK_FREE_PARAMS,
   isRankDigitConfirmed,
+  rankDigitVerdict,
   readRankDigit,
   type LineEngines,
   type PaddleRecognizer,
@@ -52,7 +53,7 @@ function tesseract(byWhitelist: { constrained: TesseractLineData; free: Tesserac
 const box = { x0: 30, y0: 15, x1: 50, y1: 45 };
 
 describe("rank digit re-read", () => {
-  it("reads the rank crop with the whitelist, without it, and with Paddle", async () => {
+  it("reads the rank crop with the whitelist and with Paddle; skips the same-engine free read when Paddle ran", async () => {
     const calls: string[] = [];
     const engines: LineEngines = {
       tesseract: tesseract(
@@ -62,8 +63,8 @@ describe("rank digit re-read", () => {
       paddle: paddleReading(1),
     };
     const reading = await readRankDigit(image(), box, engines);
-    expect(calls).toEqual(["constrained", "free"]);
-    expect(reading).toEqual({ constrained: 2, free: "|", paddle: "2" });
+    expect(calls).toEqual(["constrained"]);
+    expect(reading).toEqual({ constrained: 2, free: null, paddle: "2", paddleAvailable: true });
     expect(isRankDigitConfirmed(reading, 2)).toBe(true);
     expect(TESSERACT_RANK_FREE_PARAMS).not.toHaveProperty("tessedit_char_whitelist");
     expect(TESSERACT_RANK_DIGIT_PARAMS.tessedit_char_whitelist).toBe("12345");
@@ -78,7 +79,7 @@ describe("rank digit re-read", () => {
       paddle: paddleReading(2),
     };
     const reading = await readRankDigit(image(), box, engines);
-    expect(reading).toEqual({ constrained: 2, free: "|", paddle: "|" });
+    expect(reading).toEqual({ constrained: 2, free: null, paddle: "|", paddleAvailable: true });
     expect(isRankDigitConfirmed(reading, 2)).toBe(false);
   });
 
@@ -88,9 +89,28 @@ describe("rank digit re-read", () => {
       paddle: null,
     };
     const reading = await readRankDigit(image(), box, engines);
-    expect(reading).toEqual({ constrained: null, free: "2", paddle: null });
+    expect(reading).toEqual({ constrained: null, free: "2", paddle: null, paddleAvailable: false });
     expect(isRankDigitConfirmed(reading, 2)).toBe(false);
-    expect(isRankDigitConfirmed({ constrained: 2, free: "2", paddle: null }, 2)).toBe(true);
     expect(isRankDigitConfirmed(null, 2)).toBe(false);
+  });
+
+  it("without Paddle the same-engine free read is weak evidence and never confirms the rank", async () => {
+    const calls: string[] = [];
+    const engines: LineEngines = {
+      tesseract: tesseract({ constrained: { text: "2", confidence: 95 }, free: { text: "2", confidence: 90 } }, calls),
+      paddle: null,
+    };
+    const reading = await readRankDigit(image(), box, engines);
+    expect(calls).toEqual(["constrained", "free"]);
+    expect(reading).toEqual({ constrained: 2, free: "2", paddle: null, paddleAvailable: false });
+    expect(rankDigitVerdict(reading, 2)).toBe("weak");
+    expect(isRankDigitConfirmed(reading, 2)).toBe(false);
+  });
+
+  it("with Paddle loaded, only Paddle's digit confirms; an agreeing free read does not", () => {
+    expect(rankDigitVerdict({ constrained: 2, free: "2", paddle: "|", paddleAvailable: true }, 2)).toBe("unconfirmed");
+    expect(rankDigitVerdict({ constrained: 2, free: "2", paddle: null, paddleAvailable: true }, 2)).toBe("unconfirmed");
+    expect(rankDigitVerdict({ constrained: 2, free: null, paddle: "2", paddleAvailable: true }, 2)).toBe("confirmed");
+    expect(rankDigitVerdict({ constrained: 3, free: null, paddle: "2", paddleAvailable: true }, 2)).toBe("unconfirmed");
   });
 });
