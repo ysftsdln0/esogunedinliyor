@@ -243,3 +243,133 @@ describe("resetReadingImages", () => {
     expect(items[0].status).toBe("reading");
   });
 });
+
+/** İptal ve eskimiş okuma testlerinin gözlemcisi: yazılan her rozet ve ilerleme. */
+function observedRun(images: ReadRunImage[], cache: ReadCache, deps: ReadRunDeps) {
+  const controller = new AbortController();
+  const state = { latest: true };
+  const statuses = new Map<string, SelectedImageStatus>();
+  const progress: number[] = [];
+  const outcome = () => runImageRead({
+    images,
+    cache,
+    controller,
+    isLatestRun: () => state.latest,
+    onStatuses: (next) => next.forEach((status, id) => statuses.set(id, status)),
+    onProgress: (finished) => progress.push(finished),
+    deps,
+  });
+  return { controller, state, statuses, progress, outcome };
+}
+
+/** Okumayı durduran iki yol: öğrencinin iptali ve yeni bir okumanın başlaması. */
+const STOPPERS: [string, (run: ReturnType<typeof observedRun>) => void][] = [
+  ["the student cancels", (run) => run.controller.abort()],
+  ["a newer run starts", (run) => {
+    run.state.latest = false;
+  }],
+];
+
+describe.each(STOPPERS)("read run: stops when %s", (_label, stop) => {
+  const readable = page({ topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 });
+
+  it("during the header checks: no further header reads, no badges, not reported as HEIC only", async () => {
+    const { deps, reads } = fakeReader({});
+    let headerReads = 0;
+    const run = observedRun([image("img-1", "a.heic"), image("img-2", "b.heic")], new Map(), {
+      ...deps,
+      readHeader: async () => {
+        headerReads += 1;
+        stop(run);
+        return undefined;
+      },
+    });
+    expect(await run.outcome()).toEqual({ kind: "stopped" });
+    expect(headerReads).toBe(1);
+    expect(run.statuses.size).toBe(0);
+    expect(reads).toEqual([]);
+  });
+
+  it("while an image is being prepared: it is never sent", async () => {
+    const { deps, reads } = fakeReader({ "a.jpg": readable });
+    const run = observedRun([image("img-1", "a.jpg")], new Map(), {
+      ...deps,
+      prepare: async (file) => {
+        stop(run);
+        return file;
+      },
+    });
+    expect(await run.outcome()).toEqual({ kind: "stopped" });
+    expect(reads).toEqual([]);
+  });
+
+  it("while preparing fails: the image is not marked unreadable", async () => {
+    const { deps } = fakeReader({});
+    const run = observedRun([image("img-1", "a.jpg")], new Map(), {
+      ...deps,
+      prepare: async () => {
+        stop(run);
+        throw new Error("görsel çözülemedi");
+      },
+    });
+    expect(await run.outcome()).toEqual({ kind: "stopped" });
+    expect(run.statuses.get("img-1")).toBe("reading");
+    expect(run.progress).toEqual([0]);
+  });
+
+  it("mid-read: a late answer is neither cached nor shown, and the cached page does not open step 3", async () => {
+    // Önbellekteki sayfa tek başına 3. adımı açardı; durdurulan okuma onu birleştirmemeli.
+    const cache: ReadCache = new Map([["img-1", readable]]);
+    const run = observedRun([image("img-1", "a.jpg"), image("img-2", "b.jpg")], cache, {
+      ...fakeReader({}).deps,
+      read: async () => {
+        stop(run);
+        return { ok: true, data: { page: page({ topGenre: "Gece Caz" }) } };
+      },
+    });
+    expect(await run.outcome()).toEqual({ kind: "stopped" });
+    expect([...cache.keys()]).toEqual(["img-1"]);
+    expect(run.statuses.get("img-2")).toBe("reading");
+    expect(run.progress).toEqual([0, 1]);
+  });
+});
+
+describe("read run: fatal error", () => {
+  it("aborts the reads in flight, starts no new one and leaves their badges to be reset", async () => {
+    const readable = page({ topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 });
+    const budget: ImageReadResult = {
+      ok: false,
+      error: { code: "read_unavailable", message: "Görsel okuma şu an kullanılamıyor. Biraz sonra tekrar dene." },
+    };
+    const sent: string[] = [];
+    const aborted: string[] = [];
+    const cache: ReadCache = new Map();
+    const images = ["a", "b", "c", "d"].map((name) => image(`img-${name}`, `${name}.jpg`));
+    const run = observedRun(images, cache, {
+      ...fakeReader({}).deps,
+      read: (blob, signal) => {
+        const name = (blob as File).name;
+        sent.push(name);
+        if (name === "a.jpg") return Promise.resolve(budget);
+        // Uçuştaki okuma: iptalde reddedilir; iptal gelmezse kısa süre sonra yanıtlar.
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve({ ok: true, data: { page: readable } }), 20);
+          signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            aborted.push(name);
+            reject(new DOMException("iptal", "AbortError"));
+          });
+        });
+      },
+    });
+
+    expect(await run.outcome()).toEqual({ kind: "fatal", error: budget.error });
+    expect(sent).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+    expect(aborted).toEqual(["b.jpg", "c.jpg"]);
+    expect(cache.size).toBe(0);
+    expect(run.statuses.get("img-b")).toBe("reading");
+    expect(run.statuses.get("img-c")).toBe("reading");
+    const badges = images.map((item) => ({ status: run.statuses.get(item.id) ?? ("pending" as const) }));
+    expect(resetReadingImages(badges).map((item) => item.status)).toEqual(["pending", "pending", "pending", "pending"]);
+  });
+});

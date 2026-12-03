@@ -1469,6 +1469,31 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle okumayı durduran hatada yarım kalan görseller \"Okunuyor…\"da kalmaz", async ({ browser }) => {
+    const context = await uploadContext(browser, "203.0.113.89");
+    const page = await context.newPage();
+    // İlk istek hemen okumayı durdurur; diğer ikisi uçuşta kalır.
+    let reads = 0;
+    await routeImageReads(page, async () => {
+      reads += 1;
+      if (reads === 1) {
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 500));
+        return { error: "read_unavailable", status: 503 };
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 5_000));
+      return { page: { topArtists: ["Kuzey Rüzgarı"] } };
+    });
+
+    await selectWrappedImages(page, "tip", "tip", ["tr-top-artists.png", "tr-top-songs.png", "tr-minutes-genre.png"]);
+
+    await expect(page.getByRole("alert").getByRole("button", { name: "Tekrar dene" })).toBeVisible();
+    const thumbs = page.getByRole("list", { name: "Seçilen ekran görüntüleri" }).getByRole("listitem");
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(0);
+    await expect(thumbs.filter({ hasText: "Bekliyor" })).toHaveCount(3);
+
+    await context.close();
+  });
+
   test("/yukle görsel okuma sırasında iptal çalışır ve HEIC dosyası Türkçe uyarıyla reddedilir", async ({
     browser,
   }) => {
