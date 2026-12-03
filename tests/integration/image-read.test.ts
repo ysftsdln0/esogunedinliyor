@@ -339,6 +339,61 @@ describe("readWrappedImageCore", () => {
     expect(result).toMatchObject({ ok: false, error: { code: "read_busy", retryAfterSeconds: 5 } });
   });
 
+  describe("concurrency slot release", () => {
+    // Tek yuva, bekleme kuyruğu yok: yuva bırakılmazsa sonraki okuma hemen read_busy döner.
+    let single: WaitingSemaphore;
+    beforeEach(() => {
+      single = new WaitingSemaphore(1, 0);
+    });
+
+    async function expectSlotFree() {
+      expect(single.activeCount).toBe(0);
+      const { bundle } = fakeReader(async () => READ);
+      const next = await readWrappedImageCore(context(bundle, { slots: single, maxWaitMs: 5_000 }), input());
+      expect(next).toMatchObject({ ok: true });
+      expect(single.activeCount).toBe(0);
+    }
+
+    it("frees the slot after the client aborts mid-read", async () => {
+      const controller = new AbortController();
+      const { bundle } = fakeReader(async () => READ);
+      let started = false;
+      bundle.reader.read = vi.fn<WrappedImageReader["read"]>((_input, signal) => new Promise((_, reject) => {
+        started = true;
+        signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      }));
+      const pending = readWrappedImageCore(
+        context(bundle, { slots: single, maxWaitMs: 5_000 }), input(JPEG, "image/jpeg", controller.signal),
+      );
+      await vi.waitFor(() => expect(started).toBe(true));
+      expect(single.activeCount).toBe(1);
+      controller.abort();
+      expect(await pending).toMatchObject({ ok: false, error: { code: "read_failed" } });
+      await expectSlotFree();
+    });
+
+    it("frees the slot after a successful read", async () => {
+      const { bundle } = fakeReader(async () => READ);
+      const result = await readWrappedImageCore(context(bundle, { slots: single, maxWaitMs: 5_000 }), input());
+      expect(result).toMatchObject({ ok: true });
+      await expectSlotFree();
+    });
+
+    it("frees the slot after an ImageReaderError", async () => {
+      const { bundle } = failingReader("upstream");
+      const result = await readWrappedImageCore(context(bundle, { slots: single, maxWaitMs: 5_000 }), input());
+      expect(result).toMatchObject({ ok: false });
+      await expectSlotFree();
+    });
+
+    it("frees the slot after a plain reader error", async () => {
+      const { bundle } = fakeReader(async () => { throw new Error("beklenmeyen hata"); });
+      const result = await readWrappedImageCore(context(bundle, { slots: single, maxWaitMs: 5_000 }), input());
+      expect(result).toMatchObject({ ok: false, error: { code: "read_failed" } });
+      await expectSlotFree();
+    });
+  });
+
   it("works end to end with the mock reader used by e2e tests", async () => {
     const bundle: WrappedImageReaderBundle = { reader: createMockReader(), model: "mock-reader", dailyImageLimit: 10 };
     const result = await readWrappedImageCore(context(bundle), input());
