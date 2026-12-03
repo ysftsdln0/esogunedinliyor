@@ -16,7 +16,7 @@ import { encodePayload, freshPayload } from "../support/altcha";
 import { connectTestDb } from "./database";
 import {
   BASE_NOW, FAIL_BOT_CHECK_PAYLOAD, resetUploadTables, stubBotCheckVerifier, stubUploadEnv, submitContext, submitInput,
-  unavailableCatalogStub,
+  WRAPPED_CREDIT_TRACKS, spotifyCreditCatalog, unavailableCatalogStub,
 } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
@@ -193,6 +193,20 @@ describe("submit happy path", () => {
     ]);
     const misses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
     expect(misses.map(({ meta }) => meta)).toEqual([{ kind: "track", reason: "mismatch" }]);
+  });
+
+  it("attaches Spotify tracks for a Wrapped credit line and a dash-suffixed Spotify title, with covers", async () => {
+    const { personal } = await submitOk({ topTracks: WRAPPED_CREDIT_TRACKS }, 0, { catalog: spotifyCreditCatalog });
+    const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId }).from(tracks);
+    expect(rows.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
+      { title: "It's Up (feat. Young Thug & 21 Savage)", spotifyId: "sp-its-up" },
+      { title: "muamma - ulubatlı", spotifyId: "sp-muamma" },
+    ]);
+    expect(personal?.topTracks.map(({ imageUrl }) => imageUrl)).toEqual([
+      expect.stringMatching(/^\/kapak\/[0-9a-f-]{36}$/), expect.stringMatching(/^\/kapak\/[0-9a-f-]{36}$/),
+    ]);
+    const trackMisses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
+    expect(trackMisses.map(({ meta }) => meta)).not.toContainEqual(expect.objectContaining({ kind: "track" }));
   });
 
   it("flags outliers but still returns the personal card", async () => {

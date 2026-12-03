@@ -16,7 +16,8 @@ import { computeCampusStats } from "../../src/server/stats";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import {
-  BASE_NOW, resetUploadTables, stubUploadEnv, submitContext, submitInput, unavailableCatalogStub,
+  BASE_NOW, WRAPPED_CREDIT_TRACKS, resetUploadTables, spotifyCreditCatalog, stubUploadEnv, submitContext, submitInput,
+  unavailableCatalogStub,
 } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
@@ -194,6 +195,15 @@ describe("cover preview fallbacks", () => {
     expect(await catalogRows()).toEqual({ artists: [], tracks: [] });
   });
 
+  it("previews covers for a Wrapped credit line and a dash-suffixed Spotify title", async () => {
+    const result = await previewCoversCore(previewContext({ catalog: spotifyCreditCatalog }), {
+      artists: [], tracks: WRAPPED_CREDIT_TRACKS,
+    });
+    expect(result.tracks).toEqual([expect.stringMatching(PREVIEW_PATH), expect.stringMatching(PREVIEW_PATH)]);
+    expect(new Set(result.tracks).size).toBe(2);
+    expect(await catalogRows()).toEqual({ artists: [], tracks: [] });
+  });
+
   it("answers within the budget when Spotify hangs", async () => {
     const hanging: MusicCatalog = {
       searchArtist: () => new Promise(() => {}),
@@ -266,6 +276,19 @@ describe("catalog lookup LRU", () => {
     expect(second).toEqual(first);
     expect(first.artists[0]).toBeNull();
     expect(catalog.searchArtist).toHaveBeenCalledTimes(2);
+    expect(catalog.searchTrack).toHaveBeenCalledTimes(1);
+  });
+
+  it("caches the raw Spotify result and accepts it per row's own artist text", async () => {
+    const catalog = spyCatalog(spotifyCreditCatalog);
+    // Normalize hâlleri aynı (`drake 21 savage`); ilk künye `&` ile ayrılır (ilk sanatçı
+    // Drake, kabul), ikincisi ayrılmaz (künye birincil sanatçıya da tüm künyeye de yetmez).
+    const accepted = { title: "It's Up", artist: "Drake & 21 Savage" };
+    const unsplit = { title: "It's Up", artist: "Drake/21 Savage" };
+    const first = await previewCoversCore(previewContext({ catalog }), { artists: [], tracks: [accepted, unsplit] });
+    expect(first.tracks).toEqual([expect.stringMatching(PREVIEW_PATH), null]);
+    const second = await previewCoversCore(previewContext({ catalog }), { artists: [], tracks: [unsplit, accepted] });
+    expect(second.tracks).toEqual([null, first.tracks[0]]);
     expect(catalog.searchTrack).toHaveBeenCalledTimes(1);
   });
 
