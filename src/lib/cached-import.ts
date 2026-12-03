@@ -14,3 +14,11 @@ export function cachedLoader<T>(load: () => Promise<T>): () => Promise<T> {
     return pending;
   };
 }
+
+/**
+ * Önden yükleme: sonucu beklenmez, hata sessizce yutulur. Modülü asıl kullanan kendi
+ * çağrısında yeniden dener ve hatayı ekranda gösterir.
+ */
+export function preload(load: () => Promise<unknown>): void {
+  void (async () => load())().catch(() => undefined);
+}

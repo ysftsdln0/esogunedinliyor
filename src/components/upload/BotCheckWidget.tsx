@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StaleDeployNotice } from "@/components/StaleDeployNotice";
+import { loadAltcha } from "@/components/upload/altcha-loader";
 import { BOT_CHECK_OUTDATED_MESSAGE, startBotCheck } from "@/components/upload/bot-check-start";
-import { cachedLoader } from "@/lib/cached-import";
 import { STALE_DEPLOY_MESSAGE, UPLOAD_RELOAD_NOTE } from "@/lib/stale-deploy";
 import type { BotChallenge } from "@/lib/upload-contract";
 import { requestBotChallenge } from "@/server/actions/bot-check";
@@ -36,14 +36,9 @@ function workerCount(): number {
 }
 
 /**
- * Web Component'i yalnızca tarayıcıda, bir kez kaydeder (SSR'da `customElements` yok).
- * Reddedilen yükleme unutulur; sonraki meydan okuma (ör. yeni okumadan sonra kontrol
- * ekranı yeniden açılınca) modülü yeniden yükler. Yükleme hatasında "Tekrar dene"
- * çıkmaz, yenileme uyarısı gösterilir.
+ * Yenileme gerektiren hata: tanınmayan action, yüklenemeyen widget modülü ya da zaman aşımı.
+ * Hiçbirinde "Tekrar dene" çıkmaz, yenileme uyarısı gösterilir.
  */
-const loadAltcha = cachedLoader(() => import("altcha").then(() => import("altcha/i18n/tr")));
-
-/** Yenileme gerektiren hata: tanınmayan action, yüklenemeyen widget modülü ya da zaman aşımı. */
 type ReloadReason = "stale" | "outdated";
 
 type BotCheckWidgetProps = {

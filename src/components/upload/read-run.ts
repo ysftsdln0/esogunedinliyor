@@ -1,4 +1,6 @@
+import { loadAltcha } from "@/components/upload/altcha-loader";
 import type { OcrStepError, SelectedImageStatus } from "@/components/upload/OcrStep";
+import { preload } from "@/lib/cached-import";
 import type { ActionError, ImageReadErrorCode, ImageReadResult } from "@/lib/upload-contract";
 import { READ_CONFLICT_ERROR_CODE, hasAnyReadValue, hasReadConflict, readConflictStopMessage } from "@/lib/upload-form";
 import { readWrappedImageWithRetry } from "@/lib/wrapped-read/client";
@@ -22,6 +24,8 @@ export interface ReadRunDeps {
   isHeic: (file: File, header: Uint8Array | undefined) => boolean;
   prepare: (file: Blob) => Promise<Blob>;
   read: (image: Blob, signal: AbortSignal) => Promise<ImageReadResult>;
+  /** 3. adımdaki bot doğrulaması modülü. */
+  loadBotCheck: () => Promise<unknown>;
 }
 
 export const BROWSER_READ_RUN_DEPS: ReadRunDeps = {
@@ -29,6 +33,7 @@ export const BROWSER_READ_RUN_DEPS: ReadRunDeps = {
   isHeic: isUnsupportedHeicFile,
   prepare: prepareImageForRead,
   read: readWrappedImageWithRetry,
+  loadBotCheck: loadAltcha,
 };
 
 export interface ReadRunOptions {
@@ -77,6 +82,8 @@ export async function runImageRead({
   onProgress,
   deps = BROWSER_READ_RUN_DEPS,
 }: ReadRunOptions): Promise<ReadRunOutcome> {
+  // Okuma sürerken bot doğrulaması modülü de insin: 3. adım açıldığında çoğunlukla hazırdır.
+  preload(deps.loadBotCheck);
   const isCurrent = () => !controller.signal.aborted && isLatestRun();
   const setStatus = (id: string, status: SelectedImageStatus) => onStatuses(new Map([[id, status]]));
 

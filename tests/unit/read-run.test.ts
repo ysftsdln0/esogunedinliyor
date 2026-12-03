@@ -1,8 +1,10 @@
 import { createElement, createRef, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OcrStep, type SelectedImageStatus } from "@/components/upload/OcrStep";
+import { loadAltcha } from "@/components/upload/altcha-loader";
 import {
+  BROWSER_READ_RUN_DEPS,
   NOTHING_READ_ERROR,
   readStopError,
   resetReadingImages,
@@ -11,6 +13,7 @@ import {
   type ReadRunImage,
   type ReadRunOutcome,
 } from "@/components/upload/read-run";
+import { cachedLoader } from "@/lib/cached-import";
 import type { ImageReadResult } from "@/lib/upload-contract";
 import { minutesUnreadMessage } from "@/lib/upload-form";
 import { isReadablePage, type ReadCache } from "@/lib/wrapped-read/read-cache";
@@ -36,6 +39,7 @@ function image(id: string, name = `${id}.jpg`): ReadRunImage {
 function fakeReader(pagesByName: Record<string, ReadPage | ImageReadResult>) {
   const reads: string[] = [];
   const deps: ReadRunDeps = {
+    loadBotCheck: async () => undefined,
     readHeader: async () => undefined,
     isHeic: (file) => file.name.endsWith(".heic"),
     prepare: async (file) => file,
@@ -410,5 +414,52 @@ describe("read run: fatal error", () => {
     expect(run.statuses.get("img-c")).toBe("reading");
     const badges = images.map((item) => ({ status: run.statuses.get(item.id) ?? ("pending" as const) }));
     expect(resetReadingImages(badges).map((item) => item.status)).toEqual(["pending", "pending", "pending", "pending"]);
+  });
+});
+
+describe("bot check preload", () => {
+  const readable = page({ topArtists: ["Kuzey Rüzgarı"] });
+
+  it("starts loading the bot check module as soon as the read starts, without waiting for it", async () => {
+    const { deps, reads } = fakeReader({ "a.jpg": readable });
+    const loadBotCheck = vi.fn(() => new Promise<unknown>(() => undefined));
+    const started = run([image("a")], new Map(), { ...deps, loadBotCheck });
+    expect(loadBotCheck).toHaveBeenCalledOnce();
+    expect(reads).toEqual([]);
+    expect((await started).outcome.kind).toBe("review");
+  });
+
+  it("loads the same shared ALTCHA module the widget uses", () => {
+    expect(BROWSER_READ_RUN_DEPS.loadBotCheck).toBe(loadAltcha);
+  });
+
+  it.each([
+    ["rejects", () => Promise.reject(new Error("Loading chunk failed"))],
+    ["throws", (): Promise<unknown> => {
+      throw new Error("boom");
+    }],
+  ])("stays silent when the preload %s", async (_label, loadBotCheck) => {
+    const { deps } = fakeReader({ "a.jpg": readable });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const { outcome } = await run([image("a")], new Map(), { ...deps, loadBotCheck });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(outcome.kind).toBe("review");
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("lets the next caller retry after a failed preload", async () => {
+    const load = vi.fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error("Loading chunk failed"))
+      .mockResolvedValueOnce("altcha");
+    const shared = cachedLoader(load);
+    const { deps } = fakeReader({ "a.jpg": readable });
+    await run([image("a")], new Map(), { ...deps, loadBotCheck: shared });
+    await expect(shared()).resolves.toBe("altcha");
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
