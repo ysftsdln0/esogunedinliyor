@@ -333,18 +333,26 @@ describe("catalog lookup LRU", () => {
     expect(catalog.searchTracks).toHaveBeenCalledTimes(1);
   });
 
-  it("caches the raw Spotify result and accepts it per row's own artist text", async () => {
+  it("caches per text sent to Spotify and accepts each row by its own artist text", async () => {
     const catalog = spyCatalog(spotifyCreditCatalog);
-    // Normalize hâlleri aynı (`drake future metro boomin`); ilk künye `&` ile ayrılır (Drake
-    // Spotify künyesinde, kabul), ikincisi ayrılmaz (bütün hâli hiçbir Spotify sanatçısına yetişmez).
+    // Normalize hâlleri aynı (`drake future metro boomin`) ama Spotify'a farklı metin gider:
+    // önbellek anahtarları ayrıdır. İlk künye `&` ile ayrılır (Drake Spotify künyesinde,
+    // kabul), ikincisi ayrılmaz (bütün hâli hiçbir Spotify sanatçısına yetişmez).
     const accepted = { title: "It's Up", artist: "Drake & Future Metro Boomin" };
     const unsplit = { title: "It's Up", artist: "Drake/Future Metro Boomin" };
     const first = await previewCoversCore(previewContext({ catalog }), { artists: [], tracks: [accepted, unsplit] });
     expect(first.tracks).toEqual([expect.stringMatching(PREVIEW_PATH), null]);
-    const second = await previewCoversCore(previewContext({ catalog }), { artists: [], tracks: [unsplit, accepted] });
+    const calls = catalog.searchTracks.mock.calls.map(([search]) => `${search.kind}:${search.artist}`);
+    // Reddedilen satır serbest metin aramasına da gider.
+    expect(calls).toEqual([
+      "fielded:Drake & Future Metro Boomin", "fielded:Drake/Future Metro Boomin", "text:Drake/Future Metro Boomin",
+    ]);
+    const second = await previewCoversCore(previewContext({ catalog }), {
+      artists: [], tracks: [{ ...unsplit, title: "IT'S  UP" }, accepted],
+    });
     expect(second.tracks).toEqual([null, first.tracks[0]]);
-    // Reddedilen satır serbest metin aramasına da gider; iki arama da önbellekte kalır.
-    expect(catalog.searchTracks.mock.calls.map(([search]) => search.kind)).toEqual(["fielded", "text"]);
+    // Yalnızca büyük/küçük harf ve boşluk farkı: üç arama da önbellekten.
+    expect(catalog.searchTracks).toHaveBeenCalledTimes(3);
   });
 
   it("retries unavailable lookups and forgets entries after the TTL", async () => {

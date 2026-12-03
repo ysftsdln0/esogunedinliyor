@@ -45,7 +45,7 @@ describe("catalog lookup cache", () => {
     expect(base.searchArtist).toHaveBeenCalledTimes(2);
   });
 
-  it("keys by normalized name and search kind, and shares in-flight searches", async () => {
+  it("keys by the text sent, folding only case and whitespace, and shares in-flight searches", async () => {
     let finish = () => {};
     const gate = new Promise<void>((resolve) => { finish = resolve; });
     const base = spyCatalog({
@@ -64,6 +64,33 @@ describe("catalog lookup cache", () => {
     await catalog.searchArtist("TARKAN");
     expect(base.searchTracks.mock.calls.map(([search]) => search.kind)).toEqual(["fielded", "text"]);
     expect(base.searchArtist).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not answer a plain title from a feat-suffixed miss", async () => {
+    const base = spyCatalog({
+      async searchTracks(search) {
+        return search.title.includes("qqqzzz") ? { status: "not_found" } : mockCatalog.searchTracks(search);
+      },
+    });
+    const catalog = cachedCatalog(base, new CatalogLookupCache());
+    expect(await catalog.searchTracks({ ...TRACK, title: "Kuzu Kuzu (feat. qqqzzz)" })).toEqual({ status: "not_found" });
+    expect(await catalog.searchTracks(TRACK)).toMatchObject({ status: "found" });
+    expect(await catalog.searchTracks({ ...TRACK, title: "Kuzu Kuzu (feat. Qqqzzz) - Remix" }))
+      .toMatchObject({ status: "found" });
+    expect(base.searchTracks).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps diacritics apart: Sam and Şam are separate entries", async () => {
+    const base = spyCatalog();
+    const catalog = cachedCatalog(base, new CatalogLookupCache());
+    const sam = await catalog.searchArtist("Sam");
+    const sham = await catalog.searchArtist("Şam");
+    await catalog.searchArtist("şam");
+    await catalog.searchTracks({ ...TRACK, title: "Sam" });
+    await catalog.searchTracks({ ...TRACK, title: "Şam" });
+    expect(sam).not.toEqual(sham);
+    expect(base.searchArtist.mock.calls.map(([name]) => name)).toEqual(["Sam", "Şam"]);
+    expect(base.searchTracks).toHaveBeenCalledTimes(2);
   });
 
   it("serves cached results during a Spotify block and passes the block through", async () => {
