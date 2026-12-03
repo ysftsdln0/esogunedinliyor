@@ -303,3 +303,48 @@ describe("BotCheckWidget — focus after “Tekrar dene”", () => {
     expect(document.activeElement).toBe(document.body);
   });
 });
+
+describe("BotCheckWidget — focus on the slow note's reload button", () => {
+  /** Yavaşlık notu çıktı, klavye odağı notun "Sayfayı yenile" düğmesinde; istek bekler. */
+  async function focusSlowNoteButton() {
+    const request = pendingChallenge();
+    await render();
+    await advance(BOT_CHECK_SLOW_MS);
+    const reload = slowNote()!.querySelector("button")!;
+    expect(reload.textContent).toBe(STALE_DEPLOY_ACTION);
+    reload.focus();
+    expect(document.activeElement).toBe(reload);
+    return request;
+  }
+
+  it("moves focus to the box itself when the widget arrives", async () => {
+    const request = await focusSlowNoteButton();
+    await settle(() => request.resolve(success));
+    expect(widget()).not.toBeNull();
+    expect(slowNote()).toBeNull();
+    expect(document.activeElement).toBe(box());
+    // Kutu yalnız programla odaklanır, Tab sırasına girmez.
+    expect(box().tabIndex).toBe(-1);
+  });
+
+  it("moves focus to the new “Tekrar dene” button on a retryable error", async () => {
+    const request = await focusSlowNoteButton();
+    await settle(() => request.reject(new TypeError("Failed to fetch")));
+    expect(document.activeElement).toBe(button("Tekrar dene"));
+  });
+
+  it("moves focus to the stale notice's reload button", async () => {
+    const request = await focusSlowNoteButton();
+    await settle(() => request.reject(unrecognized()));
+    const reload = reloadNotice()!.querySelector("button");
+    expect(reload).not.toBeNull();
+    expect(document.activeElement).toBe(reload);
+  });
+
+  it("leaves focus alone when the student moved on to a field before the result", async () => {
+    const request = await focusSlowNoteButton();
+    field.focus();
+    await settle(() => request.resolve(success));
+    expect(document.activeElement).toBe(field);
+  });
+});

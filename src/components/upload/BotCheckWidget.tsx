@@ -82,10 +82,14 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   const [slow, setSlow] = useState(false);
   const reloadButtonRef = useRef<HTMLButtonElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const slowReloadButtonRef = useRef<HTMLButtonElement>(null);
   /** "Tekrar dene"ye basıldı, sonucu henüz gelmedi; ilk sonuçta temizlenir (tek kullanımlık). */
   const retryRequestedRef = useRef(false);
-  /** "Tekrar dene" hata ya da yenileme uyarısıyla sonuçlanınca artar; odak yeni düğmeye gider. */
-  const [retryFailureKey, setRetryFailureKey] = useState(0);
+  /**
+   * Sonuç gelince odak kutuda yeni bir öğeye taşınmalıysa artar: "Tekrar dene" hata ya da
+   * yenileme uyarısıyla bittiğinde ya da odak kalkan yavaşlık notunun düğmesindeyken.
+   */
+  const [focusRequestKey, setFocusRequestKey] = useState(0);
 
   useEffect(() => {
     onPayloadRef.current = onPayload;
@@ -146,6 +150,10 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       const finish = (outcome: BotCheckStart) => {
         if (cancelled || runRef.current !== run) return;
         clearTimeout(slowTimer);
+        // Not sonuçla kalkar; odağı düğmesindeyse `body`ye düşmesin, kutuda kalsın.
+        const slowNoteFocused =
+          slowReloadButtonRef.current !== null && document.activeElement === slowReloadButtonRef.current;
+        if (slowNoteFocused) setFocusRequestKey((key) => key + 1);
         setSlow(false);
         const retried = retryRequestedRef.current;
         retryRequestedRef.current = false;
@@ -163,7 +171,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
         if (failure.kind === "error") setErrorText(failure.message);
         else setReloadReason(failure.kind);
         setState("error");
-        if (retried) setRetryFailureKey((key) => key + 1);
+        if (retried && !slowNoteFocused) setFocusRequestKey((key) => key + 1);
       };
       void startBotCheck(loadAltcha, requestBotChallenge).then(finish);
     };
@@ -176,13 +184,17 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
     };
   }, [resetKey, retryKey, mountWidget]);
 
-  // Yalnız "Tekrar dene"nin hemen ardından çıkan hata odağı alır (yenileme uyarısının ya da
-  // yeni "Tekrar dene"nin düğmesine). İlk açılışta odak adım başlığında, sonraki süre dolumu
-  // yenilemesinde öğrencinin yazdığı alanda kalır.
+  // Odak yalnız "Tekrar dene"nin hemen ardından çıkan hatada ya da yavaşlık notunun düğmesi
+  // odaktayken gelen sonuçta taşınır: yenileme uyarısının ya da yeni "Tekrar dene"nin
+  // düğmesine, ikisi de yoksa (widget kuruldu) kutunun kendisine. İlk açılışta odak adım
+  // başlığında, sonraki süre dolumu yenilemesinde öğrencinin yazdığı alanda kalır.
   useEffect(() => {
-    if (retryFailureKey === 0) return;
-    focusUnlessElsewhere(reloadButtonRef.current ?? retryButtonRef.current, containerRef.current);
-  }, [retryFailureKey]);
+    if (focusRequestKey === 0) return;
+    focusUnlessElsewhere(
+      reloadButtonRef.current ?? retryButtonRef.current ?? containerRef.current,
+      containerRef.current,
+    );
+  }, [focusRequestKey]);
   const showReload = state === "error" && reloadReason !== null;
   const showSlow = state === "loading" && slow;
 
@@ -194,9 +206,11 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   return (
     <div
       ref={containerRef}
+      // Yalnız programla odaklanır (bkz. `focusRequestKey`); Tab sırasına girmez.
+      tabIndex={-1}
       data-testid="bot-check"
       data-state={state}
-      className="bot-check-dark w-full min-w-0 max-w-full space-y-2"
+      className="bot-check-dark w-full min-w-0 max-w-full space-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
     >
       <div ref={mountRef} className="min-h-[56px] w-full min-w-0 max-w-full overflow-hidden" />
       <p aria-live="polite" className="sr-only">
@@ -210,7 +224,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
         <div data-testid="bot-check-slow" className="flex flex-wrap items-center gap-2 text-xs font-medium text-cream/75">
           <p>{BOT_CHECK_SLOW_MESSAGE}</p>
           <p className="w-full text-cream/80">{UPLOAD_RELOAD_NOTE}</p>
-          <button type="button" onClick={reloadPage} className={BUTTON_CLASS}>
+          <button ref={slowReloadButtonRef} type="button" onClick={reloadPage} className={BUTTON_CLASS}>
             {STALE_DEPLOY_ACTION}
           </button>
         </div>
