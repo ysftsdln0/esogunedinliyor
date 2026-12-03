@@ -59,8 +59,9 @@ server {
     client_body_timeout 30s;
     limit_req zone=wrapped_post_rate burst=300 nodelay;
     limit_req_status 429;
-    # Concurrent POSTs per IP; an image read can stay open up to ~45 s (server queue
-    # + Gemini call), a submit ~2 s (Spotify lookups + cover wait).
+    # Concurrent POSTs per IP; an image read can stay open up to ~45 s on the server
+    # (queue + Gemini call; the browser gives up after 55 s, so keep
+    # proxy_read_timeout above that), a submit ~2 s (Spotify lookups + cover wait).
     limit_conn wrapped_post_conn 60;
     limit_conn_status 429;
 

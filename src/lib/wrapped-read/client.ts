@@ -8,10 +8,12 @@ import {
 import type { ReadPage, RecognizedCardKind } from "./types";
 
 /**
- * Tek görsel okumasının istemci tarafı süre sınırı: sunucu sırasında en fazla 15 sn
- * bekleme + 30 sn okuma bütçesi.
+ * Tek görsel okumasının istemci tarafı süre sınırı: sunucunun en kötü durumu (sırada
+ * en fazla 15 sn bekleme + 30 sn okuma bütçesi) artı yükleme ve veritabanı için
+ * 10 sn pay. Pay olmasaydı istemci, sunucu tam bitirirken vazgeçip ücretli çağrıyı
+ * boşa harcar, `read_failed` yeniden denemesi de bir kez daha öderdi.
  */
-export const READ_REQUEST_TIMEOUT_MS = 45_000;
+export const READ_REQUEST_TIMEOUT_MS = 55_000;
 /** `read_busy` ve `rate_limited` sonrası görsel başına en fazla otomatik yeniden deneme. */
 export const READ_BUSY_AUTO_RETRIES = 2;
 /** `read_failed` sonrası görsel başına en fazla otomatik yeniden deneme. */

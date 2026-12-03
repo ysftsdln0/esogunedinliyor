@@ -12,7 +12,7 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
    kodlanır. Kalite 0,9 → 0,82 → 0,74; yetmezse boyut 0,85 ile küçültülüp sınırlı sayıda yeniden
    denenir. Sınır `MAX_READ_IMAGE_BYTES` (900 KB). Yeniden kodlama EXIF ve konum bilgisini atar.
 2. **İstek** (`src/lib/wrapped-read/client.ts`): `POST /api/gorsel-oku`, `Content-Type: image/jpeg`,
-   aynı origin, `no-store`, görsel başına 45 sn süre sınırı. Aynı anda en fazla 3 görsel okunur. İptal
+   aynı origin, `no-store`, görsel başına 55 sn süre sınırı. Aynı anda en fazla 3 görsel okunur. İptal
    tüm uçuştaki istekleri durdurur. Geçici hatalar görsel başına kendiliğinden yeniden denenir
    (`readWrappedImageWithRetry`): `read_busy` ve `rate_limited` en fazla 2 kez, `retryAfterSeconds` kadar
    (yoksa 5 sn) beklenerek; `retryAfterSeconds` 10 sn'den uzunsa (ör. saatlik IP sınırı) yeniden
@@ -114,7 +114,7 @@ Model başına tek deneme; aynı model yeniden denenmez. Yedek yalnızca 404, 42
 deneme süresi aşımı ya da ağ hatasından sonra ve en az birkaç saniye kaldıysa denenir. 429 gövdesi ücretsiz
 katman kotası gösteriyorsa (`quotaId` / `quotaMetric` içinde "FreeTier" / "free_tier") süreç başına bir
 kez `gemini_free_tier_key` kodu günlüğe yazılır (gövde ve anahtar yazılmaz); istek
-`read_unavailable` olur. İstemci görsel başına 45 sn bekler (15 sn sıra + 30 sn okuma). Hata eşlemesi:
+`read_unavailable` olur. İstemci görsel başına 55 sn bekler (15 sn sıra + 30 sn okuma + yükleme ve veritabanı için 10 sn pay). Hata eşlemesi:
 `busy` → `read_busy`; `quota`, `config`, `daily_budget` → `read_unavailable`; `timeout`, `upstream`,
 `blocked`, `invalid_response` → `read_failed`. İstemci tarafında `invalid_image` ya da çözülemeyen görsel
 yalnız o görseli "Okunamadı" yapar; otomatik yeniden denemeler bittikten sonraki diğer hatalar tüm

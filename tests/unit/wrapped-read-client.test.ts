@@ -5,6 +5,7 @@ import {
   READ_REQUEST_TIMEOUT_MS, combineWithTimeout, parseImageReadBody, readWrappedImage, readWrappedImageWithRetry,
 } from "@/lib/wrapped-read/client";
 import { EMPTY_READ_PAGE, type ReadPage } from "@/lib/wrapped-read/types";
+import { IMAGE_READ_DEADLINE_MS, IMAGE_READ_MAX_WAIT_MS } from "@/server/image-read";
 
 const PAGE = { ...EMPTY_READ_PAGE, isWrapped: true, cardKinds: ["summary"], topArtists: ["Kestane Ritim"] };
 const BLOB = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" });
@@ -107,8 +108,9 @@ describe("readWrappedImageWithRetry", () => {
     return { readOnce, sleep };
   }
 
-  it("uses a 45 s per-image timeout", () => {
-    expect(READ_REQUEST_TIMEOUT_MS).toBe(45_000);
+  it("uses a 55 s per-image timeout, above the server worst case of 15 s queue + 30 s read", () => {
+    expect(READ_REQUEST_TIMEOUT_MS).toBe(55_000);
+    expect(READ_REQUEST_TIMEOUT_MS).toBeGreaterThan(IMAGE_READ_MAX_WAIT_MS + IMAGE_READ_DEADLINE_MS);
   });
 
   it("parses read_busy with its retry hint", () => {
