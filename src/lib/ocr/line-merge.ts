@@ -376,15 +376,26 @@ function boxGap(a: InkComponent, b: InkComponent): number {
 
 /**
  * Küçük mürekkep başka satırın glifine mi ait? Tamamı `top`un üstünde kalan nokta boyundan büyük bir
- * bileşene `OTHER_ROW_TOUCH_RATIO` × harf boyundan yakınsa (üst satırın alt uzantısı, çengeli, noktası).
+ * bileşene `OTHER_ROW_TOUCH_RATIO` × harf boyundan yakınsa ve kendi gövdesine (`own`) o gliften daha
+ * yakın değilse (üst satırın alt uzantısı, çengeli, noktası). Gövdesine daha yakın işaret bu satırındır:
+ * sıkı satır aralığında üst satırın alt uzantısı "İ" noktasının çaprazında birkaç piksel ötede kalabilir.
  */
-function belongsToOtherRow(c: InkComponent, comps: readonly InkComponent[], top: number, span: number): boolean {
+function belongsToOtherRow(
+  c: InkComponent,
+  own: InkComponent | null,
+  comps: readonly InkComponent[],
+  top: number,
+  span: number,
+): boolean {
+  const ownGap = own === null ? Number.POSITIVE_INFINITY : boxGap(c, own);
   return comps.some(
     (g) =>
       g !== c &&
+      g !== own &&
       g.y1 - g.y0 > span * DOT_MAX_HEIGHT_RATIO &&
       g.y1 <= top + 1 &&
-      boxGap(c, g) <= span * OTHER_ROW_TOUCH_RATIO,
+      boxGap(c, g) <= span * OTHER_ROW_TOUCH_RATIO &&
+      boxGap(c, g) <= ownGap,
   );
 }
 
@@ -452,7 +463,7 @@ function dotAbove(
       shaped &&
       !pool.clipped(c) &&
       top - c.y1 <= span * DOT_MAX_GAP_RATIO &&
-      !belongsToOtherRow(c, pool.comps, top, span);
+      !belongsToOtherRow(c, stem, pool.comps, top, span);
     if (dot) seen = true;
     else {
       possible = true;
