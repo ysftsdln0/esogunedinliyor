@@ -29,6 +29,7 @@ import {
   type EditableArtist,
   type EditableTrack,
 } from "@/components/upload/ReviewStep";
+import { editableRowsFromDraft } from "@/components/upload/review-rows";
 import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
 import { defaultDepartmentId } from "@/lib/departments";
@@ -59,9 +60,7 @@ import {
   canAddListRows,
   canRemoveTrackRow,
   hasAnyReadValue,
-  isUnreadArtistSlot,
   isUnreadGapRow,
-  isUnreadTrackSlot,
   lockedArtistValue,
   lockedTrackFields,
   readSections,
@@ -534,37 +533,14 @@ export function UploadFlow({
         return;
       }
 
-      // Adım 3 alanlarını taslakla doldur. Okunmayan bölümün satırı açılmaz (yazılamaz).
-      const sections = readSections(draft);
+      // Adım 3 alanlarını taslakla doldur. Okunmayan bölümün satırı açılmaz (yazılamaz);
+      // yeniden okumada bölüm okunmadıysa kapanır ve satırları düşer.
+      const rows = editableRowsFromDraft(draft, nextId);
       setOcrDraft(draft);
       setReadConflicts(detectReadConflicts(pages, readableEntries.map((entry) => entry.displayIndex)));
       setUnreadableNotices(unreadableList);
-      setArtists(
-        sections.artists
-          ? draft.topArtists.map((artist, slot) => ({
-              id: nextId("artist"),
-              value: artist.value,
-              confidence: artist.confidence,
-              ocrSlot: slot,
-              unread: isUnreadArtistSlot(draft, slot),
-            }))
-          : [],
-      );
-      setTracks(
-        (sections.tracks ? draft.topTracks : []).map((track, slot) => {
-          const unread = isUnreadTrackSlot(draft, slot);
-          return {
-            id: nextId("track"),
-            title: track.title,
-            artist: track.artist ?? "",
-            confidence: track.confidence,
-            // Okunamayan sıranın boş yuvası kendi rozetini taşır; "Sanatçı eksik" ayrıca gösterilmez.
-            missingArtist: track.artist === null && !unread,
-            ocrSlot: slot,
-            unread,
-          };
-        }),
-      );
+      setArtists(rows.artists);
+      setTracks(rows.tracks);
       setSubmitError(null);
       setBotCheckPayload("");
       setBotCheckResetKey((k) => k + 1);
