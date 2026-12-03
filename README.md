@@ -21,7 +21,10 @@ Uygulama varsayılan olarak [http://localhost:3000](http://localhost:3000) adres
 npx tsc --noEmit   # TypeScript tip kontrolü
 npm run lint       # ESLint kontrolü
 npm run build      # Üretim derlemesi
+npm run ocr:record # Gerçek OCR kayıtlarını yeniden üretir (yerel görseller gerekir)
 ```
+
+Tarayıcıdaki OCR akışı, güven kuralları ve OCR testleri: [`docs/ocr.md`](docs/ocr.md).
 
 ## Faz 1 Kapsamı (Mevcut Sürüm)
 
