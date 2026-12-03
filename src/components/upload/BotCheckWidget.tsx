@@ -90,6 +90,8 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
    * yenileme uyarısıyla bittiğinde ya da odak kalkan yavaşlık notunun düğmesindeyken.
    */
   const [focusRequestKey, setFocusRequestKey] = useState(0);
+  /** Meydan okuma widget'a kuruldu; widget kendi durumunu bildirene kadar "loading" sürer. */
+  const [widgetMounted, setWidgetMounted] = useState(false);
 
   useEffect(() => {
     onPayloadRef.current = onPayload;
@@ -144,6 +146,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       setReloadReason(null);
       setState("loading");
       setSlow(false);
+      setWidgetMounted(false);
       // Önceki açılışın sayacı burada kalmaz: sonucu gelince ya da efekt temizlenirken silinir.
       slowTimer = setTimeout(() => setSlow(true), BOT_CHECK_SLOW_MS);
       // Sonuç ne kadar geç gelirse gelsin işlenir; yalnız yerini yeni açılışa bırakan atılır.
@@ -161,6 +164,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
         if (outcome.kind === "ready") {
           try {
             mountWidget(outcome.challenge, run, start);
+            setWidgetMounted(true);
             return;
           } catch {
             failure = { kind: "error", message: null };
@@ -198,10 +202,13 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   const showReload = state === "error" && reloadReason !== null;
   const showSlow = state === "loading" && slow;
 
-  // Yenileme uyarısı kendi `role="alert"` kutusunda okunur; burada ikinci kez okunmaz.
+  // Yenileme uyarısı kendi `role="alert"` kutusunda okunur; burada ikinci kez okunmaz. Widget
+  // kurulduktan sonra "hazırlanıyor" yeniden okunmaz (yavaşlık notundan sonra yeni metin olurdu).
   const liveText = showSlow
     ? BOT_CHECK_SLOW_MESSAGE
-    : state !== "error" ? STATE_TEXT[state] : reloadReason !== null ? "" : (errorText ?? STATE_TEXT.error);
+    : state !== "error"
+      ? (state === "loading" && widgetMounted ? "" : STATE_TEXT[state])
+      : reloadReason !== null ? "" : (errorText ?? STATE_TEXT.error);
 
   return (
     <div

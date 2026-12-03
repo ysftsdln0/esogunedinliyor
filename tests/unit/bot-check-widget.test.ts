@@ -348,3 +348,32 @@ describe("BotCheckWidget — focus on the slow note's reload button", () => {
     expect(document.activeElement).toBe(field);
   });
 });
+
+describe("BotCheckWidget — polite live region", () => {
+  it("does not announce “Doğrulama hazırlanıyor…” again after a slow success", async () => {
+    const request = pendingChallenge();
+    await render();
+    expect(liveText()).toBe("Doğrulama hazırlanıyor…");
+    await advance(BOT_CHECK_SLOW_MS);
+    expect(liveText()).toBe(BOT_CHECK_SLOW_MESSAGE);
+    await settle(() => request.resolve(success));
+    expect(widget()).not.toBeNull();
+    expect(liveText()).toBe("");
+    await settle(() => widget()!.dispatchEvent(new CustomEvent("statechange", { detail: { state: "verifying" } })));
+    expect(liveText()).toBe("Doğrulanıyor…");
+    await settle(() => widget()!.dispatchEvent(
+      new CustomEvent("statechange", { detail: { state: "verified", payload: "p" } }),
+    ));
+    expect(liveText()).toBe("Doğrulandı");
+  });
+
+  it("announces “Doğrulama hazırlanıyor…” again when an expired challenge is refreshed", async () => {
+    mocks.requestBotChallenge.mockResolvedValueOnce(success);
+    await render();
+    await advance(0);
+    expect(liveText()).toBe("");
+    pendingChallenge();
+    await settle(() => widget()!.dispatchEvent(new CustomEvent("statechange", { detail: { state: "expired" } })));
+    expect(liveText()).toBe("Doğrulama hazırlanıyor…");
+  });
+});
