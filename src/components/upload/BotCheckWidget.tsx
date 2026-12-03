@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { StaleDeployNotice } from "@/components/StaleDeployNotice";
+import { isStaleDeployError } from "@/lib/stale-deploy";
 import type { BotChallenge } from "@/lib/upload-contract";
 import { requestBotChallenge } from "@/server/actions/bot-check";
 
@@ -54,6 +56,8 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   const [retryKey, setRetryKey] = useState(0);
   /** Sunucu `rate_limited` döndürdüyse onun metni; diğer hatalarda genel metin gösterilir. */
   const [errorText, setErrorText] = useState<string | null>(null);
+  /** Meydan okuma action'ı sunucuda tanınmadı (site güncellendi); yeniden deneme yerine yenileme. */
+  const [staleDeploy, setStaleDeploy] = useState(false);
 
   useEffect(() => {
     onPayloadRef.current = onPayload;
@@ -104,6 +108,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       runRef.current = run;
       onPayloadRef.current("");
       setErrorText(null);
+      setStaleDeploy(false);
       setState("loading");
       void Promise.all([loadAltcha(), requestBotChallenge()])
         .then(([, result]) => {
@@ -115,8 +120,10 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
           }
           mountWidget(result.data, run, start);
         })
-        .catch(() => {
-          if (!cancelled && runRef.current === run) setState("error");
+        .catch((error: unknown) => {
+          if (cancelled || runRef.current !== run) return;
+          setStaleDeploy(isStaleDeployError(error));
+          setState("error");
         });
     };
     start();
@@ -127,16 +134,25 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
     };
   }, [resetKey, retryKey, mountWidget]);
 
+  // Güncelleme uyarısı kendi `role="alert"` kutusunda okunur; burada ikinci kez okunmaz.
+  const liveText = state !== "error" ? STATE_TEXT[state] : staleDeploy ? "" : (errorText ?? STATE_TEXT.error);
+
   return (
     <div data-testid="bot-check" data-state={state} className="bot-check-dark w-full min-w-0 max-w-full space-y-2">
       <div ref={mountRef} className="min-h-[56px] w-full min-w-0 max-w-full overflow-hidden" />
       <p aria-live="polite" className="sr-only">
-        {state === "error" && errorText ? errorText : STATE_TEXT[state]}
+        {liveText}
       </p>
       {state === "loading" && (
         <p className="text-xs font-medium text-cream/75">{STATE_TEXT.loading}</p>
       )}
-      {state === "error" && (
+      {state === "error" && staleDeploy && (
+        <StaleDeployNotice
+          className="flex flex-wrap items-center gap-2 text-xs font-medium text-danger"
+          buttonClassName="rounded-full border border-cream/45 px-3 py-1 font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
+        />
+      )}
+      {state === "error" && !staleDeploy && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs font-medium text-danger">
           <span>{errorText ?? "Doğrulama yüklenemedi. Bağlantını kontrol edip tekrar dene."}</span>
           <button

@@ -1,5 +1,6 @@
 import { getStoryData } from "@/app/hikaye/actions";
 import { demoEmptyCampusStats } from "@/data/demo";
+import { isStaleDeployError } from "@/lib/stale-deploy";
 import type { CampusStats, PersonalStats } from "@/lib/types";
 
 /** Hikâyenin yükleme dışındaki durumlarını ?onizleme=hata|bos|anonim ile gösterir. */
@@ -23,7 +24,9 @@ async function readScenario(scenario: PreviewScenario): Promise<StoryData> {
   const error = "Kampüs verisine şu an ulaşılamıyor.";
   if (scenario === "hata") throw new Error(error);
 
-  const data = await getStoryData().catch(() => {
+  const data = await getStoryData().catch((cause: unknown) => {
+    // Eski sekme (site güncellendi) olduğu gibi iletilir: hikâye ekranı yenilemeyi önerir.
+    if (isStaleDeployError(cause)) throw cause;
     throw new Error(error);
   });
   return scenario === "anonim" ? { campus: data.campus, personal: null } : data;

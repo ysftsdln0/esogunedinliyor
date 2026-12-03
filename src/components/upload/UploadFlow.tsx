@@ -73,6 +73,7 @@ import {
   type UploadFormValues,
 } from "@/lib/upload-form";
 import type { PersonNameField } from "@/lib/person-name";
+import { isStaleDeployError } from "@/lib/stale-deploy";
 import { submitWrapped } from "@/server/actions/upload";
 
 type UploadFlowProps = {
@@ -200,6 +201,8 @@ export function UploadFlow({
   const [submitError, setSubmitError] =
     useState<ActionError<SubmitErrorCode> | null>(null);
   const [errorFocusKey, setErrorFocusKey] = useState(0);
+  // Sunucu gönderim action'ını tanımadı (sekme eski sürümden): yalnız sayfayı yenilemek düzeltir.
+  const [staleDeploy, setStaleDeploy] = useState(false);
 
   // Step 4 (Success)
   const [submitted, setSubmitted] = useState<{
@@ -675,7 +678,7 @@ export function UploadFlow({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     // 3. adım yalnızca okunan taslakla açılır; taslak yoksa gönderilecek veri de yoktur.
-    if (!kvkkConsent || submitting || ocrDraft === null) return;
+    if (!kvkkConsent || submitting || staleDeploy || ocrDraft === null) return;
 
     const formValues: UploadFormValues = {
       firstName,
@@ -736,7 +739,12 @@ export function UploadFlow({
       setSubmitted({ cardPath, personal });
       setCelebrating(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       goToStep(4);
-    } catch {
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        // Yeniden denemek aynı hatayı verir (yeni bot doğrulaması da action'dır).
+        setStaleDeploy(true);
+        return;
+      }
       setSubmitError({
         code: "submit_failed",
         message: "Gönderim sırasında bağlantı koptu. Tekrar dene.",
@@ -1093,6 +1101,7 @@ export function UploadFlow({
           botCheckResetKey={botCheckResetKey}
           submitting={submitting}
           submitError={submitError}
+          staleDeploy={staleDeploy}
           errorFocusKey={errorFocusKey}
           onFacultyChange={(value) => {
             changeFaculty(value);

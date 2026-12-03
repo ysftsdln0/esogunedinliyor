@@ -1243,6 +1243,43 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle site güncellendikten sonra eski sekmenin gönderimi yenileme ister", async ({ browser }) => {
+    const context = await uploadContext(browser, "203.0.113.87");
+    const page = await context.newPage();
+    // Yayından sonra sunucu eski action kimliğini tanımaz: Next `409` + `x-nextjs-action-not-found: 1`
+    // döndürür (`action-handler.js` → `handleUnrecognizedAction`). Yalnız gönderim action'ı taklit edilir.
+    let staleSubmits = 0;
+    await page.route("**/yukle", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.headers()["next-action"] || !(request.postData() ?? "").includes("botCheckPayload")) {
+        await route.fallback();
+        return;
+      }
+      staleSubmits += 1;
+      await route.fulfill({
+        status: 409,
+        headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" },
+        body: "Server Action unavailable.",
+      });
+    });
+
+    const submitButton = await fillMinimalReadWrapped(page, "E2E Eski Sekme");
+    await submitButton.click();
+
+    const notice = page.getByTestId("stale-deploy-notice");
+    await expect(notice).toHaveText(/Site güncellendi\. Devam etmek için sayfayı yenile\./);
+    await expect(page.getByText("Gönderim sırasında bağlantı koptu")).toHaveCount(0);
+    await expect(submitButton).toBeDisabled();
+    expect(staleSubmits).toBe(1);
+
+    // "Sayfayı yenile" sayfayı yeniden yükler: akış baştan, yeni sürümle başlar.
+    await notice.getByRole("button", { name: "Sayfayı yenile" }).click();
+    await expect(page.getByRole("heading", { name: "Seni tanıyalım" })).toBeVisible();
+    await expect(page.getByTestId("stale-deploy-notice")).toHaveCount(0);
+
+    await context.close();
+  });
+
   test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
     browser,
   }) => {

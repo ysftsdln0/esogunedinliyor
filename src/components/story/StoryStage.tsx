@@ -152,7 +152,12 @@ export function StoryStage({ active = true, onClose, onCardChange }: StoryStageP
     <div className="stage absolute inset-0">
       {state.status === "loading" && <StoryLoading onClose={onClose} />}
       {state.status === "error" && (
-        <StoryError message={state.message} onRetry={retry} onClose={onClose} />
+        <StoryError
+          message={state.message}
+          staleDeploy={state.staleDeploy}
+          onRetry={retry}
+          onClose={onClose}
+        />
       )}
       {state.status === "ready" && state.campus.participants === 0 && (
         <StoryEmpty isDemo={state.campus.source === "demo"} onClose={onClose} />

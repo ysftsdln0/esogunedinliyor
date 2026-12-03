@@ -81,6 +81,7 @@ function render(ocrDraft: OcrDraft, overrides: Partial<ReviewStepProps> = {}): s
     botCheckResetKey: 0,
     submitting: false,
     submitError: null,
+    staleDeploy: false,
     errorFocusKey: 0,
     onFacultyChange: noop,
     onDepartmentChange: noop,
@@ -253,5 +254,25 @@ describe("ReviewStep — required sections unread because the images disagree", 
     });
     expect(markup).toContain(html(TRACKS_UNREAD_NOTE));
     expect(markup).toContain(html(GENRE_UNREAD_NOTE));
+  });
+});
+
+describe("ReviewStep — stale tab after a deploy", () => {
+  it("shows the reload notice instead of the submit error and keeps submit disabled", () => {
+    const markup = render(draft(), {
+      staleDeploy: true,
+      submitError: { code: "submit_failed", message: "Gönderim sırasında bağlantı koptu. Tekrar dene." },
+    });
+    expect(markup).toContain('data-testid="stale-deploy-notice"');
+    expect(markup).toContain("Site güncellendi. Devam etmek için sayfayı yenile.");
+    expect(markup).toMatch(/<button type="button"[^>]*>Sayfayı yenile<\/button>/);
+    expect(markup).not.toContain("bağlantı koptu");
+    expect(submitButton(markup)).toContain('disabled=""');
+  });
+
+  it("shows no reload notice on a current tab", () => {
+    const markup = render(draft());
+    expect(markup).not.toContain('data-testid="stale-deploy-notice"');
+    expect(submitButton(markup)).not.toContain('disabled=""');
   });
 });

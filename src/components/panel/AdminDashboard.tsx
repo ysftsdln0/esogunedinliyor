@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import type { DepartmentVisibility } from "@/lib/departments";
 import { formatNumber } from "@/lib/format";
+import { isStaleDeployError } from "@/lib/stale-deploy";
 import {
   CLASS_YEARS,
   type Dashboard,
@@ -173,6 +175,8 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
   const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(new Set());
   const [listVersion, setListVersion] = useState(0);
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+  // Panel action'ları sunucuda tanınmadı (sekme eski sürümden): yalnız sayfayı yenilemek düzeltir.
+  const [staleDeploy, setStaleDeploy] = useState(false);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -188,7 +192,11 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
         return;
       }
       setData(result.data);
-    } catch {
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        setStaleDeploy(true);
+        return;
+      }
       setRefreshError("Panel verisi yenilenemedi. Bağlantıyı kontrol edin.");
     } finally {
       setRefreshing(false);
@@ -196,11 +204,13 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
   }, [router]);
 
   useEffect(() => {
+    // Eski sekmede otomatik yenileme her seferinde aynı hatayı verir; durur.
+    if (staleDeploy) return;
     const id = window.setInterval(() => {
       void refresh();
     }, REFRESH_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [refresh]);
+  }, [refresh, staleDeploy]);
 
   async function handleToggleFlag(submissionId: string, nextFlagged: boolean) {
     setFlagError(null);
@@ -223,7 +233,11 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
       }));
       setListVersion((value) => value + 1);
       await refresh();
-    } catch {
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        setStaleDeploy(true);
+        return;
+      }
       setFlagError("İşaretleme güncellenemedi. Tekrar deneyin.");
     } finally {
       setFlaggingIds((prev) => {
@@ -269,12 +283,30 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
       setDeleteNotice("Gönderim kalıcı olarak silindi.");
       setListVersion((value) => value + 1);
       await refresh();
-    } catch {
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        // Diyalog kapanır; panelin üstündeki uyarı sayfayı yenilemeyi söyler.
+        setDeleteTarget(null);
+        setStaleDeploy(true);
+        return;
+      }
       setDeleteError("Gönderim silinemedi. Bağlantıyı kontrol edip tekrar dene.");
     } finally {
       setDeleting(false);
     }
   }
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logoutAdmin();
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        setStaleDeploy(true);
+        return;
+      }
+      throw error;
+    }
+  }, []);
 
   const totalClassCount = data.classYears.reduce((sum, item) => sum + item.count, 0);
 
@@ -306,7 +338,7 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
             >
               {refreshing ? "Yenileniyor…" : "Yenile"}
             </button>
-            <form action={logoutAdmin}>
+            <form action={handleLogout}>
               <button
                 type="submit"
                 className="inline-flex h-9 items-center rounded-lg bg-neutral-900 px-3 text-xs font-medium text-white hover:bg-neutral-800"
@@ -319,7 +351,14 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {refreshError && (
+        {staleDeploy && (
+          <StaleDeployNotice
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            buttonClassName="rounded-md bg-red-800 px-3 py-1 text-xs font-medium text-white"
+          />
+        )}
+
+        {refreshError && !staleDeploy && (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"

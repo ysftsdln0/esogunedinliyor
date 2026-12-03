@@ -1,7 +1,9 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import { formatNumber } from "@/lib/format";
+import { isStaleDeployError } from "@/lib/stale-deploy";
 import {
   CLASS_YEARS,
   MAX_SUBMISSION_QUERY_LENGTH,
@@ -81,6 +83,8 @@ export function toDeleteTarget(item: SubmissionListItem): DeleteTarget {
 type ListState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
+  /** Action sunucuda tanınmadı (site güncellendi); yalnız sayfayı yenilemek düzeltir. */
+  | { kind: "stale" }
   | { kind: "ready"; page: SubmissionListPage };
 
 interface SubmissionsPanelProps {
@@ -123,8 +127,10 @@ export function SubmissionsPanel({
       } else {
         next = { kind: "ready", page: result.data };
       }
-    } catch {
-      next = { kind: "error", message: "Gönderimler yüklenemedi. Bağlantıyı kontrol edip tekrar dene." };
+    } catch (error) {
+      next = isStaleDeployError(error)
+        ? { kind: "stale" }
+        : { kind: "error", message: "Gönderimler yüklenemedi. Bağlantıyı kontrol edip tekrar dene." };
     }
     if (seq === requestSeq.current) setState(next);
   }, [onUnauthorized]);
@@ -291,6 +297,13 @@ export function SubmissionsPanel({
               <div key={index} className="h-9 animate-pulse rounded-lg bg-neutral-100" />
             ))}
           </div>
+        )}
+
+        {state.kind === "stale" && (
+          <StaleDeployNotice
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-sm text-red-800"
+            buttonClassName="rounded-md bg-red-800 px-3 py-1 text-xs font-medium text-white"
+          />
         )}
 
         {state.kind === "error" && (

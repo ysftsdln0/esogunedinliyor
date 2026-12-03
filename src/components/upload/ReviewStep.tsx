@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
+import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
 import { PersonNameFields } from "@/components/upload/PersonNameFields";
 import * as ui from "@/components/upload/ui";
@@ -98,6 +99,8 @@ interface ReviewStepProps {
   botCheckResetKey: number;
   submitting: boolean;
   submitError: ActionError<SubmitErrorCode> | null;
+  /** Gönderim action'ı sunucuda tanınmadı (site güncellendi): sayfa yenilenmeli. */
+  staleDeploy: boolean;
   /** Her doğrulama hatasında artar; ilk hatalı alana odaklanılır. */
   errorFocusKey: number;
   onFacultyChange: (value: string) => void;
@@ -352,6 +355,7 @@ export function ReviewStep({
   botCheckResetKey,
   submitting,
   submitError,
+  staleDeploy,
   errorFocusKey,
   onFacultyChange,
   onDepartmentChange,
@@ -1235,8 +1239,17 @@ export function ReviewStep({
         )}
       </div>
 
+      {/* Site güncellendi: eski sekmenin gönderimi tanınmaz, yalnız yenileme düzeltir */}
+      {staleDeploy && (
+        <StaleDeployNotice
+          className={`${ui.noticeTone.danger} space-y-2.5 p-4! text-sm`}
+          messageClassName="font-semibold"
+          buttonClassName={ui.smallPrimaryButton}
+        />
+      )}
+
       {/* Gönderim hatası */}
-      {submitError && (
+      {submitError && !staleDeploy && (
         <div
           role="alert"
           className={`${ui.noticeTone.danger} space-y-2.5 p-4! text-sm`}
@@ -1298,7 +1311,7 @@ export function ReviewStep({
         </button>
         <button
           type="submit"
-          disabled={submitting || submitBlocked || !botCheckPayload || !kvkkConsent}
+          disabled={submitting || staleDeploy || submitBlocked || !botCheckPayload || !kvkkConsent}
           aria-describedby={submitBlocked ? "review-submit-blocked" : undefined}
           className={ui.primaryButton}
         >

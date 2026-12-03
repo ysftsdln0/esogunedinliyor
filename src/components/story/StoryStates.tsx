@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DemoBadge } from "@/components/DemoBadge";
+import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import { CardShell } from "@/components/story/primitives";
 import { Iridescence } from "@/components/wrapped/Iridescence";
 import { SITE } from "@/config/site";
@@ -108,11 +109,44 @@ export function StoryLoading({ onClose }: CloseProps) {
 
 type StoryErrorProps = CloseProps & {
   message: string;
+  /** Hikâye action'ı sunucuda tanınmadı (site güncellendi): tekrar dene yerine yenileme. */
+  staleDeploy?: boolean;
   onRetry: () => void;
 };
 
+const STORY_PRIMARY_BUTTON =
+  "inline-flex w-full items-center justify-center rounded-full bg-salmon px-[6cqw] py-[3.8cqw] text-[4.4cqw] font-semibold text-night transition-[background-color,transform] duration-150 hover:bg-salmon/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]";
+
 /** Veri yüklenemediğinde gösterilen hata ekranı. */
-export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
+export function StoryError({ message, staleDeploy = false, onRetry, onClose }: StoryErrorProps) {
+  if (staleDeploy) {
+    return (
+      <CardShell
+        className={`bg-night text-salmon ${onClose ? "pt-[calc(max(16.5cqw,48px)+var(--story-safe-top,0px))]!" : ""}`}
+      >
+        <StateTopBar onClose={onClose} />
+
+        <div data-story-tone="dark" className="flex h-full flex-col">
+          <p className="text-[3.8cqw] font-medium text-salmon/80">Yeni sürüm</p>
+          <h1 className="headline-x mt-[2cqw] text-[10cqw]">Site güncellendi</h1>
+
+          <StaleDeployNotice
+            className="mt-[6cqw] flex flex-1 flex-col border-t border-salmon/25 pt-[5cqw]"
+            messageClassName="max-w-[82cqw] text-[4.8cqw] font-medium leading-snug"
+            buttonClassName={`${STORY_PRIMARY_BUTTON} mt-auto`}
+          />
+          <ReturnAction
+            onClose={onClose}
+            className="mt-[2.4cqw] inline-flex w-full items-center justify-center rounded-full border border-salmon/50 px-[6cqw] py-[3.4cqw] text-[4.2cqw] font-medium transition-colors duration-150 hover:bg-salmon/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
+          >
+            {onClose ? "Hikâyeyi kapat" : "Ana sayfaya dön"}
+          </ReturnAction>
+        </div>
+      </CardShell>
+    );
+  }
+
+
   return (
     <CardShell
       className={`bg-night text-salmon ${onClose ? "pt-[calc(max(16.5cqw,48px)+var(--story-safe-top,0px))]!" : ""}`}
@@ -138,7 +172,7 @@ export function StoryError({ message, onRetry, onClose }: StoryErrorProps) {
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex w-full items-center justify-center rounded-full bg-salmon px-[6cqw] py-[3.8cqw] text-[4.4cqw] font-semibold text-night transition-[background-color,transform] duration-150 hover:bg-salmon/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98]"
+            className={STORY_PRIMARY_BUTTON}
           >
             Tekrar dene
           </button>
