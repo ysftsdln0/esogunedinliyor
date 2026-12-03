@@ -168,6 +168,9 @@ async function readPipeline(db: Db, now: Date): Promise<PipelineHealth> {
     spotifyLookups,
     spotifyMisses,
     spotifyMatchRate: spotifyLookups > 0 ? Math.max(0, 1 - spotifyMisses / spotifyLookups) : null,
+    // Sunucu tarafı görsel okuma (Gemini): başarılı okuma ve hata (bütçe, meşguliyet dahil).
+    imageReads: total("parse_ok"),
+    imageReadFailures: total("parse_fail"),
   };
 }
 

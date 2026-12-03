@@ -33,8 +33,8 @@ export async function removeSubmissions(tx: DeleteDb, where: SQL | undefined): P
 
 /**
  * Saatlik saklama işi (`npm run cleanup`): penceresi dolan hız sınırı sayaçları
- * (`RATE_LIMITS`: `submit` 24 saat, `rejected`, `bot_check` ve `cover_preview`
- * 1 saat, `login` 15 dakika), 30 günü dolan olaylar ve 365 günü dolan gönderimler
+ * (`RATE_LIMITS`: `submit` ve `image_read_daily` 24 saat, `rejected`, `bot_check`,
+ * `cover_preview` ve `image_read` 1 saat, `login` 15 dakika), 30 günü dolan olaylar ve 365 günü dolan gönderimler
  * (`removeSubmissions`: ilişki satırları, içerik parmak izi ve artık kullanılmayan
  * kapak görselleriyle birlikte) silinir. Ardından süresi dolan ALTCHA tekrar
  * oynatma kayıtları (`bot_check_replays`) ve kontrol ekranı önizleme kapakları

@@ -78,11 +78,17 @@ async function KvkkBody() {
             en fazla 5 şarkı (ad ve sanatçı), yıllık dinleme dakikası ve varsa
             en çok dinlenen müzik türü.
           </li>
+          <li data-testid="kvkk-screenshots">
+            <strong className="font-semibold text-ink">Ekran görüntüleri (seçersen):</strong>{" "}
+            Yalnızca sanatçı, şarkı, dakika ve tür bilgilerini okumak için
+            işlenir; okuma bitince sunucumuzdan silinir (bkz. 3. bölüm).
+          </li>
           <li>
             <strong className="font-semibold text-ink">Giriş yöntemi:</strong>{" "}
-            Verinin ekran görüntüsünden tarayıcında okunarak mı yoksa tamamen
-            elle mi girildiği ve okunan alanlardan kaçını düzelttiğin (yalnızca
-            sayı olarak; neyi düzelttiğin kaydedilmez).
+            Verinin ekran görüntüsünden okunarak mı yoksa tamamen elle mi
+            girildiği ve okunamayan alanlarda kaç değişiklik yaptığın
+            (doldurma ya da boş satırı silme; yalnızca sayı olarak, neyi
+            yazdığın ayrıca kaydedilmez).
           </li>
           <li>
             <strong className="font-semibold text-ink">İçerik parmak izi:</strong>{" "}
@@ -96,8 +102,8 @@ async function KvkkBody() {
             tek yönlü özetlenerek geçici olarak tutulur; düz IP adresi saklanmaz.
             Bu özetin yanında yalnızca sayaçlar bulunur: başarılı gönderim
             sayısı, reddedilen deneme (hatalı form, tekrar gönderim) sayısı,
-            başarısız bot doğrulaması sayısı ve yönetim paneli giriş denemesi
-            sayısı. Aynı kampüs ağını paylaşan öğrenciler aynı sayacı
+            başarısız bot doğrulaması sayısı, ekran görüntüsü okuma isteği
+            sayısı ve yönetim paneli giriş denemesi sayısı. Aynı kampüs ağını paylaşan öğrenciler aynı sayacı
             kullandığı için sınırlar kişi başına değil ağ başına ve cömerttir.
           </li>
           <li>
@@ -118,16 +124,36 @@ async function KvkkBody() {
 
       <section className="rounded-2xl border-2 border-ink bg-lime/35 p-6">
         <h2 className="headline-wide text-lg uppercase text-ink">
-          3. Ekran Görüntülerin Cihazından Çıkmaz
+          3. Ekran Görüntülerin Nasıl Okunur?
         </h2>
-        <p className="mt-2 text-sm leading-relaxed text-ink/90">
-          Ekran görüntülerin cihazından çıkmaz; tarayıcında okunur ve sunucuya
-          gönderilmez. Sunucuya yalnızca formda onayladığın sanatçı/şarkı
-          adları, dakika, tür, fakülte, sınıf ve yazdıysan adın ve soyadın
-          gelir; bunlarla birlikte
-          yalnızca giriş yöntemi ve düzeltilen alan sayısı kaydedilir. İstersen
-          hiç görsel seçmeden tüm alanları elle de girebilirsin.
-        </p>
+        <ul
+          data-testid="kvkk-image-read"
+          className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-ink/90"
+        >
+          <li>
+            Seçtiğin ekran görüntüsünü tarayıcın önce küçültür ve konum (EXIF)
+            gibi dosya bilgilerini siler, ardından sunucumuza gönderir.
+          </li>
+          <li>
+            Sunucumuz görseli yalnızca Wrapped bilgilerini okumak için Google’ın
+            Gemini API’sine iletir.
+          </li>
+          <li>
+            Görsel diske veya veritabanına yazılmaz; okuma bitince sunucunun
+            belleğinden de silinir.
+          </li>
+          <li>
+            Görselle birlikte Google’a adın, fakülten, sınıfın, IP adresin veya
+            sana ait başka bir bilgi gönderilmez.
+          </li>
+          <li>
+            Kalıcı olarak yalnızca kontrol ekranında onayladığın metin
+            kaydedilir.
+          </li>
+          <li>
+            İstersen hiç görsel seçmeden tüm alanları elle girebilirsin.
+          </li>
+        </ul>
       </section>
 
       <section className="space-y-3">
@@ -161,19 +187,23 @@ async function KvkkBody() {
         </h2>
         <p className="text-sm leading-relaxed text-ink/85">
           Tarayıcın yalnızca bu sitenin kendi sunucusuyla konuşur: sayfalar,
-          görseller, kapaklar, okuma dosyaları ve bot doğrulaması aynı
-          sunucudan gelir. Tarayıcından Spotify, Cloudflare veya başka bir
+          görseller, kapaklar ve bot doğrulaması aynı sunucudan gelir. Tarayıcından Spotify, Cloudflare veya başka bir
           üçüncü tarafa istek gitmez; IP adresin ve tarayıcı bilgilerin
           yalnızca bu sunucuya ulaşır.
         </p>
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink/85">
-          <li>
+          <li data-testid="kvkk-gemini">
             <strong className="font-semibold text-ink">
-              Ekran görüntüleri:
+              Görsel okuma — Google Gemini API (sunucudan, yurt dışı):
             </strong>{" "}
-            Hiçbir yere aktarılmaz. Okuma tarayıcında, sitenin kendi
-            sunucusundan yüklenen dosyalarla yapılır; görseller herhangi bir
-            yapay zekâ veya okuma hizmetine gönderilmez.
+            Seçtiğin ekran görüntülerini sunucumuz okunmak üzere Google’ın
+            Gemini API’sine gönderir. Bu istek tarayıcından değil sunucumuzdan
+            gider. Google bu işlemde veri işleyen olarak hareket eder; ücretli
+            API koşulları gereği görseller ve okuma sonuçları Google’ın ürün
+            veya modellerini geliştirmek için kullanılmaz. Google, yalnızca
+            kötüye kullanımı tespit etmek amacıyla istekleri sınırlı bir süre
+            kayıt altında tutabilir. Google’ın sunucuları Türkiye dışında
+            bulunabileceği için görsel yurt dışına aktarılmış olur.
           </li>
           <li>
             <strong className="font-semibold text-ink">
@@ -218,16 +248,19 @@ async function KvkkBody() {
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink/85">
           <li>
             <strong className="font-semibold text-ink">Ekran görüntüleri:</strong>{" "}
-            Sunucuya hiç gelmediği için tarafımızca saklanmaz; cihazında kalır.
+            Sunucumuzda saklanmaz; yalnızca okunurken bellekte tutulur ve okuma
+            bitince silinir. Google, kötüye kullanımı tespit için tuttuğu istek
+            kayıtlarını sınırlı bir süre saklayabilir.
           </li>
           <li>
             <strong className="font-semibold text-ink">
               Hız sınırı (HMAC-IP) kayıtları:
             </strong>{" "}
             Her sayaç kendi zaman penceresi dolduktan sonra saatlik temizlikte
-            silinir: başarılı gönderim sayacı 24 saat, reddedilen deneme ve
-            başarısız bot doğrulaması sayaçları 1 saat, panel giriş sayacı 15
-            dakika.
+            silinir: başarılı gönderim sayacı 24 saat, reddedilen deneme,
+            başarısız bot doğrulaması ve ekran görüntüsü okuma sayaçları 1 saat,
+            panel giriş sayacı 15 dakika. Sitenin günlük toplam okuma sayacı
+            kişiye bağlı değildir ve 24 saat sonra silinir.
           </li>
           <li>
             <strong className="font-semibold text-ink">
@@ -368,8 +401,8 @@ export default function KvkkPage() {
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-ink/80">
           {SITE.name} {SITE.year} gönüllü bir öğrenci projesidir. Hangi verilerin
-          hangi amaçla işlendiğini ve ekran görüntülerinin neden cihazından
-          çıkmadığını aşağıda açıkça bulabilirsin.
+          hangi amaçla işlendiğini ve ekran görüntülerinin nasıl okunduğunu
+          aşağıda açıkça bulabilirsin.
         </p>
 
         <div className="mt-10">

@@ -389,21 +389,30 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
             </h2>
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div className="rounded-lg bg-neutral-50 p-3">
-                <dt className="text-xs text-neutral-500">OCR / elle</dt>
+                <dt className="text-xs text-neutral-500">Görselden okuma / elle</dt>
                 <dd className="mt-1 font-semibold tabular-nums text-neutral-950">
-                  {formatRate(data.pipeline.ocrShare)} OCR
+                  {formatRate(data.pipeline.ocrShare)} görselden
                 </dd>
                 <dd className="text-[11px] text-neutral-500 tabular-nums">
-                  {data.pipeline.ocrSubmissions} OCR / {data.pipeline.manualSubmissions} elle
+                  {data.pipeline.ocrSubmissions} görselden / {data.pipeline.manualSubmissions} elle
                 </dd>
               </div>
               <div className="rounded-lg bg-neutral-50 p-3">
-                <dt className="text-xs text-neutral-500">Ort. OCR düzeltmesi</dt>
+                <dt className="text-xs text-neutral-500">Görsel okuma (Gemini)</dt>
+                <dd
+                  data-testid="pipeline-image-reads"
+                  className="mt-1 font-semibold tabular-nums text-neutral-950"
+                >
+                  {formatNumber(data.pipeline.imageReads)} okundu · {formatNumber(data.pipeline.imageReadFailures)} hata
+                </dd>
+              </div>
+              <div className="rounded-lg bg-neutral-50 p-3">
+                <dt className="text-xs text-neutral-500">Ort. elle tamamlanan alan</dt>
                 <dd className="mt-1 font-semibold tabular-nums text-neutral-950">
                   {formatAverage(data.pipeline.avgOcrCorrections)}
                 </dd>
                 <dd className="text-[11px] text-neutral-500">
-                  gönderim başına düzeltilen alan
+                  görselden okunan gönderim başına
                 </dd>
               </div>
               <div className="rounded-lg bg-neutral-50 p-3">

@@ -67,3 +67,69 @@ export class TrySemaphore {
     };
   }
 }
+
+/**
+ * Bekleten, sınırlı semafor: en fazla `capacity` iş aynı anda çalışır, en fazla
+ * `maxWaiting` iş sırada bekler. Sıra doluysa ya da `maxWaitMs` içinde yuva
+ * boşalmazsa (veya sinyal iptal edilirse) `acquire` `null` döner. Bırakma
+ * fonksiyonu birden çok kez çağrılsa da yalnızca bir yuva boşaltır.
+ */
+export class WaitingSemaphore {
+  private active = 0;
+  private readonly waiting: { grant: () => void }[] = [];
+
+  constructor(readonly capacity: number, readonly maxWaiting: number) {
+    if (!Number.isInteger(capacity) || capacity < 1) throw new RangeError("capacity must be a positive integer");
+    if (!Number.isInteger(maxWaiting) || maxWaiting < 0) throw new RangeError("maxWaiting must be a non-negative integer");
+  }
+
+  get activeCount(): number {
+    return this.active;
+  }
+
+  get waitingCount(): number {
+    return this.waiting.length;
+  }
+
+  private releaser(): () => void {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = this.waiting.shift();
+      if (next) next.grant();
+      else this.active -= 1;
+    };
+  }
+
+  acquire(maxWaitMs: number, signal?: AbortSignal): Promise<(() => void) | null> {
+    if (signal?.aborted) return Promise.resolve(null);
+    if (this.active < this.capacity && this.waiting.length === 0) {
+      this.active += 1;
+      return Promise.resolve(this.releaser());
+    }
+    if (this.waiting.length >= this.maxWaiting) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const entry = {
+        // Yuva, bırakan işten doğrudan devralınır (`active` değişmez).
+        grant: () => {
+          cleanup();
+          resolve(this.releaser());
+        },
+      };
+      const giveUp = () => {
+        const index = this.waiting.indexOf(entry);
+        if (index >= 0) this.waiting.splice(index, 1);
+        cleanup();
+        resolve(null);
+      };
+      const timer = setTimeout(giveUp, maxWaitMs);
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", giveUp);
+      };
+      signal?.addEventListener("abort", giveUp, { once: true });
+      this.waiting.push(entry);
+    });
+  }
+}

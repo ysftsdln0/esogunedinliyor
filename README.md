@@ -21,10 +21,27 @@ Uygulama varsayılan olarak [http://localhost:3000](http://localhost:3000) adres
 npx tsc --noEmit   # TypeScript tip kontrolü
 npm run lint       # ESLint kontrolü
 npm run build      # Üretim derlemesi
-npm run ocr:record # Gerçek OCR kayıtlarını yeniden üretir (yerel görseller gerekir)
+npm run read:eval  # Gemini görsel okumasını fixture'larla ölçer (GEMINI_API_KEY gerekir)
 ```
 
-Tarayıcıdaki OCR akışı, güven kuralları ve OCR testleri: [`docs/ocr.md`](docs/ocr.md).
+Görselden okuma akışı (sunucuda Google Gemini), kilit kuralı, sınırlar ve değerlendirme:
+[`docs/gorsel-okuma.md`](docs/gorsel-okuma.md).
+
+### Görsel okumayı açmak (sahip kontrol listesi)
+
+1. Faturalandırması açık bir Google Cloud projesi kullan (ücretsiz katman koşulları kişisel veriyi yasaklar).
+2. Yalnızca Generative Language API ile (isteğe bağlı olarak sunucu IP'siyle de) sınırlı bir API anahtarı oluştur.
+3. AI Studio → Logs: proje için günlük kaydını KAPAT (2026-10-26 ve sonrasında açılan projelerde varsayılan
+   olarak açıktır, 55 güne kadar saklanır). Günlükleri veya veri kümelerini Google ile paylaşma, Contributor
+   Tier'a katılma.
+4. `GEMINI_API_KEY` (ve istersen `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_DAILY_IMAGE_LIMIT`) değerlerini `.env`'e yazıp
+   yeniden derle (`docker compose up -d --build`). Varsayılanlar: birincil model `gemini-3.5-flash-lite`, yedek model
+   `gemini-3.6-flash`; `GEMINI_DAILY_IMAGE_LIMIT` günde en fazla Gemini çağrısıdır (yedek deneme ayrı sayılır, varsayılan 10000).
+5. Üretimdeki Nginx POST sınırlarını `deploy/nginx.conf.example` ile eşitle (`rate=600r/m`, `burst=300`, `limit_conn 60`);
+   bkz. `deploy/README.md`.
+6. İsteğe bağlı: Google Cloud'da bütçe uyarısı kur.
+
+Anahtar boşsa görsel okuma kapalıdır ve öğrenci bilgilerini elle girer.
 
 ## Faz 1 Kapsamı (Mevcut Sürüm)
 
@@ -49,7 +66,7 @@ Faz 1, tipli veri sözleşmesi (`src/lib/types.ts`) ve örnek veri seti (`src/da
 
 ## Faz 2 Yol Haritası (Planlanan)
 
-- **Tarayıcıda okuma ve elle giriş:** Wrapped ekran görüntüleri cihazdan çıkmadan tarayıcıda okunur (OCR) ya da öğrenci bilgileri elle girer; sunucuya yalnızca onaylanan metin gider.
+- **Görselden okuma ve elle giriş:** Wrapped ekran görüntüleri sunucumuzda Google Gemini API ile okunur (görsel saklanmaz) ya da öğrenci bilgileri elle girer; kalıcı olarak yalnızca onaylanan metin kaydedilir.
 - **ESOGÜ öğrenci e-posta doğrulama:** Katılımı kampüs öğrencileriyle sınırlayan doğrulama akışı.
 - **Veritabanı ve kampüs agregasyonu:** Gerçek katılımların saklanması, anonimleştirilmiş toplu istatistiklerin hesaplanması ve canlı API entegrasyonu.
 - **Açılış kilidi (reveal gating):** Belirlenen açılış tarihine kadar hikâyeyi kilitleme ve açılışta herkese yayınlama.

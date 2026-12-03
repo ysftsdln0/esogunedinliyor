@@ -115,3 +115,24 @@ export function coverPreviewBurstLimiter(): TokenBucketLimiter {
 export function takeCoverPreviewToken(subject: string, nowMs: number, limiter = coverPreviewBurstLimiter()): TokenBucketDecision {
   return limiter.take(hmac("cover-preview-burst", subject).toString("base64url"), nowMs);
 }
+
+/**
+ * Görsel okumada IP (IPv6'da /64) başına ani yük sınırı: dakikada 120 görsel, 120'lik
+ * ani yük. Kampüs NAT'ında tek IP'nin arkasında çok öğrenci olur ve her öğrenci en
+ * fazla 5 görsel okutur; bu yüzden cömerttir. Asıl korumalar saatlik IP sınırı
+ * (`RATE_LIMITS.image_read`, veritabanı), günlük site bütçesi ve süreç
+ * eşzamanlılık sınırıdır. Konu `rateLimitSubject` çıktısıdır.
+ */
+export const IMAGE_READ_BURST: TokenBucketOptions = { capacity: 120, refillPerMinute: 120, maxKeys: 10_000 };
+
+const globalImageReadLimits = globalThis as typeof globalThis & { wrappedImageReadLimiter?: TokenBucketLimiter };
+
+export function imageReadBurstLimiter(): TokenBucketLimiter {
+  globalImageReadLimits.wrappedImageReadLimiter ??= new TokenBucketLimiter(IMAGE_READ_BURST);
+  return globalImageReadLimits.wrappedImageReadLimiter;
+}
+
+/** Ham IP bellekte de tutulmaz; anahtar `HMAC(konu)`'dur. */
+export function takeImageReadToken(subject: string, nowMs: number, limiter = imageReadBurstLimiter()): TokenBucketDecision {
+  return limiter.take(hmac("image-read-burst", subject).toString("base64url"), nowMs);
+}

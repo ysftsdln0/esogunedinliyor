@@ -203,7 +203,7 @@ export async function seedFakeData(db: Db, { count, seed, reset = false }: SeedO
         : faker.helpers.weightedArrayElement(facultyWeights);
       const departmentId = pickDepartment(key, departmentsByFaculty.get(facultyId) ?? []);
       const createdAt = new Date(FIRST_DATE + faker.number.int({ min: 0, max: DAY * 5 }));
-      // ~%70 tarayıcıda OCR, ~%30 elle giriş; OCR'de 0–3 düzeltilmiş alan.
+      // ~%70 görselden okuma (sunucuda Gemini), ~%30 elle giriş; okumada 0–3 düzeltilmiş alan.
       const entryMethod = index % 10 < 7 ? "ocr" as const : "manual" as const;
       const row = {
         id, minutes, facultyId, departmentId, createdAt, flagged, entryMethod,

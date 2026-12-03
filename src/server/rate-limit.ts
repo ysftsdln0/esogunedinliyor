@@ -29,6 +29,15 @@ const HOUR = 60 * MINUTE;
  *   içinde sınırlanır (`COVER_PREVIEW_BURST`, dakikada 20 istek). Bu kovanın konusu
  *   `rateLimitSubject` ile IPv6'da /64 önekidir. Dolunca önizleme kapaksız
  *   (desenli) kalır, gönderim etkilenmez.
+ * - `image_read`: görsel okuma isteği (1000/saat, IP başına; IPv6'da /64). Kampüs
+ *   NAT'ında bir IP'nin arkasında çok öğrenci olduğu için cömerttir; bir öğrenci en
+ *   fazla 5 görsel okur. Dakikalık ani yük ayrıca süreç içinde sınırlanır
+ *   (`IMAGE_READ_BURST`). Dolunca `rate_limited`.
+ * - `image_read_daily`: tüm sitenin günlük Gemini çağrısı bütçesi (tek sabit konu,
+ *   kişiye bağlı değil). Her gerçek çağrı bir sayılır; yedek model denemesi ayrıca
+ *   sayılır. Sınır `GEMINI_DAILY_IMAGE_LIMIT` ile verilir (`caps`);
+ *   buradaki değer varsayılandır. Dolunca okuma `read_unavailable` döner ve öğrenci
+ *   elle girer.
  */
 export const RATE_LIMITS = {
   submit: { limit: 1000, windowMs: 24 * HOUR },
@@ -36,6 +45,8 @@ export const RATE_LIMITS = {
   bot_check: { limit: 10, windowMs: HOUR },
   login: { limit: 5, windowMs: 15 * MINUTE },
   cover_preview: { limit: 3000, windowMs: HOUR },
+  image_read: { limit: 1000, windowMs: HOUR },
+  image_read_daily: { limit: 10_000, windowMs: 24 * HOUR },
 } as const;
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS;

@@ -1,4 +1,4 @@
-import type { OcrDraft } from "@/lib/ocr/types";
+import type { OcrDraft } from "@/lib/wrapped-read/types";
 import { MAX_DEPARTMENT_ID_LENGTH } from "@/lib/departments";
 import { normalizeGenre, normalizeName } from "@/lib/normalize";
 import { PERSON_NAME_FIELDS, parsePersonName, type PersonNameField } from "@/lib/person-name";
@@ -39,26 +39,6 @@ export interface UploadFormTrackValue {
   ocrSlot: OcrSlot;
 }
 
-/**
- * Kilidi açılmış OCR alanlarının anahtarları. Görselden güvenle okunan bir alan
- * doğrulamadan geçemezse (ör. iki satır aynı şarkıya çıktıysa) öğrenci takılı
- * kalmasın diye o alan kalıcı olarak düzenlenebilir olur. Anahtarlar satırın
- * arayüzdeki konumuna değil OCR yuvasına bağlıdır; satır silinse de kaymaz.
- */
-export type UnlockedFields = ReadonlySet<string>;
-
-export const NO_UNLOCKED_FIELDS: UnlockedFields = new Set<string>();
-export const MINUTES_UNLOCK_KEY = "minutes";
-export const GENRE_UNLOCK_KEY = "topGenre";
-
-export function artistUnlockKey(slot: number): string {
-  return `artist:${slot}`;
-}
-
-export function trackUnlockKey(slot: number, field: "title" | "artist"): string {
-  return `track:${slot}:${field}`;
-}
-
 export interface UploadFormValues {
   /** İsteğe bağlı ad; boş bırakılabilir. Yalnızca yönetici panelinde görünür. */
   firstName: string;
@@ -77,8 +57,6 @@ export interface UploadFormValues {
   botCheckPayload: string;
   entryMethod: EntryMethod;
   ocrDraft: OcrDraft | null;
-  /** Doğrulama hatası yüzünden kilidi açılan OCR alanları; elle girişte boş. */
-  unlockedFields: UnlockedFields;
 }
 
 /** OCR'nin okuyamadığı sıra için bıraktığı boş yuvada kalan satırın hata metni. */
@@ -92,8 +70,9 @@ export const EMPTY_ROW_ERROR = "Bu satır boş. Doldur ya da satırı sil.";
 export const UNREAD_GAP_ERROR = "Bu sıra okunamadı. Wrapped kartından bakıp doldur.";
 
 /**
- * OCR'nin sıra konumunu korumak için bıraktığı boş yuva mı? (`wrapped-parser`
- * okunamayan sırayı `{ value: "" }` / `{ title: "", artist: null }` olarak yazar.)
+ * Görsel okumasının sıra konumunu korumak için bıraktığı boş yuva mı?
+ * (`mergeReadPages` okunamayan sırayı `{ value: "" }` / `{ title: "", artist: null }`
+ * olarak yazar.)
  */
 export function isUnreadArtistSlot(draft: OcrDraft | null, slot: OcrSlot): boolean {
   if (draft === null || slot === null) return false;
@@ -131,17 +110,13 @@ export function isUnreadGapRow(
 }
 
 /**
- * OCR'nin güvenle okuduğu alanlar kilitlidir: kontrol ekranında düzenlenemez,
- * silinemez ve gönderim yükünde taslaktaki değerle yazılır. Yalnızca okunamayan
- * (boş) ve düşük güvenli alanlar öğrencinin düzeltmesine açıktır; doğrulamadan
- * geçemeyen kilitli alanlar da `unlocked` kümesine girer ve açılır.
+ * Görselden okunan alanlar (`confidence: "high"`) kilitlidir: kontrol ekranında
+ * düzenlenemez, silinemez ve gönderim yükünde taslaktaki değerle yazılır. Kilit hiçbir
+ * koşulda açılmaz (doğrulama hatası dahil). Yalnızca okunamayan (boş) alanlar
+ * öğrencinin doldurmasına açıktır.
  */
-export function lockedArtistValue(
-  draft: OcrDraft | null,
-  slot: OcrSlot,
-  unlocked: UnlockedFields = NO_UNLOCKED_FIELDS,
-): string | null {
-  if (draft === null || slot === null || unlocked.has(artistUnlockKey(slot))) return null;
+export function lockedArtistValue(draft: OcrDraft | null, slot: OcrSlot): string | null {
+  if (draft === null || slot === null) return null;
   const item = draft.topArtists[slot];
   if (item === undefined || item.confidence !== "high") return null;
   const value = collapseSpaces(item.value);
@@ -155,39 +130,57 @@ export interface TrackFieldLocks {
   artist: string | null;
 }
 
-export function lockedTrackFields(
-  draft: OcrDraft | null,
-  slot: OcrSlot,
-  unlocked: UnlockedFields = NO_UNLOCKED_FIELDS,
-): TrackFieldLocks {
+export function lockedTrackFields(draft: OcrDraft | null, slot: OcrSlot): TrackFieldLocks {
   if (draft === null || slot === null) return { title: null, artist: null };
   const item = draft.topTracks[slot];
   if (item === undefined || item.confidence !== "high") return { title: null, artist: null };
   const title = collapseSpaces(item.title);
   const artist = collapseSpaces(item.artist ?? "");
   return {
-    title:
-      title.length > 0 && !unlocked.has(trackUnlockKey(slot, "title")) ? title : null,
-    artist:
-      artist.length > 0 && !unlocked.has(trackUnlockKey(slot, "artist")) ? artist : null,
+    title: title.length > 0 ? title : null,
+    artist: artist.length > 0 ? artist : null,
   };
 }
 
-/** Kilitli dakika değeri (taslakta yüksek güvenle okunduysa), aksi hâlde `null`. */
-export function lockedMinutesValue(
+/**
+ * Şarkı satırında görselden okunan (kilitli) en az bir alan var mı? Adı ya da
+ * sanatçısı okunan satır silinemez: silmek okunan değeri atar ve alttaki okunan
+ * sıraları bir üste kaydırırdı.
+ */
+export function trackRowHasReadValue(draft: OcrDraft | null, slot: OcrSlot): boolean {
+  const locks = lockedTrackFields(draft, slot);
+  return locks.title !== null || locks.artist !== null;
+}
+
+/**
+ * Şarkı satırı kontrol ekranında silinebilir mi? Okunan alanı olan satır ve
+ * ardından okunan sıralar gelen okunamayan satır (`isUnreadGapRow`) silinemez.
+ * Elle eklenen satırlar, sondaki okunamayan satırlar ve elle girişteki tüm
+ * satırlar silinebilir.
+ */
+export function canRemoveTrackRow(
+  entryMethod: EntryMethod,
   draft: OcrDraft | null,
-  unlocked: UnlockedFields = NO_UNLOCKED_FIELDS,
-): number | null {
-  if (unlocked.has(MINUTES_UNLOCK_KEY)) return null;
+  rows: readonly { ocrSlot: OcrSlot; unread: boolean }[],
+  index: number,
+): boolean {
+  const row = rows[index];
+  if (row === undefined) return false;
+  if (entryMethod !== "ocr") return true;
+  return (
+    !trackRowHasReadValue(draft, row.ocrSlot) &&
+    !isUnreadGapRow(entryMethod, rows, index, row.unread)
+  );
+}
+
+/** Kilitli dakika değeri (taslakta yüksek güvenle okunduysa), aksi hâlde `null`. */
+export function lockedMinutesValue(draft: OcrDraft | null): number | null {
   return draft?.minutes?.confidence === "high" ? draft.minutes.value : null;
 }
 
 /** Kilitli top tür (taslakta yüksek güvenle okunduysa), aksi hâlde `null`. */
-export function lockedGenreValue(
-  draft: OcrDraft | null,
-  unlocked: UnlockedFields = NO_UNLOCKED_FIELDS,
-): string | null {
-  if (unlocked.has(GENRE_UNLOCK_KEY) || draft?.topGenre?.confidence !== "high") return null;
+export function lockedGenreValue(draft: OcrDraft | null): string | null {
+  if (draft?.topGenre?.confidence !== "high") return null;
   const value = collapseSpaces(draft.topGenre.value);
   return value.length > 0 ? value : null;
 }
@@ -203,63 +196,55 @@ export function canAddListRows(rows: readonly { ocrSlot: OcrSlot }[]): boolean {
 }
 
 /**
- * Bir doğrulama hatası kilitli bir alana düştüyse o alanın kilit anahtarlarını
- * döner. Hata anahtarları arayüzdeki satır indeksiyle gelir (istemci doğrulaması
- * ya da `remapServerFieldErrors` sonrası sunucu hatası). Şarkıda hatalı alan
- * kilitliyse satırın tüm kilitli alanları açılır: tekrar eden bir şarkının adı da
- * sanatçısı da düzeltilebilsin ya da satır silinebilsin. Kilitsiz alandaki hata
- * hiçbir şeyi açmaz.
+ * Görselden okunan bir değer gönderilemiyorsa gösterilen form düzeyi hata. Kilit
+ * açılmaz; öğrenci görselleri değiştirir ya da elle girer.
  */
-export function unlockKeysForFieldErrors(
-  values: Pick<
-    UploadFormValues,
-    "entryMethod" | "ocrDraft" | "artists" | "tracks" | "unlockedFields"
-  >,
+export const LOCKED_FIELD_ERROR =
+  "Görselden okunan bir değer gönderilemedi. Görselleri değiştir ya da 2. adımda “Elle gireceğim” düğmesiyle bilgilerini kendin yaz.";
+
+/**
+ * Kilitli (görselden okunan) alana düşen hata anahtarları. Hata anahtarları
+ * arayüzdeki satır indeksiyle gelir (istemci doğrulaması ya da
+ * `remapServerFieldErrors` sonrası sunucu hatası).
+ */
+export function lockedFieldErrorKeys(
+  values: Pick<UploadFormValues, "entryMethod" | "ocrDraft" | "artists" | "tracks">,
   fieldErrors: Readonly<Record<string, string>> | undefined,
 ): string[] {
   const draft = values.entryMethod === "ocr" ? values.ocrDraft : null;
   if (draft === null || fieldErrors === undefined) return [];
-  const unlocked = values.unlockedFields;
-  const keys = new Set<string>();
-
-  for (const key of Object.keys(fieldErrors)) {
-    if (key === "minutes") {
-      if (lockedMinutesValue(draft, unlocked) !== null) keys.add(MINUTES_UNLOCK_KEY);
-      continue;
-    }
-    if (key === "topGenre") {
-      if (lockedGenreValue(draft, unlocked) !== null) keys.add(GENRE_UNLOCK_KEY);
-      continue;
-    }
+  return Object.keys(fieldErrors).filter((key) => {
+    if (key === "minutes") return lockedMinutesValue(draft) !== null;
+    if (key === "topGenre") return lockedGenreValue(draft) !== null;
     const artistMatch = /^topArtists\.(\d+)$/.exec(key);
     if (artistMatch) {
-      const slot = values.artists[Number(artistMatch[1])]?.ocrSlot ?? null;
-      if (slot !== null && lockedArtistValue(draft, slot, unlocked) !== null) {
-        keys.add(artistUnlockKey(slot));
-      }
-      continue;
+      return lockedArtistValue(draft, values.artists[Number(artistMatch[1])]?.ocrSlot ?? null) !== null;
     }
     const trackMatch = /^topTracks\.(\d+)\.(title|artist)$/.exec(key);
     if (trackMatch) {
-      const slot = values.tracks[Number(trackMatch[1])]?.ocrSlot ?? null;
-      if (slot === null) continue;
-      const locks = lockedTrackFields(draft, slot, unlocked);
-      const erroredFieldLocked = trackMatch[2] === "title" ? locks.title !== null : locks.artist !== null;
-      if (!erroredFieldLocked) continue;
-      if (locks.title !== null) keys.add(trackUnlockKey(slot, "title"));
-      if (locks.artist !== null) keys.add(trackUnlockKey(slot, "artist"));
+      const locks = lockedTrackFields(draft, values.tracks[Number(trackMatch[1])]?.ocrSlot ?? null);
+      return (trackMatch[2] === "title" ? locks.title : locks.artist) !== null;
     }
-  }
-  return [...keys];
+    return false;
+  });
 }
 
-/** Kümeye yeni anahtarları ekler; değişiklik yoksa aynı kümeyi döner (gereksiz render yok). */
-export function withUnlockedFields(
-  current: UnlockedFields,
-  keys: readonly string[],
-): UnlockedFields {
-  if (keys.every((key) => current.has(key))) return current;
-  return new Set([...current, ...keys]);
+/**
+ * Kilitli alana düşen hataları form düzeyi `LOCKED_FIELD_ERROR` mesajına çevirir;
+ * kilitli alan hiçbir koşulda açılmaz. Diğer alan hataları yerinde kalır. Temizleme
+ * ve birleştirme gönderimin reddedeceği değeri zaten boşalttığı için bu yol
+ * pratikte devreye girmez; emniyet ağıdır.
+ */
+export function withLockedFieldErrorsAsFormError<C extends SubmitErrorCode>(
+  values: Pick<UploadFormValues, "entryMethod" | "ocrDraft" | "artists" | "tracks">,
+  error: ActionError<C>,
+): ActionError<C> {
+  const lockedKeys = lockedFieldErrorKeys(values, error.fieldErrors);
+  if (lockedKeys.length === 0 || error.fieldErrors === undefined) return error;
+  const remaining = Object.fromEntries(
+    Object.entries(error.fieldErrors).filter(([key]) => !lockedKeys.includes(key)),
+  );
+  return { ...error, message: LOCKED_FIELD_ERROR, fieldErrors: remaining };
 }
 
 /**
@@ -270,17 +255,16 @@ export function withUnlockedFields(
 export function applyOcrLocks(values: UploadFormValues): UploadFormValues {
   const draft = values.ocrDraft;
   if (values.entryMethod !== "ocr" || draft === null) return values;
-  const unlocked = values.unlockedFields;
-  const minutes = lockedMinutesValue(draft, unlocked);
-  const genre = lockedGenreValue(draft, unlocked);
+  const minutes = lockedMinutesValue(draft);
+  const genre = lockedGenreValue(draft);
   return {
     ...values,
     artists: values.artists.map((row) => {
-      const locked = lockedArtistValue(draft, row.ocrSlot, unlocked);
+      const locked = lockedArtistValue(draft, row.ocrSlot);
       return locked === null ? row : { ...row, value: locked };
     }),
     tracks: values.tracks.map((row) => {
-      const locks = lockedTrackFields(draft, row.ocrSlot, unlocked);
+      const locks = lockedTrackFields(draft, row.ocrSlot);
       return {
         ...row,
         title: locks.title ?? row.title,
@@ -547,7 +531,7 @@ export function validateUploadForm(
   const topArtists: string[] = [];
   const artistIndexMap: number[] = [];
   const artistRows: CorrectionArtistRow[] = [];
-  const seenArtists = new Set<string>();
+  const artistGroups = new Map<string, { uiIndex: number; locked: boolean }[]>();
   const hasAnyArtist = values.artists.some((row) => collapseSpaces(row.value).length > 0);
 
   values.artists.forEach((row, uiIndex) => {
@@ -574,11 +558,20 @@ export function validateUploadForm(
     }
 
     const norm = normalizeName(cleaned);
-    if (seenArtists.has(norm)) {
-      fieldErrors[`topArtists.${uiIndex}`] ??= "Bu sanatçı listede zaten var.";
-    }
-    seenArtists.add(norm);
+    const group = artistGroups.get(norm) ?? [];
+    group.push({ uiIndex, locked: lockedArtistValue(values.ocrDraft, row.ocrSlot) !== null });
+    artistGroups.set(norm, group);
   });
+
+  // Tekrar hatası düzenlenebilir satıra düşer, kilitli (görselden okunan) satıra asla:
+  // grupta kilitli satır varsa o kalır, diğerleri işaretlenir; yoksa ilk satır kalır.
+  for (const members of artistGroups.values()) {
+    if (members.length < 2) continue;
+    const anchor = members.find((member) => member.locked) ?? members[0];
+    for (const member of members) {
+      if (member !== anchor) fieldErrors[`topArtists.${member.uiIndex}`] ??= "Bu sanatçı listede zaten var.";
+    }
+  }
 
   if (!hasAnyArtist) {
     fieldErrors.topArtists = "En az bir sanatçı gir.";
@@ -592,7 +585,7 @@ export function validateUploadForm(
   const topTracks: { title: string; artist: string }[] = [];
   const trackIndexMap: number[] = [];
   const trackRows: CorrectionTrackRow[] = [];
-  const seenTracks = new Set<string>();
+  const trackGroups = new Map<string, { uiIndex: number; titleLocked: boolean; artistLocked: boolean }[]>();
 
   values.tracks.forEach((track, uiIndex) => {
     const title = collapseSpaces(track.title);
@@ -622,19 +615,34 @@ export function validateUploadForm(
 
     if (!titleErr && !artistErr) {
       const key = `${normalizeName(title)}\u0000${normalizeName(artist)}`;
-      if (seenTracks.has(key)) {
-        fieldErrors[`topTracks.${uiIndex}.title`] ??= "Bu şarkı listede zaten var.";
-      }
-      seenTracks.add(key);
+      const locks = lockedTrackFields(values.ocrDraft, track.ocrSlot);
+      const group = trackGroups.get(key) ?? [];
+      group.push({ uiIndex, titleLocked: locks.title !== null, artistLocked: locks.artist !== null });
+      trackGroups.set(key, group);
     }
   });
+
+  // Tekrar hatası düzenlenebilir alana düşer: en çok kilitli alanı olan satır kalır
+  // (eşitlikte ilki), diğer satırlarda hata önce düzenlenebilir şarkı adına, o
+  // kilitliyse düzenlenebilir sanatçıya yazılır.
+  for (const members of trackGroups.values()) {
+    if (members.length < 2) continue;
+    const lockCount = (member: (typeof members)[number]) => Number(member.titleLocked) + Number(member.artistLocked);
+    const anchor = members.reduce((best, member) => (lockCount(member) > lockCount(best) ? member : best));
+    for (const member of members) {
+      if (member === anchor) continue;
+      const field = !member.titleLocked ? "title" : !member.artistLocked ? "artist" : "title";
+      fieldErrors[`topTracks.${member.uiIndex}.${field}`] ??= "Bu şarkı listede zaten var.";
+    }
+  }
 
   if (values.tracks.length > MAX_LIST_ITEMS) {
     fieldErrors.topTracks = `En fazla ${MAX_LIST_ITEMS} şarkı girebilirsin.`;
   }
 
   if (Object.keys(fieldErrors).length > 0) {
-    return actionError("invalid_input", { fieldErrors });
+    // Kilitli alana düşen hata (iki okunan değer çakışırsa) form düzeyine taşınır; kilit açılmaz.
+    return { ok: false, error: withLockedFieldErrorsAsFormError(values, actionError("invalid_input", { fieldErrors }).error) };
   }
 
   const ocrCorrections = computeOcrCorrections(

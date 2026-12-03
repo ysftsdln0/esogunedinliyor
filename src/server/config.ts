@@ -1,7 +1,7 @@
 import "server-only";
 
 /** `events` kaydına yazılabilen yapılandırma hatası nedenleri (gizli bilgi içermez). */
-export type ConfigErrorReason = "missing_config" | "app_origin" | "trust_proxy" | "client_ip";
+export type ConfigErrorReason = "missing_config" | "app_origin" | "trust_proxy" | "client_ip" | "gemini_config";
 
 /** Sunucu yapılandırması eksik veya güvensiz olduğunda fırlatılır; kullanıcıya `server_misconfigured` döner. */
 export class ConfigError extends Error {
@@ -36,7 +36,7 @@ export function getAppSecret(): string {
 }
 
 /**
- * Sahte dış istemciler (Spotify araması, kapak indirme) ve kolay ALTCHA zorluğu
+ * Sahte dış istemciler (Spotify araması, kapak indirme, görsel okuma) ve kolay ALTCHA zorluğu
  * yalnızca test/geliştirmede açılabilir.
  * Üretimde `MOCK_EXTERNAL=1` görülürse kapalı kalmak için hata fırlatır.
  */
@@ -120,4 +120,57 @@ export function getAppOrigin(): string | null {
     throw new ConfigError("APP_ORIGIN tam bir origin olmalı (üretimde https://).", "app_origin");
   }
   return url.origin;
+}
+
+/** Varsayılan görsel okuma modeli (`GEMINI_MODEL` ile değiştirilir). */
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+/** Varsayılan yedek model (`GEMINI_FALLBACK_MODEL`; boş değer yedeği kapatır). */
+export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
+/**
+ * Varsayılan günlük Gemini çağrısı bütçesi (tüm site, `GEMINI_DAILY_IMAGE_LIMIT`).
+ * Her gerçek çağrı bir sayılır: birincil + yedek deneme 2 harcar.
+ */
+export const DEFAULT_GEMINI_DAILY_IMAGE_LIMIT = 10_000;
+/** Model adı URL yoluna girer; yalnızca bu karakterler kabul edilir. */
+const GEMINI_MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+
+export interface GeminiConfig {
+  apiKey: string;
+  model: string;
+  /** Birincil model kapasite/kota/süre hatasıyla düşerse denenen model; `null` ise yedek yok. */
+  fallbackModel: string | null;
+  dailyImageLimit: number;
+}
+
+/**
+ * Sunucu tarafı görsel okuma (Google Gemini API) ayarları. `GEMINI_API_KEY` boşsa
+ * `null` döner ve görsel okuma kapalıdır (öğrenci elle girer). Anahtar yalnızca
+ * sunucu modüllerinde okunur; istemciye, günlüğe veya hata mesajına girmez.
+ *
+ * - `GEMINI_MODEL`: varsayılan `DEFAULT_GEMINI_MODEL`; URL yoluna girdiği için
+ *   `^[a-z0-9][a-z0-9.-]{0,63}$` olmalı, aksi hâlde `ConfigError`.
+ * - `GEMINI_FALLBACK_MODEL`: tanımsızsa `DEFAULT_GEMINI_FALLBACK_MODEL`; boş değer
+ *   yedeği kapatır; birincil modelle aynıysa yok sayılır. Aynı karakter kuralı.
+ * - `GEMINI_DAILY_IMAGE_LIMIT`: günde en fazla Gemini çağrısı (yedek deneme ayrı
+ *   sayılır); varsayılan 10 000; pozitif tam sayı olmalı.
+ */
+export function getGeminiConfig(): GeminiConfig | null {
+  const apiKey = read("GEMINI_API_KEY");
+  if (!apiKey) return null;
+  const model = read("GEMINI_MODEL") ?? DEFAULT_GEMINI_MODEL;
+  if (!GEMINI_MODEL_PATTERN.test(model)) {
+    throw new ConfigError("GEMINI_MODEL geçersiz karakter içeriyor.", "gemini_config");
+  }
+  const rawFallback = process.env.GEMINI_FALLBACK_MODEL;
+  const fallback = rawFallback === undefined ? DEFAULT_GEMINI_FALLBACK_MODEL : rawFallback.trim();
+  if (fallback !== "" && !GEMINI_MODEL_PATTERN.test(fallback)) {
+    throw new ConfigError("GEMINI_FALLBACK_MODEL geçersiz karakter içeriyor.", "gemini_config");
+  }
+  const fallbackModel = fallback === "" || fallback === model ? null : fallback;
+  const rawLimit = read("GEMINI_DAILY_IMAGE_LIMIT");
+  const dailyImageLimit = rawLimit === null ? DEFAULT_GEMINI_DAILY_IMAGE_LIMIT : Number(rawLimit);
+  if (!/^\d+$/.test(rawLimit ?? "1") || !Number.isSafeInteger(dailyImageLimit) || dailyImageLimit < 1) {
+    throw new ConfigError("GEMINI_DAILY_IMAGE_LIMIT pozitif bir tam sayı olmalı.", "gemini_config");
+  }
+  return { apiKey, model, fallbackModel, dailyImageLimit };
 }

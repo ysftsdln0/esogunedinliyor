@@ -215,7 +215,7 @@ describe("getDashboard", () => {
     const [newest] = await db.select({ id: submissions.id }).from(submissions).where(eq(submissions.minutes, 10_000));
     await db.update(submissions).set({ flagged: true }).where(eq(submissions.id, newest.id));
     await db.insert(events).values([
-      // Eski sunucu okumasından kalan olaylar panel metriklerine girmez.
+      // Görsel okuma olayları yalnızca sayılır (okundu / hata); meta panele çıkmaz.
       { type: "parse_fail", meta: { reason: "vision_timeout" }, createdAt: BASE_NOW },
       { type: "parse_ok", meta: {}, createdAt: BASE_NOW },
       { type: "spotify_miss", meta: { kind: "artist", reason: "not_found" }, createdAt: BASE_NOW },
@@ -252,6 +252,7 @@ describe("getDashboard", () => {
       submissions: 13, ocrSubmissions: 9, manualSubmissions: 4, ocrShare: 9 / 13, avgOcrCorrections: 1,
       duplicateRejected: 1, rateLimited: 0, botCheckFail: 0,
       flagged: 0, spotifyLookups: 5, spotifyMisses: 1, spotifyMatchRate: 0.8,
+      imageReads: 1, imageReadFailures: 1,
     });
 
     expect(dashboard.recent).toHaveLength(13);
@@ -291,6 +292,18 @@ describe("getDashboard", () => {
       { type: "turnstile_fail", createdAt: recent, meta: { stage: "submit", reason: "rejected" } },
     ]);
     expect((await getDashboard(db, BASE_NOW)).pipeline.botCheckFail).toBe(3);
+  });
+
+  it("counts image reads and read failures from the last 24 hours", async () => {
+    const recent = new Date(BASE_NOW.getTime() - 3_600_000);
+    const old = new Date(BASE_NOW.getTime() - 25 * 3_600_000);
+    await db.insert(events).values([
+      { type: "parse_ok", createdAt: recent, meta: { model: "gemini-3.8-flash", fallback: false, ms: 900, wrapped: true } },
+      { type: "parse_ok", createdAt: recent, meta: { model: "gemini-3.5-flash-lite", fallback: true, ms: 9_000, wrapped: true } },
+      { type: "parse_fail", createdAt: recent, meta: { reason: "upstream" } },
+      { type: "parse_ok", createdAt: old, meta: { model: "gemini-3.8-flash", fallback: false, ms: 900, wrapped: true } },
+    ]);
+    expect((await getDashboard(db, BASE_NOW)).pipeline).toMatchObject({ imageReads: 2, imageReadFailures: 1 });
   });
 
   it("counts only the last 24 hours of submissions in pipeline health", async () => {

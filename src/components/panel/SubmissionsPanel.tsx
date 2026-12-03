@@ -29,7 +29,7 @@ const timeFormatter = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "Europe/Istanbul",
 });
 
-const ENTRY_LABELS = { ocr: "OCR", manual: "Elle" } as const;
+const ENTRY_LABELS = { ocr: "Görselden okuma", manual: "Elle" } as const;
 
 interface Filters {
   query: string;

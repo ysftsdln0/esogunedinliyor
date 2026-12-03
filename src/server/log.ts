@@ -27,6 +27,8 @@ export const LOG_CODES = [
   "submission_list_failed",
   "submission_delete_failed",
   "cover_preview_failed",
+  "image_read_failed",
+  "gemini_free_tier_key",
 ] as const;
 export type LogCode = (typeof LOG_CODES)[number];
 

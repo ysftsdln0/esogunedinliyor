@@ -7,14 +7,18 @@ const isDev = process.env.NODE_ENV === "development";
  * istek başına nonce kullanılamaz (Next CSP rehberi). Satır içi Next betikleri
  * için `'unsafe-inline'` gerekir; diğer tüm kaynaklar kısıtlıdır.
  *
- * Tarayıcıda OCR: tesseract worker'ı `blob:` olarak başlar, çekirdek (WASM) ve dil
- * verisi `public/ocr/` altından aynı origin'den gelir; CDN'e izin yoktur.
- * `'wasm-unsafe-eval'` yalnızca WebAssembly derlemesine izin verir, `eval`'e değil.
- *
  * Tarayıcı yalnızca kendi sunucumuzla konuşur: hiçbir direktifte üçüncü taraf
- * host yoktur. Bot doğrulaması kendi sunucumuzda çalışan ALTCHA'dır; widget
- * betiği paketle aynı origin'den gelir, proof-of-work `blob:` worker'larında
- * çözülür, meydan okuma bir Server Action ile alınır.
+ * host yoktur. Ekran görüntüleri tarayıcıda küçültülüp aynı origin'deki
+ * `/api/gorsel-oku` yoluna gönderilir; Gemini'ye tarayıcıdan değil sunucumuzdan
+ * gidilir. Tarayıcıda OCR, WASM motoru veya `public/ocr/` varlığı yoktur.
+ *
+ * Bot doğrulaması kendi sunucumuzda çalışan ALTCHA'dır; widget betiği paketle aynı
+ * origin'den gelir, proof-of-work `blob:` worker'larında çözülür, meydan okuma bir
+ * Server Action ile alınır. Meydan okuma `PBKDF2/SHA-256`'dır ve tarayıcıda WebCrypto
+ * (`crypto.subtle`) ile çözülür; WebAssembly derlenmez. Bu yüzden `script-src`
+ * `'wasm-unsafe-eval'` içermez (bot doğrulamasını çözüp gönderen e2e testleri bunu
+ * doğrular). Algoritma argon2id / scrypt gibi WASM kullanan bir türe çevrilirse
+ * yeniden eklenmesi gerekir.
  *
  * Kapak görselleri Spotify'dan değil, aynı origin'deki `/kapak/<id>` (kontrol ekranı
  * önizlemesinde `/kapak/onizleme/<id>`) yolundan gelir (sunucu indirip saklar); `html-to-image` paylaşım görseli için onları da aynı
@@ -22,7 +26,7 @@ const isDev = process.env.NODE_ENV === "development";
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
@@ -52,8 +56,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   experimental: {
     serverActions: {
-      // Ekran görüntüleri sunucuya gelmez; action gövdeleri yalnızca form metnidir
-      // (bir gönderim birkaç KB). Nginx `client_max_body_size 1m` bunun üstündedir.
+      // Ekran görüntüleri Server Action ile değil `/api/gorsel-oku` yoluyla gelir
+      // (görsel başına en fazla 900 KB); action gövdeleri yalnızca form metnidir
+      // (bir gönderim birkaç KB). Nginx `client_max_body_size 1m` ikisinin de üstündedir.
       bodySizeLimit: "100kb",
     },
   },

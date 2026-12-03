@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { expect, test, type BrowserContext, type Page, type Request } from "./fixtures";
 import { expectShareProducesPng } from "./share-helpers";
 
@@ -155,6 +156,42 @@ test("the browser talks only to our own origin on /, /hikaye, a full /yukle subm
   expect(log.urls.length).toBeGreaterThan(0);
   expect(thirdParty(log, appOrigin)).toEqual([]);
   expect(log.urls.some((url) => /scdn|spotify|cloudflare|challenges/.test(url))).toBe(false);
+  expect(log.failed).toEqual([]);
+  expect(log.cspViolations).toEqual([]);
+
+  await context.close();
+});
+
+test("reading a Wrapped screenshot sends the image only to our own /api/gorsel-oku route", async ({ browser }) => {
+  const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "203.0.113.92" } });
+  const page = await context.newPage();
+  const log = recordNetwork(context, page);
+  const imagePosts: { path: string; contentType: string }[] = [];
+  // Blob gövdesi yalnız yakalanan istekte okunabilir; her POST değiştirilmeden devam eder.
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    const body = request.postDataBuffer();
+    if (request.method() === "POST" && body && body.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+      imagePosts.push({ path: new URL(request.url()).pathname, contentType: request.headers()["content-type"] ?? "" });
+    }
+    await route.fallback();
+  });
+
+  await page.goto("/yukle");
+  const appOrigin = new URL(page.url()).origin;
+  await page.locator("#faculty-select").selectOption("fen");
+  await page.locator("#department-select").selectOption("fizik");
+  await page.getByRole("button", { name: "Devam et" }).click();
+  // E2E sunucusunda (MOCK_EXTERNAL=1) gerçek yol sahte okuyucuyla yanıt verir; Gemini'ye istek gitmez.
+  await page.locator("#wrapped-images-input").setInputFiles(
+    resolve(process.cwd(), "tests", "fixtures", "ocr", "tr-inapp-summary.png"),
+  );
+  await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+  await waitForNetworkQuiet(log);
+
+  expect(imagePosts).toEqual([{ path: "/api/gorsel-oku", contentType: "image/jpeg" }]);
+  expect(thirdParty(log, appOrigin)).toEqual([]);
+  expect(log.urls.some((url) => /googleapis|generativelanguage|gemini/.test(url))).toBe(false);
   expect(log.failed).toEqual([]);
   expect(log.cspViolations).toEqual([]);
 

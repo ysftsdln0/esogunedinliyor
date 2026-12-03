@@ -8,12 +8,29 @@ import { UploadFlow } from "@/components/upload/UploadFlow";
 import { Iridescence } from "@/components/wrapped/Iridescence";
 import { SITE } from "@/config/site";
 import { getFaculties, getOwnCardPath, getUploadStatus } from "@/server/card";
+import { ConfigError } from "@/server/config";
+import { getWrappedImageReader } from "@/server/gemini";
+import { reportMisconfiguration } from "@/server/request-guard";
 import { guardedRead } from "@/server/safe-read";
 
 export const metadata: Metadata = {
   title: "Wrapped’ını Yükle",
-  description: `${SITE.name} ${SITE.year} için Spotify Wrapped bilgilerini ekle, kişisel kartını hemen al. Ekran görüntülerin cihazından çıkmaz.`,
+  description: `${SITE.name} ${SITE.year} için Spotify Wrapped bilgilerini ekle, kişisel kartını hemen al.`,
 };
+
+/**
+ * Görsel okuma yapılandırılmış mı? Değilse 2. adım yalnızca elle girişi sunar.
+ * Yapılandırma hatası günlüğe ve olaya yazılır, okuma kapalı sayılır.
+ */
+async function isImageReadEnabled(): Promise<boolean> {
+  try {
+    return getWrappedImageReader() !== null;
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    await reportMisconfiguration(error);
+    return false;
+  }
+}
 
 async function UploadContent() {
   const [statusRead, facultiesRead, ownCardPathRead] = await Promise.all([
@@ -85,10 +102,13 @@ async function UploadContent() {
     );
   }
 
+  const imageReadEnabled = await isImageReadEnabled();
+
   return (
     <UploadFlow
       faculties={faculties}
       ownCardPath={ownCardPath}
+      imageReadEnabled={imageReadEnabled}
     />
   );
 }

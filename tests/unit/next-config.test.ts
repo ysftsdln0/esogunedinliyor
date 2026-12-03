@@ -11,13 +11,14 @@ async function cspDirectives(): Promise<Map<string, string[]>> {
 }
 
 describe("next.config security settings", () => {
-  it("keeps Server Action bodies small because screenshots never reach the server", () => {
+  it("keeps Server Action bodies small because screenshots use the dedicated read route", () => {
     expect(nextConfig.experimental?.serverActions?.bodySizeLimit).toBe("100kb");
   });
 
-  it("allows same-origin WebAssembly OCR workers without any CDN", async () => {
+  it("allows same-origin blob workers for the ALTCHA widget without WebAssembly or any CDN", async () => {
     const csp = await cspDirectives();
-    expect(csp.get("script-src")).toContain("'wasm-unsafe-eval'");
+    // PBKDF2 WebCrypto ile çözülür; WASM derlemesine izin verilmez.
+    expect(csp.get("script-src")).not.toContain("'wasm-unsafe-eval'");
     expect(csp.get("worker-src")).toEqual(["'self'", "blob:"]);
   });
 
@@ -27,7 +28,7 @@ describe("next.config security settings", () => {
     expect(sources.filter((source) => /^(https?:|wss?:\/\/|\*)/.test(source) || source.includes("."))).toEqual([]);
     expect(csp.get("connect-src")?.filter((source) => source !== "ws:")).toEqual(["'self'"]);
     expect(csp.get("script-src")?.filter((source) => source !== "'unsafe-eval'")).toEqual([
-      "'self'", "'unsafe-inline'", "'wasm-unsafe-eval'",
+      "'self'", "'unsafe-inline'",
     ]);
     expect(csp.get("frame-src")).toEqual(["'none'"]);
     expect(sources.join(" ")).not.toMatch(/cloudflare|challenges/);
