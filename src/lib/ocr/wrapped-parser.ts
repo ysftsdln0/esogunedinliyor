@@ -41,6 +41,27 @@ interface HeadingAnchor {
   confidence: number;
   /** Başlığın bulunduğu satırın tam metni */
   lineText: string;
+  /**
+   * Başlık metninin ilk kelimesinin sol kenarı (sayfa geçişi kelime kutusundan); başlık bir kelimenin
+   * başında başlamıyorsa ya da kelime kutuları metinle eşleşmiyorsa `null`. Dakika/tür komşu kanıtının
+   * hizası bununla ölçülür (`rowNeighbourEdge`).
+   */
+  textX0: number | null;
+}
+
+/** Katlanmış satır metnindeki `index` konumunda başlayan kelimenin sol kenarı (bkz. `HeadingAnchor.textX0`) */
+function headingTextX0(line: OcrLine, index: number): number | null {
+  const words = (line.words ?? []).filter((word) => word.text.trim().length > 0);
+  if (words.length === 0) return index === 0 ? line.bbox.x0 : null;
+  const folded = words.map((word) => foldForMatch(word.text));
+  if (folded.join(" ") !== foldForMatch(line.text)) return null;
+  let start = 0;
+  for (let k = 0; k < words.length; k += 1) {
+    if (start === index) return words[k].bbox.x0;
+    if (start > index) return null;
+    start += folded[k].length + 1;
+  }
+  return null;
 }
 
 /**
@@ -493,6 +514,7 @@ function findHeadingMatchesInLine(line: OcrLine, lineIndex: number): HeadingAnch
         inlineRemainder,
         confidence: line.confidence,
         lineText: line.text,
+        textX0: headingTextX0(line, m.index),
       },
     ];
   }
@@ -513,6 +535,7 @@ function findHeadingMatchesInLine(line: OcrLine, lineIndex: number): HeadingAnch
       inlineRemainder: "",
       confidence: line.confidence,
       lineText: line.text,
+      textX0: headingTextX0(line, m.index),
     };
   });
 }
@@ -2180,6 +2203,11 @@ function splitMergedMinutesGenreLine(
 interface RowNeighbour {
   kind: SectionKind;
   lines: OcrLine[];
+  /**
+   * Komşu sütunun başlığının metin sol kenarı (`HeadingAnchor.textX0`): liste olmayan komşunun (dakika,
+   * tür) kanıt glifi buna hizalı olmalıdır; bilinmiyorsa `null` (kanıt yok)
+   */
+  headingX0: number | null;
 }
 
 /** Liste sütununun satırı sıra rakamıyla başlar: "3", "#3", "3.", "3)" */
@@ -2190,6 +2218,13 @@ const NEIGHBOUR_GENRE_WORD = /^\p{L}[\p{L}&'’-]*\p{L}$/u;
 const NEIGHBOUR_RANK_MAX_WIDTH_RATIO = 1.2;
 /** Aynı satır: düşey örtüşme, küçük yüksekliğin en az bu oranı */
 const SAME_ROW_OVERLAP_RATIO = 0.5;
+/**
+ * Liste olmayan komşunun (dakika, tür) kanıt glifi: sol kenarı başlığın metin sol kenarına en çok
+ * max(2 px, 0,08 × satır yüksekliği) uzak, genişliği en çok 0,9 × satır yüksekliği
+ */
+const NEIGHBOUR_HEADING_ALIGN_MIN_PX = 2;
+const NEIGHBOUR_HEADING_ALIGN_RATIO = 0.08;
+const NEIGHBOUR_GLYPH_MAX_WIDTH_RATIO = 0.9;
 /** Kanıtlı sınırın komşu glifinden payı (kenar yumuşatması): en az px, satır yüksekliğine oranla */
 const ROW_EDGE_MIN_MARGIN = 2;
 const ROW_EDGE_MARGIN_RATIO = 0.04;
@@ -2236,8 +2271,10 @@ function startsNeighbourColumn(words: readonly OcrWord[], kind: SectionKind, lin
  * Alanın satırındaki komşu sütun kanıtı. Komşu sütunun bu satırla düşeyde örtüşen (küçük yüksekliğin
  * ≥ %50'si) satırları bulunur; HER biri komşu sütunun başlaması gereken belirteçle başlamalı ve ilk
  * sembolün kutusu (kanıt glifi) bulunmalıdır. Liste sütununda glif ayrıca sütun denetimini geçmelidir
- * (`rankGlyphFitsColumn`: diğer en az iki satırın ilk glifiyle sola hizalı, onlardan belirgin geniş
- * değil). Kanıt varsa sınır, glifin sol kenarı eksi küçük bir paydır (`hard`) ve glif kırpmada
+ * (`rankGlyphFitsColumn`: diğer en az iki satırın ilk glifiyle sola hizalı, onlardan belirgin geniş değil).
+ * Liste olmayan komşuda (dakika, tür) glifin sol kenarı komşu sütunun başlığının metin sol kenarına
+ * max(2 px, 0,08 × satır yüksekliği) içinde olmalı ve genişliği 0,9 × satır yüksekliğini geçmemelidir.
+ * Kanıt varsa sınır, glifin sol kenarı eksi küçük bir paydır (`hard`) ve glif kırpmada
  * pikselle doğrulanır. Komşu satır yoksa ya da biri kanıt değilse `null`: sınır tahmini kalır. Komşunun
  * ilk glifi alanın kutusu bitmeden başlıyorsa yerleşim tutarsızdır (`inconsistent`).
  */
@@ -2273,6 +2310,12 @@ function rowNeighbourEdge(
     if (isList) {
       const others = columnGlyphs.filter((item) => item.line !== line).map((item) => item.glyph);
       if (!rankGlyphFitsColumn(glyph, others, lineH)) return null;
+    } else {
+      // Dakika/tür sütununun değeri başlığına sola hizalıdır: kaymış ya da genişlemiş sembol kutusu
+      // (alanın son rakamını kapsayan "D") kanıt değildir
+      const tol = Math.max(NEIGHBOUR_HEADING_ALIGN_MIN_PX, lineH * NEIGHBOUR_HEADING_ALIGN_RATIO);
+      if (neighbour.headingX0 === null || Math.abs(glyph.x0 - neighbour.headingX0) > tol) return null;
+      if (glyph.x1 - glyph.x0 > lineH * NEIGHBOUR_GLYPH_MAX_WIDTH_RATIO) return null;
     }
     const margin = Math.max(ROW_EDGE_MIN_MARGIN, Math.round(lineH * ROW_EDGE_MARGIN_RATIO));
     if (best === null || glyph.x0 - margin < best.edge) best = { edge: glyph.x0 - margin, glyph };
@@ -2729,7 +2772,11 @@ export function parseWrappedPage(page: OcrPage): ParsedPage {
         if (edge > leftAnchor.x0) {
           sectionColumn.set(leftAnchor.kind, { left: null, right: edge });
           sectionColumn.set(rightAnchor.kind, { left: edge, right: null });
-          rowNeighbours.set(leftAnchor.kind, { kind: rightAnchor.kind, lines: neighbourLines });
+          rowNeighbours.set(leftAnchor.kind, {
+            kind: rightAnchor.kind,
+            lines: neighbourLines,
+            headingX0: rightAnchor.textX0,
+          });
           // Bölünmüş parçanın kutusu kendi sütununun kenarını geçmez (ortadan bölmede kutu yan sütuna
           // taşabilir); kırpılan metin yoklamada görünür ve alanı eksik yapar
           for (const { part, side } of splitParts) {
