@@ -222,7 +222,7 @@ describe("parseWrappedOcr", () => {
     expect(draft.unreadableImages).toEqual([]);
   });
 
-  it("parses two-column summary card even when Tesseract merges columns onto single lines", () => {
+  it("parses two-column summary card even when Tesseract merges columns onto single lines (no word boxes: never HIGH)", () => {
     const mergedSummary: OcrPage = {
       width: 1080,
       height: 1920,
@@ -239,6 +239,35 @@ describe("parseWrappedOcr", () => {
     expect(draft.recognizedCards).toEqual(["summary"]);
     expect(draft.topArtists.map((a) => a.value)).toEqual(["North Harbor", "Paper Lanterns"]);
     expect(draft.topTracks.map((t) => t.title)).toEqual(["Midnight Platform", "Amber Coastline"]);
+    // Satırların kelime kutusu yok: parça kutuları ortadan bölünür, yerleşim belirsizdir (`layoutLow`)
+    expect(draft.topArtists.map((a) => a.confidence)).toEqual(["low", "low"]);
+    expect(draft.topTracks.map((t) => t.confidence)).toEqual(["low", "low"]);
+    expect(draft.minutes).toEqual({ value: 34820, confidence: "low" });
+    expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "low" });
+  });
+
+  it("splits a merged two-column row by its word boxes and keeps it eligible for HIGH", () => {
+    // Kelime kutuları (x0, x1) verilen satır; metin kelimeler arasında sütun boşluğuyla birleşir
+    const wordLine = (y: number, parts: readonly [string, number, number][], gap = "      ", height = 32): OcrLine => {
+      const words = parts.map(([text, x0, x1]) => ({ text, confidence: 92, bbox: { x0, y0: y, x1, y1: y + height } }));
+      const half = parts.findIndex(([, x0]) => x0 >= 500);
+      const text = `${parts.slice(0, half).map(([t]) => t).join(" ")}${gap}${parts.slice(half).map(([t]) => t).join(" ")}`;
+      return { text, confidence: 92, bbox: { x0: parts[0][1], y0: y, x1: parts[parts.length - 1][2], y1: y + height }, words };
+    };
+    const page: OcrPage = {
+      width: 1080,
+      height: 1920,
+      lines: [
+        line("Minutes Listened", 660, { x0: 70, x1: 330 }),
+        line("Top Genre", 660, { x0: 560, x1: 720 }),
+        wordLine(750, [
+          ["34,820", 70, 230],
+          ["Indie", 560, 660],
+          ["Pop", 672, 740],
+        ], "               ", 54),
+      ],
+    };
+    const draft = parseWrappedOcr([page]);
     expect(draft.minutes).toEqual({ value: 34820, confidence: "high" });
     expect(draft.topGenre).toEqual({ value: "Indie Pop", confidence: "high" });
   });
@@ -345,9 +374,10 @@ describe("parseWrappedOcr", () => {
       ],
     };
 
+    // Listede sanatçısı okunan giriş var: sanatçısız giriş düşmüş bir sanatçı satırı olabilir (X1)
     expect(parseWrappedOcr([distantCaptionPage]).topTracks).toEqual([
       { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
-      { title: "Midnight Platform", artist: null, confidence: "high" },
+      { title: "Midnight Platform", artist: null, confidence: "low" },
     ]);
   });
 
@@ -431,7 +461,8 @@ describe("parseWrappedOcr", () => {
     const draft = parseWrappedOcr([tracksPage]);
     expect(draft.topTracks).toEqual([
       { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
-      { title: "Yağmur Şarkısı", artist: null, confidence: "high" },
+      // Sanatçı uydurulmaz; listede sanatçılı giriş olduğundan sanatçısız giriş düşük güvenlidir (X1)
+      { title: "Yağmur Şarkısı", artist: null, confidence: "low" },
       { title: "Çayır Yolu", artist: "Gölge Atölyesi", confidence: "high" },
     ]);
   });
@@ -690,5 +721,65 @@ describe("ranked list ambiguity (review regressions)", () => {
     // Kırıntıyla uzamış sanatçı kutusu hizasız kalır: sanatçı boş bırakılır, başlık sanılmaz
     expect(tracks[2]).toEqual({ title: "Gamma", artist: null, confidence: "low" });
     expect(tracks.map((t) => t.title)).toEqual(titles);
+  });
+});
+
+/**
+ * İnceleme bulguları (J5, X1): şarkı listesinde sıra yuvası ve düşmüş sanatçı satırı. Satırlar yerel yoklama
+ * ailelerinin (P6, P2) Verdana 48/36 kartının sayfa geçişinden alınmıştır (uydurma dizgeler).
+ */
+describe("songs list rank slots and dropped artist lines (review findings)", () => {
+  const box = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1 });
+  const at = (text: string, confidence: number, bbox: OcrLine["bbox"]): OcrLine => ({ text, confidence, bbox });
+  const SONGS = [
+    { title: "Jüpiter gecesi", artist: "Fıstıroz" },
+    { title: "Yorgun yaz", artist: "Işıldar" },
+    { title: "Pas ve kağıt", artist: "Rıfkacan" },
+    { title: "Güç gösterisi", artist: "Nıvarek" },
+    { title: "Sığ köşe", artist: "Lıvaşan" },
+  ];
+
+  it("J5: a misread rank digit that stretches the row pitch never stores another row's pair as HIGH", () => {
+    // Sıra rakamları "1 2 3 4 5" yerine "4 > z 4 5" okunmuş. f3f18b3'te 5. yuvaya 3. şarkı yüksek güvenle
+    // yazılıyordu (aralık 4 → 5 adımından 529 px; 5. sıranın bandı 3. satırı da kapsıyor)
+    const page: OcrPage = {
+      lines: [
+        at("En çok dinlediğin şarkılar", 96, box(97, 171, 943, 232)),
+        at("4 Jüpiter gecesi", 88, box(98, 330, 550, 387)),
+        at("Fıstıroz", 88, box(181, 382, 306, 409)),
+        at("> Yorgun yaz", 90, box(97, 464, 479, 519)),
+        at("Işıldar", 96, box(180, 513, 291, 547)),
+        at("z", 85, box(95, 617, 123, 652)),
+        at("Pas ve kağıt", 94, box(182, 594, 505, 642)),
+        at("Rıfkacan", 92, box(181, 645, 328, 674)),
+        at("4 Güçgösterisi", 84, box(94, 727, 526, 784)),
+        at("Nıvarek", 88, box(181, 778, 314, 806)),
+        at("5 Sığ köşe", 95, box(96, 859, 402, 916)),
+        at("Lıvaşan", 83, box(181, 911, 310, 944)),
+      ],
+    };
+    const tracks = parseWrappedOcr([page]).topTracks;
+    tracks.forEach((track, i) => {
+      if (track.confidence !== "high") return;
+      expect({ title: track.title, artist: track.artist }, `#${i + 1}`).toEqual(SONGS[i]);
+    });
+  });
+
+  it("X1: an entry whose artist line the page pass dropped is LOW when the list has artists", () => {
+    // 2. girişin sanatçı satırı ("Işıldar") sayfa geçişinde yok. f3f18b3'te başlık tek başına yüksek güvenliydi
+    const page: OcrPage = {
+      lines: [
+        at("En çok dinlediğin şarkılar", 96, box(97, 171, 943, 232)),
+        at("1 Jüpiter gecesi", 92, box(98, 330, 550, 387)),
+        at("Fıstıroz", 92, box(181, 382, 306, 409)),
+        at("2 Yorgun yaz", 92, box(97, 464, 479, 519)),
+        at("3 Pas ve kağıt", 94, box(96, 594, 505, 652)),
+        at("Rıfkacan", 92, box(181, 645, 328, 674)),
+      ],
+    };
+    const tracks = parseWrappedOcr([page]).topTracks;
+    expect(tracks[1]).toMatchObject({ title: "Yorgun yaz", artist: null, confidence: "low" });
+    // Kontrol: sanatçılı girişler etkilenmez
+    expect(tracks[0]).toMatchObject({ title: "Jüpiter gecesi", artist: "Fıstıroz", confidence: "high" });
   });
 });

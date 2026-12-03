@@ -33,6 +33,11 @@ import {
 } from "@/lib/ocr/run-ocr";
 import type { Page as TesseractPage } from "tesseract.js";
 
+/** Mürekkepsiz orijinal görsel: alan kırpmalarında motor çağrılmaz, değerler sayfa okumasından düşük güvenle kalır */
+function blankImage(width: number, height: number) {
+  return { width, height, data: new Uint8ClampedArray(width * height * 4) };
+}
+
 function makeDummyFile(name: string, type = "image/png"): File {
   return new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type });
 }
@@ -110,6 +115,7 @@ describe("runOcr", () => {
         primaryMaskedRegions: 0,
         secondPassVariant: null,
         createSecondary: vi.fn(),
+        original: blankImage(1080, 1920),
       });
 
     const progressEvents: OcrProgress[] = [];
@@ -139,7 +145,9 @@ describe("runOcr", () => {
     expect(recognize).toHaveBeenCalledWith(expect.any(Blob), {}, { text: true, blocks: true });
     expect(terminate).toHaveBeenCalledTimes(1);
 
-    expect(draft.minutes).toEqual({ value: 41250, confidence: "high" });
+    // Node'da Paddle yüklenmez ve kırpma bölgesi boştur: değer sayfa okumasından gelir ama ikinci
+    // motor doğrulamadığı için asla yüksek güvenli değildir
+    expect(draft.minutes).toEqual({ value: 41250, confidence: "low" });
     expect(draft.year).toBe(2026);
     expect(draft.unreadableImages).toEqual([0]);
     expect(draft.recognizedCards).toEqual(["minutes"]);
@@ -171,6 +179,7 @@ describe("runOcr", () => {
       primaryMaskedRegions: 0,
       secondPassVariant: "accent-masked",
       createSecondary,
+        original: blankImage(1080, 1920),
     });
 
     const controller = new AbortController();
@@ -181,7 +190,7 @@ describe("runOcr", () => {
 
     expect(createSecondary).toHaveBeenCalledTimes(1);
     expect(recognize).toHaveBeenCalledTimes(2);
-    expect(draft.topGenre).toEqual({ value: "Anadolu Rock", confidence: "high" });
+    expect(draft.topGenre).toEqual({ value: "Anadolu Rock", confidence: "low" });
     expect(terminate).toHaveBeenCalledTimes(1);
   });
 
@@ -210,6 +219,7 @@ describe("runOcr", () => {
       primaryMaskedRegions: 0,
       secondPassVariant: "accent-masked",
       createSecondary,
+        original: blankImage(1080, 1920),
     });
 
     const draft = await runOcr([makeDummyFile("songs.png")], {
@@ -250,6 +260,7 @@ describe("runOcr", () => {
       primaryMaskedRegions: 1,
       secondPassVariant: "primary-unmasked",
       createSecondary,
+        original: blankImage(1080, 1920),
     });
 
     const draft = await runOcr([makeDummyFile("minutes.png")], {
@@ -259,7 +270,7 @@ describe("runOcr", () => {
 
     expect(createSecondary).toHaveBeenCalledTimes(1);
     expect(recognize).toHaveBeenCalledTimes(2);
-    expect(draft.minutes).toEqual({ value: 48275, confidence: "high" });
+    expect(draft.minutes).toEqual({ value: 48275, confidence: "low" });
   });
 
   it("throws typed Turkish OcrError on empty files, abort, and worker init failure", async () => {
@@ -318,6 +329,7 @@ describe("runOcr", () => {
       primaryMaskedRegions: 0,
       secondPassVariant: null,
       createSecondary: vi.fn(),
+        original: blankImage(800, 1200),
     });
 
     await expect(
@@ -441,11 +453,13 @@ describe("tesseract line conversion", () => {
 
     const page = tesseractPageToOcrPage(data, 1080, 1920);
     expect(page.lines.map((l) => l.text)).toEqual(["My Top Songs", "23,079", "Pop Rap"]);
-    expect(page.lines[0]).toEqual({
+    expect(page.lines[0]).toMatchObject({
       text: "My Top Songs",
       confidence: 91,
       bbox: { x0: 315, y0: 394, x1: 766, y1: 440 },
     });
+    // Kelime kutuları satırla birlikte taşınır (sıra rakamı ile değerin ayrılması için)
+    expect(page.lines[0].words?.map((w) => w.text)).toEqual(["My", "Top", "Songs"]);
   });
 
   it("asks for the colour pass only when the first draft is weak", () => {

@@ -18,6 +18,9 @@
     "seed:fake": "tsx scripts/seed-fake.ts",
     "admin:hash": "tsx scripts/hash-admin-password.ts",
     "test:unit": "vitest run tests/unit",
+    "ocr:record": "OCR_RECORD=1 vitest run tests/unit/ocr-real-acceptance.test.ts",
+    "test:ocr-metamorphic": "OCR_METAMORPHIC=1 vitest run tests/unit/ocr-real-metamorphic.test.ts",
+    "test:ocr-metamorphic:full": "OCR_METAMORPHIC=full vitest run tests/unit/ocr-real-metamorphic.test.ts",
     "test:int": "bash scripts/test-int.sh",
     "test:e2e": "bash scripts/test-e2e.sh",
     "test": "npm run test:unit && npm run test:int"
@@ -30,6 +33,7 @@
     "html-to-image": "^1.11.13",
     "motion": "^14.14.0",
     "next": "16.4.6",
+    "onnxruntime-web": "1.31.1",
     "postgres": "^4.2.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",

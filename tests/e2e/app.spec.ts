@@ -350,6 +350,12 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
         actionBodies.push((body ?? Buffer.alloc(0)).toString("utf8"));
       }
     });
+    // PaddleOCR modeli ve onnxruntime-web çalışma zamanı yanıtları (dosya adı → HTTP durumu)
+    const paddleResponses = new Map<string, number>();
+    page.on("response", (response) => {
+      const { pathname } = new URL(response.url());
+      if (pathname.startsWith("/ocr/paddle/")) paddleResponses.set(pathname.slice("/ocr/paddle/".length), response.status());
+    });
 
     await page.goto("/yukle");
     const expectedOrigin = new URL(page.url()).origin;
@@ -388,6 +394,24 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     expect(originalFirstArtist).toBe("Kuzey Rüzgarı");
     await expect(page.getByLabel("1. şarkı adı")).toHaveValue("Gece Feneri");
     await expect(page.getByLabel("1. şarkının sanatçısı")).toHaveValue("Kuzey Rüzgarı");
+
+    // İki motorlu birleştirme tarayıcıda çalıştı: Paddle modeli ve ORT wasm'ı aynı kökenden
+    // yüklendi, ORT oturumu kuruldu ve en az bir alan yüksek güvenli geldi. Paddle yüklenemezse
+    // OCR yalnız Tesseract'la sürer ve hiçbir alan yüksek güvenli olmaz (birim testi:
+    // ocr-runner-paddle-fallback); bu yüzden yüksek güvenli bir alan ORT'nin çalıştığını gösterir.
+    expect(paddleResponses.get("rec.onnx")).toBe(200);
+    expect(paddleResponses.get("dict.txt")).toBe(200);
+    expect(paddleResponses.get("ort-wasm-simd-threaded.wasm")).toBe(200);
+    const highFields = await page
+      .locator(
+        '#review-minutes, #review-genre, input[aria-label$=". sanatçı"], input[aria-label$=". şarkı adı"], input[aria-label$=". şarkının sanatçısı"]',
+      )
+      .evaluateAll((inputs) =>
+        inputs
+          .filter((el) => (el as HTMLInputElement).value.trim() !== "" && !el.hasAttribute("data-confidence"))
+          .map((el) => el.getAttribute("aria-label") ?? el.id),
+      );
+    expect(highFields.length).toBeGreaterThan(0);
 
     // Tek bir alanı düzenle → ocrCorrections = 1 olmalı.
     await firstArtistInput.fill(`${originalFirstArtist} Akustik`);
