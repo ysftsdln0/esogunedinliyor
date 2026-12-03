@@ -73,10 +73,12 @@ export async function findLocalTrack(db: ReadDb, artistId: string, titleNorm: st
       .orderBy(sql`${score} desc, ${tracks.id}`);
     const row = candidates.find((candidate) => sameTitleNumbers(candidate.titleNorm, titleNorm));
     if (row) return row.id;
-    // Trigram eşiği boşluk farkını kaçırabilir (`bolum1` ↔ `bolum 1` ≈ 0.83): boşluksuz eşitlik de aynı şarkıdır.
+    // Trigram eşiği boşluk ve sayı yazımı farkını kaçırabilir (`bolum1` ↔ `bolum 1` ≈ 0.83,
+    // `gece 03` ↔ `gece 3`): boşluksuz, baştaki sıfırları atılmış eşitlik de aynı şarkıdır.
+    const storedKey = sql`regexp_replace(replace(${tracks.titleNorm}, ' ', ''), ${LEADING_ZEROS_SQL}, '\\1\\2', 'g')`;
     const spaceless = await tx.select({ id: tracks.id, titleNorm: tracks.titleNorm })
       .from(tracks)
-      .where(and(eq(tracks.artistId, artistId), sql`replace(${tracks.titleNorm}, ' ', '') = ${titleNorm.replaceAll(" ", "")}`))
+      .where(and(eq(tracks.artistId, artistId), sql`${storedKey} = ${spacelessKey(titleNorm)}`))
       .orderBy(sql`${tracks.titleNorm} <> ${titleNorm}, ${tracks.id}`);
     return spaceless.find((candidate) => sameTitleNumbers(candidate.titleNorm, titleNorm))?.id ?? null;
   });
@@ -84,6 +86,12 @@ export async function findLocalTrack(db: ReadDb, artistId: string, titleNorm: st
 
 /** Harfler arasına gömülü olmayan rakam dizisi (`yalnizlik2` ✓, `sikintili1sey` ✗). */
 const DIGIT_RUN = /(?<![\p{L}\p{N}])\p{N}+|\p{N}+(?![\p{L}\p{N}])/gu;
+/**
+ * Binlik ayraçlı sayı: `normalizeName` `10,000` ve `100.000`'i `10 000` /
+ * `100 000` yapar; 1–3 haneden sonra tek boşlukla ayrılmış 3'er hanelik gruplar
+ * tek sayı sayılır (`1 000` gibi boşlukla yazılmış binlikler de).
+ */
+const THOUSANDS_GROUPS = /(?<!\p{N})\p{N}{1,3}(?: \p{N}{3})+(?!\p{N})/gu;
 /**
  * Bağımsız sözcük olarak Roma rakamı: yalnızca `i`/`v`/`x` harflerinden oluşan,
  * en az iki harfli geçerli sayılar (II–XXXIX). Tek harfli `I`/`V`/`X` (İngilizce
@@ -103,21 +111,42 @@ function romanValue(word: string): number {
   return total;
 }
 
+/** Rakam dizisinin baştaki sıfırları (tek `0` kalır); yerel SQL eşdeğeri `LEADING_ZEROS_SQL`. */
+const LEADING_ZEROS = /(?<![0-9])0+(?=[0-9])/g;
+const LEADING_ZEROS_SQL = sql.raw(`'(^|[^0-9])0+([0-9])'`);
+
+/** Sayıları tek yazıma indirger: binlik ayraçlar (`10 000` → `10000`) ve baştaki sıfırlar (`03` → `3`) atılır. */
+function canonicalNumbers(norm: string): string {
+  return norm.replace(THOUSANDS_GROUPS, (match) => match.replaceAll(" ", "")).replace(LEADING_ZEROS, "");
+}
+
 /**
- * Normalize başlığın sayı belirteçleri, sıralı: rakam dizileri ve değerine
- * çevrilmiş bağımsız Roma rakamları (`ROMAN_NUMERAL`, `ii` → `2`).
+ * Boşluk ve sayı yazımı farkı gözetmeyen karşılaştırma anahtarı: boşluklar
+ * atılır (`10 000` → `10000`), sonra baştaki sıfırlar (`gece03` → `gece3`).
+ * Sıra `findLocalTrack`'teki SQL ifadesiyle aynı olmalı.
+ */
+function spacelessKey(norm: string): string {
+  return norm.replaceAll(" ", "").replace(LEADING_ZEROS, "");
+}
+
+/**
+ * Normalize başlığın sayı belirteçleri, sıralı: rakam dizileri binlik ayraçsız
+ * (`10 000` → `10000`) ve baştaki sıfırlar atılmış (`03` → `3`) hâlde; bağımsız
+ * Roma rakamları (`ROMAN_NUMERAL`) değerine çevrilir (`ii` → `2`).
  * `yalnizlik 2` → `["2"]`, `yalnizlik2` → `["2"]`; `sikintili1sey` → `[]` (sözcüğün parçası).
  */
 function numberTokens(norm: string): string[] {
-  const digits = norm.match(DIGIT_RUN) ?? [];
-  const romans = norm.split(" ").filter((word) => ROMAN_NUMERAL.test(word)).map((word) => String(romanValue(word)));
+  const grouped = canonicalNumbers(norm);
+  const digits = grouped.match(DIGIT_RUN) ?? [];
+  const romans = grouped.split(" ").filter((word) => ROMAN_NUMERAL.test(word)).map((word) => String(romanValue(word)));
   return [...digits, ...romans].sort();
 }
 
 /**
  * İki normalize başlığın sayı belirteçleri (`numberTokens`) aynı mı. Yerel
  * katalog eşleşmesi ve Spotify adayı kabulü ortak kullanır: `Yalnızlık 1` ↔
- * `Yalnızlık 2` ve `Hikaye II` ↔ `Hikaye III` farklı, `Hikaye II` ↔ `Hikaye 2` aynı.
+ * `Yalnızlık 2` ve `Hikaye II` ↔ `Hikaye III` farklı; `10,000 Hours` ↔
+ * `10000 Hours`, `Gece 03` ↔ `Gece 3` ve `Hikaye II` ↔ `Hikaye 2` aynı.
  */
 export function sameTitleNumbers(a: string, b: string): boolean {
   return numberTokens(a).join(" ") === numberTokens(b).join(" ");
@@ -257,7 +286,8 @@ function isUntypedVariant(userTitle: string, spotifyTitle: string): boolean {
  * Kabul edilen adayın sırası; küçük olan daha iyi. Önce başlık, sonra sanatçı
  * karşılaştırılır, eşitlikte Spotify'ın sırası korunur.
  *
- * `titleTier` (u = kullanıcının normalize başlığı, karşılaştırmalar boşluksuz):
+ * `titleTier` (u = kullanıcının normalize başlığı; 0–1 karşılaştırmaları boşluksuz ve
+ * sayı yazımı farkı gözetmeden, `spacelessKey`):
  * - 0: Spotify adının tamamı (normalize) u ile aynı;
  * - 1: Spotify adının çekirdeği (`baseTrackTitle`) u ile aynı;
  * - 2: tamamı u'ya yakın (`close` ≥ eşik);
@@ -275,8 +305,6 @@ export interface TrackMatchRank {
   artistTier: 0 | 1;
 }
 
-const withoutSpaces = (value: string) => value.replaceAll(" ", "");
-
 
 function titleTier(query: TrackQuery, title: string): TrackMatchRank["titleTier"] | null {
   const user = query.titleNorm;
@@ -285,8 +313,8 @@ function titleTier(query: TrackQuery, title: string): TrackMatchRank["titleTier"
   // Yalnızca sayısı farklı adlar (`Yalnızlık 1` ↔ `Yalnızlık 2`) yakın sayılsa da aynı şarkı değildir.
   const fullNumbers = sameTitleNumbers(user, full);
   const coreNumbers = sameTitleNumbers(user, core);
-  if (withoutSpaces(user) === withoutSpaces(full) && fullNumbers) return 0;
-  if (withoutSpaces(user) === withoutSpaces(core) && coreNumbers) return 1;
+  if (spacelessKey(user) === spacelessKey(full) && fullNumbers) return 0;
+  if (spacelessKey(user) === spacelessKey(core) && coreNumbers) return 1;
   if (similar(user, full) && fullNumbers) return 2;
   if (similar(user, core) && coreNumbers) return 3;
   if (ellipsisPrefixMatches(query.title, full)) return 4;

@@ -195,6 +195,26 @@ describe("submit happy path", () => {
     ]);
   });
 
+  it("matches local tracks whose numbers differ only in thousands separators or leading zeros", async () => {
+    const [artist] = await db.insert(artists)
+      .values({ name: "Sayı Grubu", nameNorm: "sayi grubu" })
+      .returning();
+    const [hours] = await db.insert(tracks)
+      .values({ title: "10,000 Hours", titleNorm: "10 000 hours", artistId: artist.id })
+      .returning();
+    const [gece] = await db.insert(tracks)
+      .values({ title: "Gece 03", titleNorm: "gece 03", artistId: artist.id })
+      .returning();
+
+    expect(await findLocalTrack(db, artist.id, "10000 hours")).toBe(hours.id);
+    expect(await findLocalTrack(db, artist.id, "10 000 hours")).toBe(hours.id);
+    expect(await findLocalTrack(db, artist.id, "gece 3")).toBe(gece.id);
+    expect(await findLocalTrack(db, artist.id, "gece3")).toBe(gece.id);
+    expect(await findLocalTrack(db, artist.id, "1000 hours")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "gece 30")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "gece 13")).toBeNull();
+  });
+
   it("continues without Spotify and records spotify_miss", async () => {
     await submitOk(
       { topArtists: ["Yerel Grup"], topTracks: [{ title: "Demo", artist: "Yerel Grup" }] },

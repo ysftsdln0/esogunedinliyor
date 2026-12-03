@@ -129,6 +129,14 @@ describe("acceptTrack", () => {
       expect(accepts("SIKINTILIŞEY", "Şam", track("SIKINTILI1ŞEY", ["Şam"]))).toBe(true);
     });
 
+    it("accepts the same number written with thousands separators or leading zeros", () => {
+      expect(accepts("10000 Hours", "Dan + Shay", track("10,000 Hours (with Justin Bieber)", ["Dan + Shay", "Justin Bieber"]))).toBe(true);
+      expect(accepts("100.000", "Artist", track("100000", ["Artist"]))).toBe(true);
+      expect(accepts("Gece 3", "Artist", track("Gece 03", ["Artist"]))).toBe(true);
+      expect(accepts("Yalnızlık 1", "Artist", track("Yalnızlık 01", ["Artist"]))).toBe(true);
+      expect(accepts("Gece 3", "Artist", track("Gece 13", ["Artist"]))).toBe(false);
+    });
+
     it("treats standalone multi-letter roman numerals as numbers", () => {
       expect(accepts("Hikaye II", "Artist", track("Hikaye III", ["Artist"]))).toBe(false);
       expect(accepts("Hikaye", "Artist", track("Hikaye II", ["Artist"]))).toBe(false);
@@ -155,6 +163,20 @@ describe("acceptTrack", () => {
       expect(same("Hikaye II", "hikaye ii")).toBe(true);
       expect(same("Hikaye II", "Hikaye 2")).toBe(true);
       expect(same("Hikaye XIV", "Hikaye 14")).toBe(true);
+    });
+
+    it("drops thousands separators and leading zeros before comparing", () => {
+      expect(same("10000 Hours", "10,000 Hours")).toBe(true);
+      expect(same("10 000 Hours", "10.000 Hours")).toBe(true);
+      expect(same("100.000", "100000")).toBe(true);
+      expect(same("1,000,000 Dolar", "1000000 Dolar")).toBe(true);
+      expect(same("Gece 3", "Gece 03")).toBe(true);
+      expect(same("Gece 0", "Gece 00")).toBe(true);
+      expect(same("Yalnızlık 1", "Yalnızlık 2")).toBe(false);
+      expect(same("10,000 Hours", "1000 Hours")).toBe(false);
+      expect(same("Gece 3", "Gece 30")).toBe(false);
+      // Ondalık ayraç binlik değildir: `1.5` iki sayıdır.
+      expect(same("Sürüm 1.5", "Sürüm 15")).toBe(false);
     });
 
     it("does not read ordinary words as roman numerals", () => {
