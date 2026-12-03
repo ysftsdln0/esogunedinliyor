@@ -31,8 +31,13 @@ export interface RematchSummary {
   conflicts: number;
   /** Spotify'a ulaşılamadı veya yazım hatası; satır işaretlenmez, sonraki çalıştırmada yeniden denenir. */
   errors: number;
-  /** Art arda hatalar nedeniyle hiç denenmeyen aday sayısı. */
+  /** Art arda hatalar veya Spotify engeli nedeniyle hiç denenmeyen aday sayısı. */
   notAttempted: number;
+  /**
+   * Spotify kota/hız sınırı (`429`) nedeniyle eşleştirme durduysa engelin bitişi
+   * (epoch ms; bkz. `MusicCatalog.blockedUntil`); durmadıysa `null`.
+   */
+  blockedUntil: number | null;
 }
 
 type Outcome = "matched" | "not_found" | "conflict" | "error";
@@ -172,16 +177,22 @@ async function rematchTrack(
 /**
  * Adayları sırayla (eşzamanlılık 1) arar: önce sanatçılar, sonra şarkılar (şarkı
  * araması sanatçının güncel adını kullanır). Hata süreci düşürmez; art arda
- * `REMATCH_MAX_CONSECUTIVE_ERRORS` hata olursa kalan adaylar denenmez.
+ * `REMATCH_MAX_CONSECUTIVE_ERRORS` hata olursa kalan adaylar denenmez. Bir
+ * aramadan sonra katalog engelliyse (Spotify `429`, ör. geliştirici hesabı
+ * kotası doldu) de durulur: engel saatlerce sürebilir, beklemek ve denemeye
+ * devam etmek yalnızca kotayı yakar. Engelde dönen satır `unavailable` olduğundan
+ * işaretlenmez ve sonraki çalıştırmada (bayraksız) yeniden aranır.
  * Tekrar çalıştırmak güvenlidir: eşleşen satırın `spotify_id`'si, kesin sonuçlu
  * satırın `spotify_checked_at`'i doludur; yalnızca hatalı kalanlar yeniden aranır.
  */
 export async function rematchSpotify(db: Db, catalog: MusicCatalog, options: RematchOptions): Promise<RematchSummary> {
   const { now } = options;
   const retryChecked = options.retryChecked ?? false;
-  const summary: RematchSummary = { candidates: 0, matched: 0, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0 };
+  const summary: RematchSummary = {
+    candidates: 0, matched: 0, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0, blockedUntil: null,
+  };
   let consecutiveErrors = 0;
-  const aborted = () => consecutiveErrors >= REMATCH_MAX_CONSECUTIVE_ERRORS;
+  const aborted = () => consecutiveErrors >= REMATCH_MAX_CONSECUTIVE_ERRORS || summary.blockedUntil !== null;
 
   const record = (outcome: Outcome) => {
     consecutiveErrors = outcome === "error" ? consecutiveErrors + 1 : 0;
@@ -201,6 +212,7 @@ export async function rematchSpotify(db: Db, catalog: MusicCatalog, options: Rem
       logError("spotify_rematch_failed", error);
       record("error");
     }
+    summary.blockedUntil ??= catalog.blockedUntil();
   };
 
   const artistRows = await findRematchArtists(db, retryChecked);
@@ -214,9 +226,22 @@ export async function rematchSpotify(db: Db, catalog: MusicCatalog, options: Rem
   return summary;
 }
 
-export function formatRematchSummary(summary: RematchSummary): string {
+/** Engel bitişi UTC olarak, dakika hassasiyetinde yukarı yuvarlanmış: `2026-12-03 21:30 UTC`. */
+function formatUtcMinute(epochMs: number): string {
+  const rounded = Math.ceil(epochMs / 60_000) * 60_000;
+  return `${new Date(rounded).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/** `nowMs`: "kaç dakika sonra" hesabının anı (varsayılan şimdi). */
+export function formatRematchSummary(summary: RematchSummary, nowMs: number = Date.now()): string {
   const line = `Spotify eşleştirme: ${summary.candidates} aday, ${summary.matched} eşleşti, `
     + `${summary.notFound} bulunamadı, ${summary.conflicts} çakışma, ${summary.errors} hata.`;
+  if (summary.blockedUntil !== null) {
+    const minutes = Math.max(1, Math.ceil((summary.blockedUntil - nowMs) / 60_000));
+    return `${line} Spotify kota/hız sınırına takıldı (429); eşleştirme durdu, kalan ${summary.notAttempted} aday `
+      + `denenmedi. ${formatUtcMinute(summary.blockedUntil)} sonrasında (yaklaşık ${minutes} dk sonra) `
+      + "komutu yeniden çalıştırın.";
+  }
   return summary.notAttempted > 0
     ? `${line} Spotify'a art arda ulaşılamadı; kalan ${summary.notAttempted} aday denenmedi.`
     : line;
@@ -236,12 +261,15 @@ export interface CoversBackfillOptions {
   now: Date;
   retryChecked?: boolean;
   log?: { info(message: string): void; error(message: string): void };
+  /** Özet satırındaki "kaç dakika sonra" için saat; varsayılan `Date.now`. */
+  clock?: () => number;
 }
 
 /**
  * `npm run covers:backfill`: önce Spotify yeniden eşleştirmesi, sonra mevcut kapak
- * indirme hattı. Çıkış kodu: 0 başarı; 2 eşleştirme hatası, denenmeyen aday veya
- * başarısız kapak; 3 Spotify anahtarı yok (kapaklar yine de indirilir).
+ * indirme hattı. Çıkış kodu: 0 başarı; 2 eşleştirme hatası, denenmeyen aday
+ * (Spotify engeli dahil) veya başarısız kapak; 3 Spotify anahtarı yok (kapaklar
+ * yine de indirilir).
  */
 export async function runCoversBackfill(db: Db, options: CoversBackfillOptions): Promise<number> {
   const log = options.log ?? { info: (message) => console.log(message), error: (message) => console.error(message) };
@@ -249,7 +277,7 @@ export async function runCoversBackfill(db: Db, options: CoversBackfillOptions):
 
   if (options.catalog) {
     const rematch = await rematchSpotify(db, options.catalog, { now: options.now, retryChecked: options.retryChecked });
-    log.info(formatRematchSummary(rematch));
+    log.info(formatRematchSummary(rematch, (options.clock ?? Date.now)()));
     if (rematch.errors > 0 || rematch.notAttempted > 0) exitCode = BACKFILL_EXIT.failures;
   } else {
     log.error(MISSING_SPOTIFY_KEYS_MESSAGE);

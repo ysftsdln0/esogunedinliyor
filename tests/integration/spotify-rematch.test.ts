@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCoverFetcher } from "../../src/server/covers";
 import {
@@ -6,7 +6,7 @@ import {
   rematchSpotify, runCoversBackfill,
 } from "../../src/server/spotify-rematch";
 import { artists, coverImages, submissionArtists, submissionTracks, tracks } from "../../src/server/schema";
-import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
+import { REMATCH_RETRY, createSpotifyCatalog, mockCatalog, type MusicCatalog } from "../../src/server/spotify";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import {
@@ -127,7 +127,7 @@ describe("covers:backfill Spotify re-match", () => {
     });
 
     const summary = await rematchSpotify(db, catalog, { now: LATER });
-    expect(summary).toEqual({ candidates: 7, matched: 6, notFound: 0, conflicts: 1, errors: 0, notAttempted: 0 });
+    expect(summary).toEqual({ candidates: 7, matched: 6, notFound: 0, conflicts: 1, errors: 0, notAttempted: 0, blockedUntil: null });
 
     const tarkanRows = await db.select().from(artists).where(eq(artists.nameNorm, "tarkan")).orderBy(artists.spotifyId);
     expect(tarkanRows).toHaveLength(2);
@@ -161,7 +161,7 @@ describe("covers:backfill Spotify re-match", () => {
     });
 
     const summary = await rematchSpotify(db, catalog, { now: LATER });
-    expect(summary).toEqual({ candidates: 7, matched: 4, notFound: 3, conflicts: 0, errors: 0, notAttempted: 0 });
+    expect(summary).toEqual({ candidates: 7, matched: 4, notFound: 3, conflicts: 0, errors: 0, notAttempted: 0, blockedUntil: null });
     const [duman] = await db.select().from(artists).where(eq(artists.nameNorm, "duman"));
     expect(duman).toMatchObject({ spotifyId: null, imageUrl: null, spotifyCheckedAt: LATER, name: "Duman" });
     expect(await db.select().from(artists).where(eq(artists.spotifyId, "sp-other"))).toEqual([]);
@@ -173,7 +173,7 @@ describe("covers:backfill Spotify re-match", () => {
 
     // `--retry-not-found`: işaretli satırlar yeniden aranır.
     const retried = await rematchSpotify(db, catalog, { now: LATER, retryChecked: true });
-    expect(retried).toEqual({ candidates: 3, matched: 0, notFound: 3, conflicts: 0, errors: 0, notAttempted: 0 });
+    expect(retried).toEqual({ candidates: 3, matched: 0, notFound: 3, conflicts: 0, errors: 0, notAttempted: 0, blockedUntil: null });
   });
 
   it("matches tracks the old rule rejected when re-run with --retry-not-found", async () => {
@@ -187,7 +187,7 @@ describe("covers:backfill Spotify re-match", () => {
     expect(catalog.searchTracks).not.toHaveBeenCalled();
 
     const retried = await rematchSpotify(db, catalog, { now: LATER, retryChecked: true });
-    expect(retried).toEqual({ candidates: 2, matched: 2, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0 });
+    expect(retried).toEqual({ candidates: 2, matched: 2, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0, blockedUntil: null });
     expect(catalog.searchTracks.mock.calls.map(([search]) => search).sort((x, y) => x.title.localeCompare(y.title))).toEqual([
       { kind: "fielded", title: "It's Up", artist: "Drake, Young Thug, 21 Savage" },
       { kind: "fielded", title: "muamma", artist: "Lil Zey" },
@@ -230,7 +230,7 @@ describe("covers:backfill Spotify re-match", () => {
     });
 
     expect(await rematchSpotify(db, catalog, { now: LATER }))
-      .toEqual({ candidates: 1, matched: 0, notFound: 0, conflicts: 0, errors: 1, notAttempted: 0 });
+      .toEqual({ candidates: 1, matched: 0, notFound: 0, conflicts: 0, errors: 1, notAttempted: 0, blockedUntil: null });
     expect(await db.select({ checked: tracks.spotifyCheckedAt }).from(tracks)).toEqual([{ checked: null }]);
   });
 
@@ -256,13 +256,83 @@ describe("covers:backfill Spotify re-match", () => {
     expect(await rematchSpotify(db, mockCatalog, { now: LATER })).toMatchObject({ candidates: 7, matched: 7, errors: 0 });
   });
 
+  it("stops at a Spotify quota block, leaves the rest unstamped and says when to retry", async () => {
+    await submitLegacy();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const blockedAt = Date.parse("2026-12-03T17:28:00Z");
+    const sleep = vi.fn(async () => {});
+    let searches = 0;
+    // Gerçek katalog, sahte Spotify: ilk sanatçı bulunur, ikinci arama kotaya takılır.
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.hostname === "accounts.spotify.com") return Response.json({ access_token: "tok", expires_in: 3600 });
+      searches += 1;
+      if (searches > 1) {
+        return Response.json(
+          { error: { status: 429, message: "Too many requests", reason: "QUOTA_EXCEEDED" } },
+          { status: 429, headers: { "Retry-After": "14480" } },
+        );
+      }
+      const name = url.searchParams.get("q") ?? "";
+      return Response.json({ artists: { items: [{ id: "sp-first", name, images: [] }] } });
+    });
+    const catalog = createSpotifyCatalog(
+      { clientId: "id", clientSecret: "secret" },
+      { fetchImpl, now: () => blockedAt, retry: { ...REMATCH_RETRY, sleep } },
+    );
+    const log = quietLog();
+    const exitCode = await runCoversBackfill(db, {
+      catalog, fetcher: mockCoverFetcher, now: LATER, log, clock: () => blockedAt,
+    });
+
+    expect(exitCode).toBe(BACKFILL_EXIT.failures);
+    expect(searches).toBe(2);
+    expect(sleep).not.toHaveBeenCalled();
+    // 17:28:00 + 14480 sn = 21:29:20 UTC; dakikaya yukarı yuvarlanır.
+    expect(log.info.mock.calls[0][0]).toBe(
+      "Spotify eşleştirme: 7 aday, 1 eşleşti, 0 bulunamadı, 0 çakışma, 1 hata. "
+      + "Spotify kota/hız sınırına takıldı (429); eşleştirme durdu, kalan 5 aday denenmedi. "
+      + "2026-12-03 21:30 UTC sonrasında (yaklaşık 242 dk sonra) komutu yeniden çalıştırın.",
+    );
+    // Yalnızca gerçekten eşleşen satır işaretli; engelde kalan ve denenmeyenler değil.
+    const stamped = [
+      ...await db.select({ spotifyId: artists.spotifyId }).from(artists).where(isNotNull(artists.spotifyCheckedAt)),
+      ...await db.select({ spotifyId: tracks.spotifyId }).from(tracks).where(isNotNull(tracks.spotifyCheckedAt)),
+    ];
+    expect(stamped).toEqual([{ spotifyId: "sp-first" }]);
+    expect(await findRematchArtists(db)).toHaveLength(4);
+    expect(await findRematchTracks(db)).toHaveLength(2);
+
+    // Engel bitince bayraksız çalıştırma kalan 6 satırı arar.
+    expect(await rematchSpotify(db, mockCatalog, { now: LATER }))
+      .toEqual({ candidates: 6, matched: 6, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0, blockedUntil: null });
+  });
+
+  it("stops when the catalog reports a block and counts the rest as not attempted", async () => {
+    await submitLegacy();
+    const until = Date.parse("2026-12-05T16:00:00Z");
+    let blocked = false;
+    const catalog = spyCatalog({
+      async searchArtist(name) {
+        if (blocked) return { status: "unavailable" };
+        blocked = true;
+        return mockCatalog.searchArtist(name);
+      },
+      blockedUntil: () => (blocked ? until : null),
+    });
+    expect(await rematchSpotify(db, catalog, { now: LATER }))
+      .toEqual({ candidates: 7, matched: 1, notFound: 0, conflicts: 0, errors: 0, notAttempted: 6, blockedUntil: until });
+    expect(catalog.searchArtist).toHaveBeenCalledTimes(1);
+    expect(catalog.searchTracks).not.toHaveBeenCalled();
+  });
+
   it("keeps going after a single failure and retries only the failed row next time", async () => {
     await submitLegacy();
     const flaky = spyCatalog({
       async searchArtist(name) { return name === "Tarkan" ? { status: "unavailable" } : mockCatalog.searchArtist(name); },
     });
     expect(await rematchSpotify(db, flaky, { now: LATER }))
-      .toEqual({ candidates: 7, matched: 6, notFound: 0, conflicts: 0, errors: 1, notAttempted: 0 });
+      .toEqual({ candidates: 7, matched: 6, notFound: 0, conflicts: 0, errors: 1, notAttempted: 0, blockedUntil: null });
     expect((await findRematchArtists(db)).map(({ name }) => name)).toEqual(["Tarkan"]);
     expect(await findRematchTracks(db)).toEqual([]);
   });
