@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { cachedCatalog, type CatalogLookupCache } from "./catalog-cache";
 import type { Db } from "./db";
-import { normalizeName } from "./normalize";
+import { foldName, normalizeName } from "./normalize";
 import { artists, tracks } from "./schema";
 import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog, TrackSearch } from "./spotify";
 
@@ -164,7 +164,9 @@ const MIN_ELLIPSIS_PREFIX = 6;
 function ellipsisPrefixMatches(rawTitle: string, spotifyTitleNorm: string): boolean {
   if (!hasTrailingEllipsis(rawTitle)) return false;
   const prefix = normalizeName(stripTrailingEllipsis(rawTitle));
-  return prefix.replaceAll(" ", "").length >= MIN_ELLIPSIS_PREFIX && spotifyTitleNorm.startsWith(prefix);
+  // Önek bir sayının ortasında bitmemeli: `şarkı 1…` ↔ `şarkı 12` aynı şarkı değil.
+  const cutsNumber = /\p{N}$/u.test(prefix) && /^\p{N}/u.test(spotifyTitleNorm.slice(prefix.length));
+  return prefix.replaceAll(" ", "").length >= MIN_ELLIPSIS_PREFIX && spotifyTitleNorm.startsWith(prefix) && !cutsNumber;
 }
 
 /**
@@ -175,8 +177,8 @@ function ellipsisPrefixMatches(rawTitle: string, spotifyTitleNorm: string): bool
  * Canlı/akustik/remaster bilerek yok: bunlar çoğu zaman şarkının tek kaydıdır.
  */
 export const TRACK_VARIANT_KEYWORDS: readonly (readonly string[])[] = [
-  ["remix", "rmx"],
-  ["sped up", "speed up", "hizlandirilmis"],
+  ["remix", "remixed", "rmx"],
+  ["sped up", "spedup", "speed up", "speedup", "hizlandirilmis"],
   ["slowed", "yavaslatilmis"],
   ["reverb"],
   ["nightcore"],
@@ -185,14 +187,12 @@ export const TRACK_VARIANT_KEYWORDS: readonly (readonly string[])[] = [
 ];
 
 /**
- * Sürüm sözcüklerinin arandığı metin: başlık parantez, köşeli parantez ve
- * boşluklu tirelerden parçalanıp her parça ayrı normalize edilir. `normalizeName`
- * `(feat. …)` sonrasını attığından `Song (feat. X) - Remix` tek parça olarak
- * normalize edilseydi `remix` kaybolurdu.
+ * Sürüm sözcüklerinin arandığı metin: başlığın tamamı `foldName` ile katlanır.
+ * `normalizeName` `(feat. …)`/`feat. …` sonrasını attığından `Song (feat. X) - Remix`
+ * veya `Song feat. X Remix` onunla katlansaydı `remix` kaybolurdu.
  */
 function variantText(title: string): string {
-  const parts = title.split(/[()[\]]|\s[-–—]\s/u).map(normalizeName).filter((part) => part !== "");
-  return ` ${parts.join(" ")} `;
+  return ` ${foldName(title)} `;
 }
 
 /** Spotify adı, kullanıcının başlığında olmayan bir sürüm sözcüğü (ya da eş anlamlısı) içeriyor mu. */
@@ -214,6 +214,7 @@ function isUntypedVariant(userTitle: string, spotifyTitle: string): boolean {
  * - 2: tamamı u'ya yakın (`close` ≥ eşik);
  * - 3: çekirdeği u'ya yakın;
  * - 4: yalnızca kısaltma (`...`/`…`) önek kuralı tutuyor.
+ * 0–3'te karşılaştırılan ad ile u'nun sayı belirteçleri (`numberTokens`) aynı olmalı.
  *
  * `artistTier`:
  * - 0: kullanıcı tarafındaki bir sanatçı Spotify'ın birincil sanatçısına veya
@@ -227,14 +228,27 @@ export interface TrackMatchRank {
 
 const withoutSpaces = (value: string) => value.replaceAll(" ", "");
 
+/**
+ * Sayı belirteçleri: harfler arasına gömülü olmayan rakam dizileri, sıralı.
+ * `yalnizlik 2` → `["2"]`, `yalnizlik2` → `["2"]`; `sikintili1sey` → `[]` (sözcüğün parçası).
+ */
+function numberTokens(norm: string): string[] {
+  return (norm.match(/(?<![\p{L}\p{N}])\p{N}+|\p{N}+(?![\p{L}\p{N}])/gu) ?? []).sort();
+}
+
+const sameNumbers = (a: string, b: string) => numberTokens(a).join(" ") === numberTokens(b).join(" ");
+
 function titleTier(query: TrackQuery, title: string): TrackMatchRank["titleTier"] | null {
   const user = query.titleNorm;
   const full = normalizeName(title);
   const core = normalizeName(baseTrackTitle(title));
-  if (withoutSpaces(user) === withoutSpaces(full)) return 0;
-  if (withoutSpaces(user) === withoutSpaces(core)) return 1;
-  if (similar(user, full)) return 2;
-  if (similar(user, core)) return 3;
+  // Yalnızca sayısı farklı adlar (`Yalnızlık 1` ↔ `Yalnızlık 2`) yakın sayılsa da aynı şarkı değildir.
+  const fullNumbers = sameNumbers(user, full);
+  const coreNumbers = sameNumbers(user, core);
+  if (withoutSpaces(user) === withoutSpaces(full) && fullNumbers) return 0;
+  if (withoutSpaces(user) === withoutSpaces(core) && coreNumbers) return 1;
+  if (similar(user, full) && fullNumbers) return 2;
+  if (similar(user, core) && coreNumbers) return 3;
   if (ellipsisPrefixMatches(query.title, full)) return 4;
   return null;
 }
@@ -255,7 +269,8 @@ function artistTier(query: TrackQuery, primaryArtist: string, credited: readonly
  * adaylar arasında seçim için sırası (`TrackMatchRank`) döner. Her karşılaştırma
  * boşluğa duyarsızdır (`close`).
  *
- * Başlık: Spotify adının tamamı veya çekirdeği (`baseTrackTitle`) yakın olmalı.
+ * Başlık: Spotify adının tamamı veya çekirdeği (`baseTrackTitle`) yakın olmalı
+ * ve sayıları aynı olmalı (`Yalnızlık 1` ↔ `Yalnızlık 2` elenir).
  * Kullanıcının başlığı `...`/`…` ile bitiyorsa ayrıca: işaretsiz hâli (normalize,
  * boşluksuz en az 6 karakter) Spotify adının (normalize) başı olmalı. Spotify
  * adında kullanıcının yazmadığı bir sürüm sözcüğü (`TRACK_VARIANT_KEYWORDS`:
