@@ -1486,9 +1486,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     const progressPanel = page.getByTestId("ocr-progress-panel");
     await expect(progressPanel).toBeVisible();
     await expect(progressPanel).toContainText("Görseller okunuyor");
+    const thumbs = page.getByRole("list", { name: "Seçilen ekran görüntüleri" }).getByRole("listitem");
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(3);
     await page.getByRole("button", { name: "İptal et" }).click();
 
     await expect(progressPanel).toBeHidden();
+    // Yarım kalan okumalar "Okunuyor…"da kalmaz.
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(0);
+    await expect(thumbs.filter({ hasText: "Bekliyor" })).toHaveCount(3);
     await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
     await expect(page.getByText("Görsel okuma iptal edildi.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Tekrar oku" })).toBeVisible();

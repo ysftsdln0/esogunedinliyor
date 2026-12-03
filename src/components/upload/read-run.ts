@@ -207,6 +207,14 @@ export async function runImageRead({
   };
 }
 
+/**
+ * İptalde ya da ölümcül hatada yarım kalan okumaların rozeti "Okunuyor…"da kalmaz:
+ * `reading` olan görseller `pending`e döner, diğerleri aynen kalır.
+ */
+export function resetReadingImages<T extends { status: SelectedImageStatus }>(items: readonly T[]): T[] {
+  return items.map((item) => (item.status === "reading" ? { ...item, status: "pending" } : item));
+}
+
 export const NOTHING_READ_ERROR =
   "Seçilen görsellerde Spotify Wrapped kartı okunamadı. Daha net bir ekran görüntüsü seçip tekrar dene.";
 

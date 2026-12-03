@@ -5,6 +5,7 @@ import { OcrStep, type SelectedImageStatus } from "@/components/upload/OcrStep";
 import {
   NOTHING_READ_ERROR,
   readStopError,
+  resetReadingImages,
   runImageRead,
   type ReadRunDeps,
   type ReadRunImage,
@@ -226,5 +227,19 @@ describe("read run: cache", () => {
     const { deps } = fakeReader({ "bos.jpg": budget });
     const { outcome } = await run(images, cache, deps);
     expect(outcome).toEqual({ kind: "fatal", error: budget.error });
+  });
+});
+
+describe("resetReadingImages", () => {
+  it("returns only the half-read images to pending", () => {
+    const items: { id: string; status: SelectedImageStatus }[] = [
+      { id: "a", status: "reading" },
+      { id: "b", status: "done" },
+      { id: "c", status: "unreadable" },
+      { id: "d", status: "heic" },
+      { id: "e", status: "pending" },
+    ];
+    expect(resetReadingImages(items).map((item) => item.status)).toEqual(["pending", "done", "unreadable", "heic", "pending"]);
+    expect(items[0].status).toBe("reading");
   });
 });

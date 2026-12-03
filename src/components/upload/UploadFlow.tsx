@@ -32,7 +32,7 @@ import { editableRowsFromDraft } from "@/components/upload/review-rows";
 import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
 import { defaultDepartmentId } from "@/lib/departments";
-import { readStopError, runImageRead } from "@/components/upload/read-run";
+import { readStopError, resetReadingImages, runImageRead } from "@/components/upload/read-run";
 import type { ReadCache } from "@/lib/wrapped-read/read-cache";
 import { NO_READ_CONFLICTS, type OcrDraft, type ReadConflicts } from "@/lib/wrapped-read/types";
 import type { CampusStats, PersonalStats } from "@/lib/types";
@@ -400,9 +400,7 @@ export function UploadFlow({
           return;
         case "fatal": {
           const { error } = outcome;
-          setImages((prev) =>
-            prev.map((item) => (item.status === "reading" ? { ...item, status: "pending" } : item)),
-          );
+          setImages(resetReadingImages);
           setOcrError({
             code: error.code,
             message:
@@ -537,6 +535,7 @@ export function UploadFlow({
 
   function handleCancelOcr() {
     abortOngoingOcr();
+    setImages(resetReadingImages);
     setOcrCancelled(true);
     setOcrRunning(false);
     setOcrProgress(null);
