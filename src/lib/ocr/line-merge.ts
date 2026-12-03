@@ -368,8 +368,24 @@ export interface MarkResult {
 }
 
 /**
+ * Tek bir c/s/ç/ş gövdesi kendi boy sınıfının (küçük harfte x-yüksekliği, büyük harfte büyük harf
+ * boyu; tek boy sınıflı satırda o sınıf) en çok ~1,3 katı genişliktedir. Daha geniş gövde birden çok
+ * harfin kaynaşmasıdır. Komşu boy sınıfı kurulamıyorsa genişlik yargılanamaz; gövde kaynaşmış sayılır
+ * (karar yok).
+ */
+export const FUSED_BODY_WIDTH_RATIO = 1.3;
+
+function isFusedBody(body: InkComponent, isUpper: boolean, classes: HeightClasses | null): boolean {
+  if (classes === null) return true;
+  const reference = isUpper ? (classes.capHeight ?? classes.xHeight) : classes.xHeight;
+  if (!(reference > 0)) return true;
+  return body.x1 - body.x0 > reference * FUSED_BODY_WIDTH_RATIO;
+}
+
+/**
  * Türkçe işaret testi: ğ/ö/ü için gövdenin üstünde ayrı küçük bileşen, ç/ş için yerel taban
- * çizgisinin altına sarkan çengel (gövdeye bitişik ya da ayrı).
+ * çizgisinin altına sarkan çengel (gövdeye bitişik ya da ayrı). c/s gövdesi tek harften genişse
+ * (kaynaşmış harfler) test yapılmaz.
  */
 export function markTest(evidence: LineEvidence, base: string, x0: number, x1: number): MarkResult {
   const none: MarkResult = { present: null, certain: false, body: null };
@@ -391,6 +407,9 @@ export function markTest(evidence: LineEvidence, base: string, x0: number, x1: n
   const isUpper = base !== lower;
 
   if (lower === "c" || lower === "s") {
+    // Gövde tek harften geniş (bitişik harf öbeği, ör. "sy"): taban çizgisinin altındaki mürekkep
+    // komşu harfin alt uzantısı olabilir; çengel bu harfe yüklenemez, karar verilmez
+    if (isFusedBody(body, isUpper, scale?.classes ?? null)) return none;
     if (body.y1 > baseline + span * 0.12) return { present: true, certain: true, body };
     const below = textComponents(evidence).some(
       (c) =>

@@ -316,6 +316,37 @@ describe("mergeLineReadings", () => {
     ).toMatchObject({ text: "Kor", confidence: "low" });
   });
 
+  it("never reads a fused descender (one 's'+'y' blob below the baseline) as a cedilla at high", () => {
+    // "Easy Bo": E büyük harf (y 4–30), a (16–28), "sy" tek bileşen (30–56; y'nin alt uzantısı 38'e
+    // iner), taban 30. Bileşen tek harften geniş: alt uzantı 's'e çengel olarak yüklenemez.
+    const comps: InkComponent[] = [
+      { x0: 0, y0: 4, x1: 14, y1: 30, area: 200, neckY: null },
+      { x0: 16, y0: 12, x1: 28, y1: 30, area: 120, neckY: null },
+      { x0: 30, y0: 12, x1: 56, y1: 38, area: 260, neckY: null },
+      { x0: 68, y0: 4, x1: 82, y1: 30, area: 200, neckY: null },
+      { x0: 84, y0: 12, x1: 96, y1: 30, area: 120, neckY: null },
+    ];
+    const evidence: LineEvidence = {
+      width: 100,
+      height: 44,
+      lineBox: { x0: 0, y0: 4, x1: 96, y1: 38 },
+      components: comps,
+      context: { x0: -50, x1: 150, components: comps },
+    };
+    const xs: [number, number][] = [[0, 14], [16, 28], [30, 42], [44, 56], [68, 82], [84, 96]];
+    const reading = (text: string): EngineReading => ({
+      text,
+      confidence: 90,
+      glyphs: [...text.replace(/ /g, "")].map((ch, i) => ({ ch, x0: xs[i][0], x1: xs[i][1] })),
+    });
+    // Motorlar s/ş'de çelişir: piksel karar veremez, değer ne olursa olsun düşük güvenli
+    for (const [t, p] of [["Easy Bo", "Eaşy Bo"], ["Eaşy Bo", "Easy Bo"]]) {
+      const merged = mergeLineReadings({ tesseract: reading(t), paddle: reading(p), evidence });
+      expect(merged.confidence, `${t} | ${p}`).toBe("low");
+    }
+    expect(markTest(evidence, "s", 30, 42).present).toBeNull();
+  });
+
   it("keeps an unverifiable disputed mark at low confidence", () => {
     const specs = word("Kör", ["cap", "x", "x"], 0);
     const { evidence, glyphs } = layout(specs);
