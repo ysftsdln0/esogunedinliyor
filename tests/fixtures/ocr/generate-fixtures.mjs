@@ -573,6 +573,50 @@ function renderTrInappSummary() {
   </body></html>`;
 }
 
+/**
+ * İki sütunlu özet ızgarası, sütun aralığı dar: sağ sütun (sıra rakamı + kısa ad), sol sütunun en
+ * uzun satırının sağ kenarından `gap` px sonra başlar. Sol değerin kırpması genişletilirse sağ
+ * sütunun "3 Ef" parçasını yutabilir; satırlar birleşirse ortada sıra rakamı kalır. Konumlar yüklemede
+ * ölçülerek yerleştirilir.
+ */
+function renderSummaryGrid(data) {
+  const left = data.topArtists
+    .map((name, idx) => `<div class="row L" style="top:${1112 + idx * 66}px"><span class="rank">${idx + 1}</span>${escapeHtml(name)}</div>`)
+    .join("\n");
+  const right = data.topTracks
+    .map((track, idx) => `<div class="row R" style="top:${1112 + idx * 66}px"><span class="rank">${idx + 1}</span>${escapeHtml(track.title)}</div>`)
+    .join("\n");
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: #1F1D1D; color: #F2958D; position: relative; }
+    .h { position: absolute; font-size: 32px; font-weight: 400; white-space: nowrap; }
+    .row { position: absolute; left: 80px; font-size: 44px; font-weight: 700; white-space: nowrap; }
+    .rank { display: inline-block; width: 46px; }
+    .big { position: absolute; font-size: 76px; font-weight: 800; letter-spacing: -2px; }
+    .cover { position: absolute; left: 162px; top: 105px; width: 756px; height: 756px; background: #777777; }
+    footer { position: absolute; bottom: 70px; right: 66px; font-size: 44px; font-weight: 700; }
+  </style></head>
+  <body>
+    <div class="cover"></div>
+    <div class="h" style="left:80px;top:1048px">${escapeHtml(data.headings[0])}</div>
+    ${left}
+    <div class="h R" style="top:1048px">${escapeHtml(data.headings[1])}</div>
+    ${right}
+    <div class="h" style="left:80px;top:1522px">${escapeHtml(data.headings[2])}</div>
+    <div class="big" style="left:80px;top:1580px">${escapeHtml(data.minutesText)}</div>
+    <div class="h R" style="top:1522px">${escapeHtml(data.headings[3])}</div>
+    <div class="big R" style="top:1580px">${escapeHtml(data.topGenre)}</div>
+    <footer>SPOTIFY.COM/WRAPPED</footer>
+    <script>
+      (() => {
+        const end = Math.max(...[...document.querySelectorAll(".L")].map((el) => el.getBoundingClientRect().right));
+        for (const el of document.querySelectorAll(".R")) el.style.left = Math.round(end + ${data.gap}) + "px";
+      })();
+    </script>
+  </body></html>`;
+}
+
 const FIXTURES = [
   { file: EXPECTED.trTopArtists.file, html: renderTrTopArtists() },
   { file: EXPECTED.trTopSongs.file, html: renderTrTopSongs() },
@@ -589,6 +633,7 @@ const FIXTURES = [
   { file: EXPECTED.trTopAlbums.file, html: renderTrTopAlbums() },
   { file: EXPECTED.trForArtists.file, html: renderTrForArtists() },
   { file: EXPECTED.trInappSummary.file, html: renderTrInappSummary() },
+  ...EXPECTED.summaryGrids.map((grid) => ({ file: grid.file, html: renderSummaryGrid(grid) })),
 ];
 
 // İsteğe bağlı dosya adı argümanları yalnız o fikstürleri yeniden üretir:

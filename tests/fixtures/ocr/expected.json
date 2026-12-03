@@ -216,5 +216,175 @@
     "minutesText": "27.418",
     "minutes": 27418,
     "topGenre": "Türkçe Rock"
-  }
+  },
+  "summaryGrids": [
+    {
+      "file": "en-summary-grid-gap10.png",
+      "gap": 10,
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topArtists": [
+        "Corvo Lane Jr",
+        "Pelin Morales",
+        "Yosun Ocak Band",
+        "Drift Nation",
+        "Motte Crew"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk"
+    },
+    {
+      "file": "en-summary-grid-gap18.png",
+      "gap": 18,
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topArtists": [
+        "Corvo Lane Jr",
+        "Pelin Morales",
+        "Yosun Ocak Band",
+        "Drift Nation",
+        "Motte Crew"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk"
+    },
+    {
+      "file": "en-summary-grid-gap26.png",
+      "gap": 26,
+      "headings": [
+        "Top Artists",
+        "Top Songs",
+        "Minutes Listened",
+        "Top Genre"
+      ],
+      "topArtists": [
+        "Corvo Lane Jr",
+        "Pelin Morales",
+        "Yosun Ocak Band",
+        "Drift Nation",
+        "Motte Crew"
+      ],
+      "topTracks": [
+        {
+          "title": "Ab",
+          "artist": null
+        },
+        {
+          "title": "Cd",
+          "artist": null
+        },
+        {
+          "title": "Ef",
+          "artist": null
+        },
+        {
+          "title": "Gh",
+          "artist": null
+        },
+        {
+          "title": "Ok",
+          "artist": null
+        }
+      ],
+      "minutesText": "23,079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk"
+    },
+    {
+      "file": "tr-summary-grid-merged-row.png",
+      "gap": 18,
+      "headings": [
+        "En Çok Dinlenen Sanatçılar",
+        "En Çok Dinlenen Şarkılar",
+        "Dinlenen Dakika",
+        "En Sevilen Tür"
+      ],
+      "topArtists": [
+        "Lale Kuzey",
+        "Mavi Okyanus",
+        "Sarp Tepe",
+        "Duru",
+        "Kervan"
+      ],
+      "topTracks": [
+        {
+          "title": "KUM SAATİ",
+          "artist": null
+        },
+        {
+          "title": "GECE YARISI",
+          "artist": null
+        },
+        {
+          "title": "Uzun Yol",
+          "artist": null
+        },
+        {
+          "title": "rüzgar",
+          "artist": null
+        },
+        {
+          "title": "Fener",
+          "artist": null
+        }
+      ],
+      "minutesText": "23.079",
+      "minutes": 23079,
+      "topGenre": "Synth Folk"
+    }
+  ]
 }
