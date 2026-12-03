@@ -16,7 +16,7 @@ import { encodePayload, freshPayload } from "../support/altcha";
 import { connectTestDb } from "./database";
 import {
   BASE_NOW, FAIL_BOT_CHECK_PAYLOAD, resetUploadTables, stubBotCheckVerifier, stubUploadEnv, submitContext, submitInput,
-  WRAPPED_CREDIT_TRACKS, spotifyCreditCatalog, unavailableCatalogStub,
+  FALLBACK_TRACK, WRAPPED_CREDIT_TRACKS, spotifyCreditCatalog, spotifyFallbackCatalog, unavailableCatalogStub,
 } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
@@ -176,10 +176,10 @@ describe("submit happy path", () => {
       async searchArtist(name) {
         return { status: "found", item: { spotifyId: "artist-yerel", name, imageUrl: "https://i.scdn.co/image/artist" } };
       },
-      async searchTrack(title, artist) {
+      async searchTracks({ title, artist }) {
         return title === "Demo"
-          ? { status: "found", item: { spotifyId: "track-cover", title: "Demo", primaryArtist: "Başka Sanatçı", artists: ["Başka Sanatçı"], imageUrl: "https://i.scdn.co/image/wrong" } }
-          : { status: "found", item: { spotifyId: "track-ok", title, primaryArtist: artist, artists: [artist], imageUrl: "https://i.scdn.co/image/ok" } };
+          ? { status: "found", item: [{ spotifyId: "track-cover", title: "Demo", primaryArtist: "Başka Sanatçı", artists: ["Başka Sanatçı"], imageUrl: "https://i.scdn.co/image/wrong" }] }
+          : { status: "found", item: [{ spotifyId: "track-ok", title, primaryArtist: artist, artists: [artist], imageUrl: "https://i.scdn.co/image/ok" }] };
       },
     };
     await submitOk({
@@ -207,6 +207,21 @@ describe("submit happy path", () => {
     ]);
     const trackMisses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
     expect(trackMisses.map(({ meta }) => meta)).not.toContainEqual(expect.objectContaining({ kind: "track" }));
+  });
+
+  it("attaches a Spotify track found only by the free-text fallback", async () => {
+    const searchTracks = vi.fn<MusicCatalog["searchTracks"]>(spotifyFallbackCatalog.searchTracks);
+    const catalog: MusicCatalog = { searchArtist: spotifyFallbackCatalog.searchArtist, searchTracks };
+    const { personal } = await submitOk({ topTracks: [FALLBACK_TRACK] }, 0, { catalog });
+    const [row] = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId }).from(tracks);
+    expect(row).toEqual({ title: "muamma - ulubatlı", spotifyId: "sp-muamma" });
+    expect(personal?.topTracks.map(({ imageUrl }) => imageUrl)).toEqual([expect.stringMatching(/^\/kapak\/[0-9a-f-]{36}$/)]);
+    expect(searchTracks.mock.calls.map(([search]) => search.kind)).toEqual(["fielded", "text"]);
+    const [ok] = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "submit_ok"));
+    // Altı sanatçı araması (beş liste + şarkının sanatçısı `LilZey`) + iki şarkı araması.
+    expect(ok?.meta).toMatchObject({ spotifyLookups: 8, spotifyMisses: 0 });
+    const trackMisses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
+    expect(trackMisses).toEqual([]);
   });
 
   it("flags outliers but still returns the personal card", async () => {
@@ -298,7 +313,7 @@ describe("optional submitter name", () => {
 describe("duplicate content", () => {
   it("rejects the same ordered content from another device before any Spotify lookup", async () => {
     await submitOk();
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks) };
     // Fakülte, sınıf, tür ve giriş yöntemi parmak izine girmez; yazım farkları normalize edilir.
     const again = await submitWrappedCore(submitContext(db, { ip: "198.51.100.20", catalog }), submitInput({
       facultyId: "tip", departmentId: "tip", classYear: null, topGenre: "Rock", entryMethod: "manual", ocrCorrections: 0,
@@ -309,7 +324,7 @@ describe("duplicate content", () => {
       issuedToken: null,
     });
     expect(catalog.searchArtist).not.toHaveBeenCalled();
-    expect(catalog.searchTrack).not.toHaveBeenCalled();
+    expect(catalog.searchTracks).not.toHaveBeenCalled();
     expect(await db.select().from(submissions)).toHaveLength(1);
     const rejected = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "duplicate_rejected"));
     expect(rejected.map(({ meta }) => meta)).toEqual([{ stage: "check" }]);
@@ -340,7 +355,7 @@ describe("duplicate content", () => {
         }
         return mockCatalog.searchArtist(name);
       },
-      searchTrack: mockCatalog.searchTrack,
+      searchTracks: mockCatalog.searchTracks,
     };
     const input = submitInput({ topArtists: ["Yarış Grubu"], topTracks: [] });
     const outcomes = await Promise.all([
@@ -408,7 +423,7 @@ describe("rate limits", () => {
     await submitOk({}, 2, { rateLimitCaps });
     expect(await bucketCounts()).toEqual({ submit: 2, rejected: 4 });
 
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks) };
     const capped = await submitWrappedCore(submitContext(db, { rateLimitCaps, catalog }), submitInput({}, 3));
     expect(capped).toEqual({
       result: {
@@ -438,7 +453,7 @@ describe("rate limits", () => {
         await bothChecked;
         return mockCatalog.searchArtist(name);
       },
-      searchTrack: mockCatalog.searchTrack,
+      searchTracks: mockCatalog.searchTracks,
     };
     const rateLimitCaps = { submit: 1 };
     const outcomes = await Promise.all([
@@ -467,7 +482,7 @@ describe("rate limits", () => {
       const invalid = await submitWrappedCore(submitContext(db), submitInput({ topArtists: [] }));
       expect(invalid.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     }
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks) };
     const blocked = await submitWrappedCore(submitContext(db, { catalog }), submitInput());
     expect(blocked.result).toMatchObject({ ok: false, error: { code: "rate_limited", retryAfterSeconds: 3600 } });
     expect(catalog.searchArtist).not.toHaveBeenCalled();

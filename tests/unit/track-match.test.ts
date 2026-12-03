@@ -1,0 +1,234 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  acceptTrack, artistPartsNorm, baseTrackTitle, findCatalogTrack, hasTrailingEllipsis, stripTrailingEllipsis,
+  type TrackSearcher,
+} from "../../src/server/canonical";
+import { normalizeName } from "../../src/server/normalize";
+import {
+  createSpotifyCatalog, mockCatalog, type CatalogLookup, type CatalogTrack, type TrackSearch,
+} from "../../src/server/spotify";
+
+function track(title: string, artists: string[], spotifyId = "t1"): CatalogTrack {
+  return { spotifyId, title, primaryArtist: artists[0] ?? null, artists, imageUrl: `https://i.scdn.co/image/${spotifyId}` };
+}
+
+function query(title: string, artist: string) {
+  return { title, titleNorm: normalizeName(title), artist, artistNorm: normalizeName(artist) };
+}
+
+const accepts = (title: string, artist: string, item: CatalogTrack) => acceptTrack(query(title, artist), item);
+
+describe("acceptTrack", () => {
+  /**
+   * Üretimde eşleşmeyen 13 gerçek satır: kullanıcının girdiği başlık/sanatçı ve
+   * Spotify'ın (market=TR) doğru sonucu, sanatçılar API sırasıyla.
+   */
+  const production: [title: string, artist: string, spotifyTitle: string, spotifyArtists: string[]][] = [
+    ["ANNE OĞLUN...", "Şam Edis", "ANNE OĞLUN RAPSTAR", ["Şam", "EDIS"]],
+    ["Aşkizi", "Uğur Akyürek", "Aşk İzi", ["Uğur Akyürek"]],
+    ["Fam", "Motive, Uzi, Muti", "Fam", ["UZI", "Motive", "Muti"]],
+    ["It's Up", "Drake, Young Thug, 21 Savage", "It's Up (feat. Young Thug & 21 Savage)", ["Drake", "Young Thug", "21 Savage"]],
+    ["Mertel Kasetçilik", "Kayra", "Mertel Kasetçilik", ["Farazi", "Kayra"]],
+    ["muamma", "LilZey", "muamma - ulubatlı", ["Lil Zey"]],
+    ["NAFİLE", "ERAY067, Mansur", "NAFİLE", ["ERAY067", "Mansur"]],
+    ["otelden otele", "Motive Pango", "otelden otele", ["Motive", "Pango"]],
+    ["Rodman Dennis", "Motive, Uzi, Jeyjey, Glam", "Rodman Dennis", ["UZI", "Motive", "JEYJEY", "Glam"]],
+    ["Şeytanınla Yüzleşmek", "Şam, Laçin", "Şeytanınla Yüzleşmek", ["Şam", "Laçin"]],
+    ["SIKINTILIŞEY", "Şam", "SIKINTILI1ŞEY", ["Şam", "Orchi"]],
+    ["Trap House", "Motive, Uzi", "Trap House", ["UZI", "Motive"]],
+    ["XTRA", "Khontksr, Metth", "XTRA", ["Khontkar", "Metth"]],
+  ];
+
+  it.each(production)("accepts the production row %s / %s", (title, artist, spotifyTitle, spotifyArtists) => {
+    expect(accepts(title, artist, track(spotifyTitle, spotifyArtists))).toBe(true);
+  });
+
+  it("accepts the user's input when title and primary artist match", () => {
+    expect(accepts("Gülümse", "Sezen Aksu", track("Gülümse", ["Sezen Aksu"]))).toBe(true);
+    expect(accepts("Gülümse", "Sezen Aksu", track("Gülümse", ["SEZEN AKSU"]))).toBe(true);
+    expect(accepts("September", "Earth, Wind & Fire", track("September", ["Earth, Wind & Fire"]))).toBe(true);
+  });
+
+  it("accepts the full Wrapped credit line or any credited artist", () => {
+    const itsUp = track("It's Up (feat. Young Thug & 21 Savage)", ["Drake", "Young Thug", "21 Savage"]);
+    expect(accepts("It's Up", "Drake & 21 Savage", itsUp)).toBe(true);
+    expect(accepts("It's Up", "Drake x 21 Savage", itsUp)).toBe(true);
+    expect(accepts("It's Up", "Drake", itsUp)).toBe(true);
+    // Ayraç listede yok: yalnızca tüm künyeyle karşılaştırma yakalar.
+    expect(accepts("It's Up", "Drake / Young Thug / 21 Savage", itsUp)).toBe(true);
+    // Birincil olmayan, künyede adı geçen sanatçı da kabul edilir.
+    expect(accepts("It's Up", "Young Thug", itsUp)).toBe(true);
+  });
+
+  it("accepts a user title that is the core of Spotify's title", () => {
+    expect(accepts("muamma", "Lil Zey", track("muamma - ulubatlı", ["Lil Zey"]))).toBe(true);
+    expect(accepts("Song", "Artist", track("Song - Remastered 2011", ["Artist"]))).toBe(true);
+    expect(accepts("Song", "Artist", track("Song (Sped Up)", ["Artist"]))).toBe(true);
+  });
+
+  it("accepts a title shortened with an ellipsis when the prefix is long enough", () => {
+    const anne = track("ANNE OĞLUN RAPSTAR", ["Şam", "EDIS"]);
+    expect(accepts("ANNE OĞLUN…", "Şam", anne)).toBe(true);
+    expect(accepts("ANNE OĞLUN ....  ", "Şam", anne)).toBe(true);
+    // Kısaltma işareti yoksa önek kuralı uygulanmaz.
+    expect(accepts("ANNE OĞLUN", "Şam", anne)).toBe(false);
+  });
+
+  it("rejects a different artist, a different title or a too-short prefix", () => {
+    expect(accepts("Gülümse", "Sezen Aksu", track("Gülümse", ["Tarkan"]))).toBe(false);
+    expect(accepts("Gülümse", "Sezen Aksu", track("Kuzu Kuzu", ["Sezen Aksu"]))).toBe(false);
+    expect(accepts("muamma", "Lil Zey", track("Muamma", ["Sagopa Kajmer"]))).toBe(false);
+    expect(accepts("Aşk", "Artist", track("Aşk Laftan Anlamaz - Live", ["Artist"]))).toBe(false);
+    expect(accepts("Aşk...", "Artist", track("Aşk Laftan Anlamaz", ["Artist"]))).toBe(false);
+    expect(accepts("ANNE...", "Şam", track("ANNE OĞLUN RAPSTAR", ["Şam"]))).toBe(false);
+    expect(accepts("Fam", "Motive", track("Fame", ["Motive"]))).toBe(false);
+  });
+
+  it("rejects a result without artists", () => {
+    expect(accepts("Gülümse", "Sezen Aksu", track("Gülümse", []))).toBe(false);
+    expect(accepts("Gülümse", "Sezen Aksu", { ...track("Gülümse", ["Sezen Aksu"]), primaryArtist: null })).toBe(false);
+  });
+});
+
+it("cuts Spotify titles at the first spaced dash and strips trailing brackets", () => {
+  expect(baseTrackTitle("muamma - ulubatlı")).toBe("muamma");
+  expect(baseTrackTitle("Song – Live — 2011")).toBe("Song");
+  expect(baseTrackTitle("Song (Sped Up) [Remix]")).toBe("Song");
+  expect(baseTrackTitle("Jay-Z Song")).toBe("Jay-Z Song");
+});
+
+it("splits credit lines at commas, ampersands, semicolons, × and a standalone x", () => {
+  expect(artistPartsNorm("Drake, Young Thug, 21 Savage")).toEqual(["drake", "young thug", "21 savage"]);
+  expect(artistPartsNorm("Drake & 21 Savage")).toEqual(["drake", "21 savage"]);
+  expect(artistPartsNorm("Drake; 21 Savage")).toEqual(["drake", "21 savage"]);
+  expect(artistPartsNorm("Drake × 21 Savage")).toEqual(["drake", "21 savage"]);
+  expect(artistPartsNorm("Drake X 21 Savage")).toEqual(["drake", "21 savage"]);
+  expect(artistPartsNorm("Lil Nas X")).toEqual(["lil nas x"]);
+  expect(artistPartsNorm("Xxtentacion")).toEqual(["xxtentacion"]);
+  expect(artistPartsNorm("Drake, , ")).toEqual(["drake"]);
+});
+
+it("detects and strips a trailing ellipsis", () => {
+  expect(hasTrailingEllipsis("ANNE OĞLUN...")).toBe(true);
+  expect(hasTrailingEllipsis("ANNE OĞLUN …  ")).toBe(true);
+  expect(hasTrailingEllipsis("ANNE OĞLUN..")).toBe(false);
+  expect(hasTrailingEllipsis("A...B")).toBe(false);
+  expect(stripTrailingEllipsis("ANNE OĞLUN.....")).toBe("ANNE OĞLUN");
+  expect(stripTrailingEllipsis("ANNE OĞLUN …")).toBe("ANNE OĞLUN");
+  expect(stripTrailingEllipsis("Gülümse")).toBe("Gülümse");
+});
+
+describe("findCatalogTrack", () => {
+  const found = (...items: CatalogTrack[]): CatalogLookup<CatalogTrack[]> => ({ status: "found", item: items });
+  const notFound: CatalogLookup<CatalogTrack[]> = { status: "not_found" };
+  const unavailable: CatalogLookup<CatalogTrack[]> = { status: "unavailable" };
+
+  /** Arama türüne göre sabit yanıt veren sahte arama. */
+  function fake(fielded: CatalogLookup<CatalogTrack[]>, text: CatalogLookup<CatalogTrack[]>) {
+    return vi.fn<TrackSearcher>(async (search) => (search.kind === "fielded" ? fielded : text));
+  }
+
+  const muamma = query("muamma", "LilZey");
+  const right = track("muamma - ulubatlı", ["Lil Zey"], "sp-muamma");
+  const wrong = track("Muamma", ["Sagopa Kajmer"], "sp-wrong");
+
+  it("falls back to the text search when the fielded search finds nothing", async () => {
+    const search = fake(notFound, found(right));
+    expect(await findCatalogTrack(search, muamma)).toEqual({ lookup: { status: "found", item: right }, rejected: false });
+    expect(search.mock.calls).toEqual([
+      [{ kind: "fielded", title: "muamma", artist: "LilZey" }],
+      [{ kind: "text", title: "muamma", artist: "LilZey" }],
+    ]);
+  });
+
+  it("falls back to the text search when no fielded candidate is accepted", async () => {
+    const search = fake(found(wrong, wrong), found(wrong, right));
+    expect(await findCatalogTrack(search, muamma)).toEqual({ lookup: { status: "found", item: right }, rejected: false });
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns the first accepted candidate without a text search", async () => {
+    const other = track("muamma", ["Lil Zey"], "sp-other");
+    const search = fake(found(wrong, track("Kuzu Kuzu", ["Lil Zey"]), right, other), unavailable);
+    expect(await findCatalogTrack(search, muamma)).toEqual({ lookup: { status: "found", item: right }, rejected: false });
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops without a text search when the fielded search is unavailable", async () => {
+    const search = fake(unavailable, found(right));
+    expect(await findCatalogTrack(search, muamma)).toEqual({ lookup: { status: "unavailable" }, rejected: false });
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports unavailable when the text search is unavailable", async () => {
+    expect(await findCatalogTrack(fake(notFound, unavailable), muamma))
+      .toEqual({ lookup: { status: "unavailable" }, rejected: false });
+    expect(await findCatalogTrack(fake(found(wrong), unavailable), muamma))
+      .toEqual({ lookup: { status: "unavailable" }, rejected: true });
+  });
+
+  it("reports not_found and whether any candidate was rejected", async () => {
+    expect(await findCatalogTrack(fake(notFound, notFound), muamma)).toEqual({ lookup: { status: "not_found" }, rejected: false });
+    expect(await findCatalogTrack(fake(notFound, found(wrong)), muamma)).toEqual({ lookup: { status: "not_found" }, rejected: true });
+  });
+
+  it("strips a trailing ellipsis from the searched title", async () => {
+    const search = fake(notFound, notFound);
+    await findCatalogTrack(search, query("ANNE OĞLUN...", "Şam Edis"));
+    expect(search.mock.calls.map(([call]) => call.title)).toEqual(["ANNE OĞLUN", "ANNE OĞLUN"]);
+  });
+
+  it("sends the fielded and free-text query strings with limit 5 and market TR", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (String(input).startsWith("https://accounts.spotify.com")) return Response.json({ access_token: "tok", expires_in: 3600 });
+      return Response.json({ tracks: { items: [] } });
+    });
+    const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl });
+    expect(await findCatalogTrack((search) => catalog.searchTracks(search), query("ANNE OĞLUN…", "Şam Edis")))
+      .toEqual({ lookup: { status: "not_found" }, rejected: false });
+    const params = fetchImpl.mock.calls.slice(1).map(([input]) => new URL(String(input)).searchParams);
+    expect(params.map((p) => p.get("q"))).toEqual(['track:"ANNE OĞLUN" artist:"Şam Edis"', "ANNE OĞLUN Şam Edis"]);
+    expect(params.map((p) => [p.get("type"), p.get("limit"), p.get("market")])).toEqual([
+      ["track", "5", "TR"], ["track", "5", "TR"],
+    ]);
+  });
+});
+
+describe("searchTracks", () => {
+  function catalogReturning(body: unknown, status = 200) {
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      if (String(input).startsWith("https://accounts.spotify.com")) return Response.json({ access_token: "tok", expires_in: 3600 });
+      return Response.json(body, { status });
+    });
+    return createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl });
+  }
+  const search: TrackSearch = { kind: "text", title: "muamma", artist: "LilZey" };
+
+  it("maps every returned item in Spotify's order and skips null items", async () => {
+    const items = [
+      { id: "a", name: "Muamma", artists: [{ name: "Sagopa Kajmer" }] },
+      null,
+      { id: "b", name: "muamma - ulubatlı", artists: [{ name: "Lil Zey" }], album: { images: [] } },
+    ];
+    expect(await catalogReturning({ tracks: { items } }).searchTracks(search)).toEqual({
+      status: "found",
+      item: [
+        { spotifyId: "a", title: "Muamma", primaryArtist: "Sagopa Kajmer", artists: ["Sagopa Kajmer"], imageUrl: null },
+        { spotifyId: "b", title: "muamma - ulubatlı", primaryArtist: "Lil Zey", artists: ["Lil Zey"], imageUrl: null },
+      ],
+    });
+  });
+
+  it("reports not_found for an empty list and unavailable for HTTP or parse errors", async () => {
+    expect(await catalogReturning({ tracks: { items: [null] } }).searchTracks(search)).toEqual({ status: "not_found" });
+    expect(await catalogReturning({ tracks: {} }).searchTracks(search)).toEqual({ status: "unavailable" });
+    expect(await catalogReturning({ error: "boom" }, 500).searchTracks(search)).toEqual({ status: "unavailable" });
+  });
+
+  it("mock catalog answers the fielded search only", async () => {
+    expect(await mockCatalog.searchTracks({ kind: "fielded", title: " Gülümse ", artist: "Sezen Aksu" })).toMatchObject({
+      status: "found", item: [{ title: "Gülümse", primaryArtist: "Sezen Aksu", artists: ["Sezen Aksu"] }],
+    });
+    expect(await mockCatalog.searchTracks({ kind: "text", title: "Gülümse", artist: "Sezen Aksu" })).toEqual({ status: "not_found" });
+  });
+});

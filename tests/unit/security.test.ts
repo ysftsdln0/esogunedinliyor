@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionValue, verifySessionValue } from "../../src/server/admin-auth";
-import { acceptTrack, baseTrackTitle, leadArtistNorm, trigramSimilarity } from "../../src/server/canonical";
+import { trigramSimilarity } from "../../src/server/canonical";
 import { UNKNOWN_CLIENT_IP, getClientIp } from "../../src/server/client-ip";
-import { normalizeName } from "../../src/server/normalize";
 import { ConfigError, getAppOrigin, getAppSecret, getNow, isMockExternalEnabled } from "../../src/server/config";
 import { hashPassword, isValidPasswordHash, verifyPassword } from "../../src/server/password";
 import { rateLimitKey } from "../../src/server/rate-limit";
@@ -223,7 +222,7 @@ describe("spotify catalog", () => {
     expect(await catalog.searchArtist("Sezen Aksu")).toEqual({
       status: "found", item: { spotifyId: "a1", name: "Sezen Aksu", imageUrl: "https://i.scdn.co/image/ab6761610000e5eb0a1b2c3d4e5f60718293a4b5" },
     });
-    expect(await catalog.searchTrack("Yok Böyle Şarkı", "Sezen Aksu")).toEqual({ status: "not_found" });
+    expect(await catalog.searchTracks({ kind: "fielded", title: "Yok Böyle Şarkı", artist: "Sezen Aksu" })).toEqual({ status: "not_found" });
     expect(tokenRequests).toBe(1);
   });
 
@@ -246,74 +245,10 @@ describe("spotify catalog", () => {
     expect(await catalog.searchArtist("Tarkan")).toEqual({
       status: "found", item: { spotifyId: "a1", name: "Tarkan", imageUrl: null },
     });
-    expect(await catalog.searchTrack("Kuzu Kuzu", "Tarkan")).toEqual({
-      status: "found", item: { spotifyId: "t1", title: "Kuzu Kuzu", primaryArtist: "Tarkan", artists: ["Tarkan", "Konuk"], imageUrl: "https://i.scdn.co/image/ab67616d0000b2730a1b2c3d4e5f60718293a4b5" },
+    expect(await catalog.searchTracks({ kind: "fielded", title: "Kuzu Kuzu", artist: "Tarkan" })).toEqual({
+      status: "found", item: [{ spotifyId: "t1", title: "Kuzu Kuzu", primaryArtist: "Tarkan", artists: ["Tarkan", "Konuk"], imageUrl: "https://i.scdn.co/image/ab67616d0000b2730a1b2c3d4e5f60718293a4b5" }],
     });
     expect(safeArtworkUrl([{ url: "https://user:pw@i.scdn.co/image/ab67616d0000b273" }])).toBeNull();
-  });
-
-  describe("acceptTrack", () => {
-    const found = (title: string, artists: string[], primaryArtist: string | null = artists[0] ?? null) => ({
-      status: "found" as const, item: { spotifyId: "t1", title, primaryArtist, artists, imageUrl: "https://i.scdn.co/image/t1" },
-    });
-    const accepts = (title: string, artist: string, lookup: ReturnType<typeof found>) => (
-      acceptTrack({ titleNorm: normalizeName(title), artist, artistNorm: normalizeName(artist) }, lookup).status === "found"
-    );
-    const itsUp = found("It's Up (feat. Young Thug & 21 Savage)", ["Drake", "Young Thug", "21 Savage"]);
-
-    it("accepts the user's input when title and primary artist match", () => {
-      expect(accepts("Gülümse", "Sezen Aksu", found("Gülümse", ["Sezen Aksu"]))).toBe(true);
-      expect(accepts("Gülümse", "Sezen Aksu", found("Gülümse", ["SEZEN AKSU"]))).toBe(true);
-      expect(accepts("September", "Earth, Wind & Fire", found("September", ["Earth, Wind & Fire"]))).toBe(true);
-    });
-
-    it("accepts the full Wrapped credit line and its lead artist", () => {
-      expect(accepts("It's Up", "Drake, Young Thug, 21 Savage", itsUp)).toBe(true);
-      expect(accepts("It's Up", "Drake & 21 Savage", itsUp)).toBe(true);
-      expect(accepts("It's Up", "Drake x 21 Savage", itsUp)).toBe(true);
-      expect(accepts("It's Up", "Drake", itsUp)).toBe(true);
-      // Ayraç listede yok: yalnızca tüm künyeyle (b) karşılaştırma yakalar.
-      expect(accepts("It's Up", "Drake / Young Thug / 21 Savage", itsUp)).toBe(true);
-    });
-
-    it("accepts a user title that is the core of Spotify's title", () => {
-      expect(accepts("muamma", "Lil Zey", found("muamma - ulubatlı", ["Lil Zey"]))).toBe(true);
-      expect(accepts("Song", "Artist", found("Song - Remastered 2011", ["Artist"]))).toBe(true);
-      expect(accepts("Song", "Artist", found("Song (Sped Up)", ["Artist"]))).toBe(true);
-    });
-
-    it("rejects a different artist, a different title or a featured-only artist", () => {
-      expect(accepts("Gülümse", "Sezen Aksu", found("Gülümse", ["Tarkan"]))).toBe(false);
-      expect(accepts("Gülümse", "Sezen Aksu", found("Kuzu Kuzu", ["Sezen Aksu"]))).toBe(false);
-      expect(accepts("muamma", "Lil Zey", found("Muamma", ["Sagopa Kajmer"]))).toBe(false);
-      expect(accepts("It's Up", "Young Thug", itsUp)).toBe(false);
-      expect(accepts("Aşk", "Artist", found("Aşk Laftan Anlamaz - Live", ["Artist"]))).toBe(false);
-    });
-
-    it("rejects a result without a primary artist and passes other statuses through", () => {
-      const query = { titleNorm: "gulumse", artist: "Sezen Aksu", artistNorm: "sezen aksu" };
-      expect(acceptTrack(query, found("Gülümse", ["Sezen Aksu"], null))).toEqual({ status: "not_found" });
-      expect(acceptTrack(query, found("Gülümse", []))).toEqual({ status: "not_found" });
-      expect(acceptTrack(query, { status: "unavailable" })).toEqual({ status: "unavailable" });
-      expect(acceptTrack(query, { status: "not_found" })).toEqual({ status: "not_found" });
-    });
-  });
-
-  it("cuts Spotify titles at the first spaced dash and strips trailing brackets", () => {
-    expect(baseTrackTitle("muamma - ulubatlı")).toBe("muamma");
-    expect(baseTrackTitle("Song – Live — 2011")).toBe("Song");
-    expect(baseTrackTitle("Song (Sped Up) [Remix]")).toBe("Song");
-    expect(baseTrackTitle("Jay-Z Song")).toBe("Jay-Z Song");
-  });
-
-  it("splits the lead artist at commas, ampersands, semicolons and a standalone x", () => {
-    expect(leadArtistNorm("Drake, Young Thug, 21 Savage")).toBe("drake");
-    expect(leadArtistNorm("Drake & 21 Savage")).toBe("drake");
-    expect(leadArtistNorm("Drake; 21 Savage")).toBe("drake");
-    expect(leadArtistNorm("Drake × 21 Savage")).toBe("drake");
-    expect(leadArtistNorm("Drake X 21 Savage")).toBe("drake");
-    expect(leadArtistNorm("Lil Nas X")).toBe("lil nas x");
-    expect(leadArtistNorm("Xxtentacion")).toBe("xxtentacion");
   });
 
   it("reports unavailable instead of throwing on network failure", async () => {

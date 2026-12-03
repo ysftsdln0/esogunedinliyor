@@ -1,4 +1,4 @@
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCoverFetcher } from "../../src/server/covers";
 import {
@@ -10,8 +10,8 @@ import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import {
-  BASE_NOW, WRAPPED_CREDIT_TRACKS, resetUploadTables, spotifyCreditCatalog, stubUploadEnv, submitContext, submitInput,
-  unavailableCatalogStub,
+  BASE_NOW, FALLBACK_TRACK, WRAPPED_CREDIT_TRACKS, resetUploadTables, spotifyCreditCatalog, spotifyFallbackCatalog,
+  stubUploadEnv, submitContext, submitInput, unavailableCatalogStub,
 } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
@@ -39,8 +39,8 @@ async function submitLegacy(seed = 0, overrides: Record<string, unknown> = {}) {
 /** Çağrıları sayan katalog; verilmeyen arama sahte kataloğa düşer. */
 function spyCatalog(overrides: Partial<MusicCatalog> = {}) {
   const searchArtist = vi.fn<MusicCatalog["searchArtist"]>(overrides.searchArtist ?? mockCatalog.searchArtist);
-  const searchTrack = vi.fn<MusicCatalog["searchTrack"]>(overrides.searchTrack ?? mockCatalog.searchTrack);
-  return { searchArtist, searchTrack };
+  const searchTracks = vi.fn<MusicCatalog["searchTracks"]>(overrides.searchTracks ?? mockCatalog.searchTracks);
+  return { searchArtist, searchTracks };
 }
 
 function quietLog() {
@@ -89,7 +89,8 @@ describe("covers:backfill Spotify re-match", () => {
     expect(catalog.searchArtist.mock.calls.map(([name]) => name).sort()).toEqual(
       ["Duman", "Manga", "Mor ve Ötesi", "Sezen Aksu", "Tarkan"],
     );
-    expect(catalog.searchTrack.mock.calls.sort()).toEqual([["Gülümse", "Sezen Aksu"], ["Kuzu Kuzu", "Tarkan"]]);
+    expect(catalog.searchTracks.mock.calls.map(([{ title, artist }]) => [title, artist]).sort())
+      .toEqual([["Gülümse", "Sezen Aksu"], ["Kuzu Kuzu", "Tarkan"]]);
   });
 
   it("is idempotent: a second run searches nothing and downloads nothing", async () => {
@@ -105,7 +106,7 @@ describe("covers:backfill Spotify re-match", () => {
       "Kapak doldurma: 0 eksik, 0 indirildi, 0 başarısız.",
     ]);
     expect(catalog.searchArtist).not.toHaveBeenCalled();
-    expect(catalog.searchTrack).not.toHaveBeenCalled();
+    expect(catalog.searchTracks).not.toHaveBeenCalled();
     expect(await db.select().from(artists).orderBy(artists.id)).toEqual(snapshot);
     expect(await db.select().from(coverImages)).toHaveLength(7);
   });
@@ -153,8 +154,8 @@ describe("covers:backfill Spotify re-match", () => {
         if (name === "Manga") return { status: "found", item: { spotifyId: "sp-other", name: "Başka Biri", imageUrl: null } };
         return mockCatalog.searchArtist(name);
       },
-      async searchTrack(title, artist) {
-        return title === "Gülümse" ? { status: "not_found" } : mockCatalog.searchTrack(title, artist);
+      async searchTracks(search) {
+        return search.title === "Gülümse" ? { status: "not_found" } : mockCatalog.searchTracks(search);
       },
     });
 
@@ -165,7 +166,7 @@ describe("covers:backfill Spotify re-match", () => {
     expect(await db.select().from(artists).where(eq(artists.spotifyId, "sp-other"))).toEqual([]);
 
     catalog.searchArtist.mockClear();
-    catalog.searchTrack.mockClear();
+    catalog.searchTracks.mockClear();
     expect(await rematchSpotify(db, catalog, { now: LATER })).toMatchObject({ candidates: 0 });
     expect(catalog.searchArtist).not.toHaveBeenCalled();
 
@@ -182,11 +183,14 @@ describe("covers:backfill Spotify re-match", () => {
     const catalog = spyCatalog(spotifyCreditCatalog);
 
     expect(await rematchSpotify(db, catalog, { now: LATER })).toMatchObject({ candidates: 0 });
-    expect(catalog.searchTrack).not.toHaveBeenCalled();
+    expect(catalog.searchTracks).not.toHaveBeenCalled();
 
     const retried = await rematchSpotify(db, catalog, { now: LATER, retryChecked: true });
     expect(retried).toEqual({ candidates: 2, matched: 2, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0 });
-    expect(catalog.searchTrack.mock.calls.sort()).toEqual([["It's Up", "Drake, Young Thug, 21 Savage"], ["muamma", "Lil Zey"]]);
+    expect(catalog.searchTracks.mock.calls.map(([search]) => search).sort((x, y) => x.title.localeCompare(y.title))).toEqual([
+      { kind: "fielded", title: "It's Up", artist: "Drake, Young Thug, 21 Savage" },
+      { kind: "fielded", title: "muamma", artist: "Lil Zey" },
+    ]);
     const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId, imageUrl: tracks.imageUrl }).from(tracks);
     expect(rows.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
       { title: "It's Up (feat. Young Thug & 21 Savage)", spotifyId: "sp-its-up", imageUrl: expect.stringMatching(/^https:\/\/i\.scdn\.co\/image\//) },
@@ -194,18 +198,53 @@ describe("covers:backfill Spotify re-match", () => {
     ]);
   });
 
+  it("matches a checked row through the free-text fallback and downloads its cover", async () => {
+    await submitLegacy(0, { topTracks: [FALLBACK_TRACK] });
+    await rematchSpotify(db, mockCatalog, { now: BASE_NOW });
+    // Önceki sürüm alan süzgeçli aramada sonuç bulamayıp satırı işaretlemişti.
+    await db.update(tracks).set({ spotifyId: null, imageUrl: null, spotifyCheckedAt: BASE_NOW });
+    const catalog = spyCatalog(spotifyFallbackCatalog);
+    const log = quietLog();
+
+    const exitCode = await runCoversBackfill(db, { catalog, fetcher: mockCoverFetcher, now: LATER, retryChecked: true, log });
+    expect(exitCode).toBe(BACKFILL_EXIT.ok);
+    expect(log.info.mock.calls[0][0]).toBe("Spotify eşleştirme: 1 aday, 1 eşleşti, 0 bulunamadı, 0 çakışma, 0 hata.");
+    expect(catalog.searchTracks.mock.calls.map(([search]) => search)).toEqual([
+      { kind: "fielded", title: "muamma", artist: "LilZey" },
+      { kind: "text", title: "muamma", artist: "LilZey" },
+    ]);
+    const [row] = await db.select().from(tracks);
+    expect(row).toMatchObject({ title: "muamma - ulubatlı", titleNorm: "muamma ulubatli", spotifyId: "sp-muamma", spotifyCheckedAt: LATER });
+    const [stored] = await db.select({ id: coverImages.id }).from(coverImages)
+      .where(and(eq(coverImages.kind, "track"), eq(coverImages.refId, row?.id ?? "")));
+    expect(stored).toBeDefined();
+  });
+
+  it("does not stamp a row when the free-text fallback is unavailable", async () => {
+    await submitLegacy(0, { topTracks: [FALLBACK_TRACK] });
+    await rematchSpotify(db, mockCatalog, { now: BASE_NOW });
+    await db.update(tracks).set({ spotifyId: null, imageUrl: null, spotifyCheckedAt: null });
+    const catalog = spyCatalog({
+      async searchTracks(search) { return search.kind === "fielded" ? { status: "not_found" } : { status: "unavailable" }; },
+    });
+
+    expect(await rematchSpotify(db, catalog, { now: LATER }))
+      .toEqual({ candidates: 1, matched: 0, notFound: 0, conflicts: 0, errors: 1, notAttempted: 0 });
+    expect(await db.select({ checked: tracks.spotifyCheckedAt }).from(tracks)).toEqual([{ checked: null }]);
+  });
+
   it("leaves unreachable rows unstamped for the next run and stops after consecutive errors", async () => {
     await submitLegacy();
     const unavailable = spyCatalog({
       async searchArtist() { return { status: "unavailable" }; },
-      async searchTrack() { return { status: "unavailable" }; },
+      async searchTracks() { return { status: "unavailable" }; },
     });
     const log = quietLog();
     const exitCode = await runCoversBackfill(db, { catalog: unavailable, fetcher: mockCoverFetcher, now: LATER, log });
 
     expect(exitCode).toBe(BACKFILL_EXIT.failures);
     expect(unavailable.searchArtist).toHaveBeenCalledTimes(REMATCH_MAX_CONSECUTIVE_ERRORS);
-    expect(unavailable.searchTrack).not.toHaveBeenCalled();
+    expect(unavailable.searchTracks).not.toHaveBeenCalled();
     expect(log.info.mock.calls[0][0]).toBe(
       "Spotify eşleştirme: 7 aday, 0 eşleşti, 0 bulunamadı, 0 çakışma, 5 hata. "
       + "Spotify'a art arda ulaşılamadı; kalan 2 aday denenmedi.",

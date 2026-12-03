@@ -16,8 +16,8 @@ import { computeCampusStats } from "../../src/server/stats";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import {
-  BASE_NOW, WRAPPED_CREDIT_TRACKS, resetUploadTables, spotifyCreditCatalog, stubUploadEnv, submitContext, submitInput,
-  unavailableCatalogStub,
+  BASE_NOW, FALLBACK_TRACK, WRAPPED_CREDIT_TRACKS, resetUploadTables, spotifyCreditCatalog, spotifyFallbackCatalog,
+  stubUploadEnv, submitContext, submitInput, unavailableCatalogStub,
 } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
@@ -62,7 +62,7 @@ const sampleInput = {
 function spyCatalog(base: MusicCatalog = mockCatalog) {
   return {
     searchArtist: vi.fn(base.searchArtist),
-    searchTrack: vi.fn(base.searchTrack),
+    searchTracks: vi.fn(base.searchTracks),
   } satisfies MusicCatalog;
 }
 
@@ -114,7 +114,7 @@ describe("cover preview without catalog writes", () => {
     expect(result.tracks).toEqual([personal?.topTracks[0]?.imageUrl]);
     for (const path of [...result.artists, ...result.tracks]) expect(path).toMatch(CANONICAL_PATH);
     expect(catalog.searchArtist).not.toHaveBeenCalled();
-    expect(catalog.searchTrack).not.toHaveBeenCalled();
+    expect(catalog.searchTracks).not.toHaveBeenCalled();
     expect(await catalogRows()).toEqual(before);
     expect(await db.select().from(coverPreviews)).toEqual([]);
   });
@@ -180,8 +180,8 @@ describe("cover preview fallbacks", () => {
         if (name === "Yanlış Eşleşme") return mockCatalog.searchArtist("Tamamen Başka Biri");
         return { status: "not_found" };
       },
-      async searchTrack(title, artist) {
-        return title === "Kuzu Kuzu" ? mockCatalog.searchTrack(title, artist) : mockCatalog.searchTrack(title, "Başka Sanatçı");
+      async searchTracks(search) {
+        return mockCatalog.searchTracks(search.title === "Kuzu Kuzu" ? search : { ...search, artist: "Başka Sanatçı" });
       },
     };
     const result = await previewCoversCore(previewContext({ catalog }), {
@@ -204,10 +204,62 @@ describe("cover preview fallbacks", () => {
     expect(await catalogRows()).toEqual({ artists: [], tracks: [] });
   });
 
+  it("previews a cover found only by the free-text fallback and caches both searches", async () => {
+    const catalog = spyCatalog(spotifyFallbackCatalog);
+    const first = await previewCoversCore(previewContext({ catalog }), { artists: [], tracks: [FALLBACK_TRACK] });
+    expect(first.tracks).toEqual([expect.stringMatching(PREVIEW_PATH)]);
+    const [preview] = await db.select({ spotifyId: coverPreviews.spotifyId }).from(coverPreviews);
+    expect(preview).toEqual({ spotifyId: "sp-muamma" });
+    expect(await catalogRows()).toEqual({ artists: [], tracks: [] });
+
+    const second = await previewCoversCore(previewContext({ catalog }), { artists: [], tracks: [{ title: "MUAMMA", artist: "lilzey" }] });
+    expect(second.tracks).toEqual(first.tracks);
+    expect(catalog.searchTracks.mock.calls.map(([search]) => search)).toEqual([
+      { kind: "fielded", title: "muamma", artist: "LilZey" },
+      { kind: "text", title: "muamma", artist: "LilZey" },
+    ]);
+  });
+
+  it("does not cache an unavailable free-text fallback", async () => {
+    let textAvailable = false;
+    const catalog = spyCatalog({
+      searchArtist: mockCatalog.searchArtist,
+      async searchTracks(search) {
+        if (search.kind === "text" && !textAvailable) return { status: "unavailable" };
+        return spotifyFallbackCatalog.searchTracks(search);
+      },
+    });
+    const input = { artists: [], tracks: [FALLBACK_TRACK] };
+    expect((await previewCoversCore(previewContext({ catalog }), input)).tracks).toEqual([null]);
+    textAvailable = true;
+    expect((await previewCoversCore(previewContext({ catalog }), input)).tracks).toEqual([expect.stringMatching(PREVIEW_PATH)]);
+    // Alan süzgeçli sonuç (bulunamadı) önbellekten; serbest metin yeniden sorulur.
+    expect(catalog.searchTracks.mock.calls.map(([search]) => search.kind)).toEqual(["fielded", "text", "text"]);
+  });
+
+  it("evaluates rows separately when only the trailing ellipsis differs", async () => {
+    const anne = {
+      spotifyId: "sp-anne", title: "ANNE OĞLUN RAPSTAR", primaryArtist: "Şam", artists: ["Şam", "EDIS"],
+      imageUrl: "https://i.scdn.co/image/ab67616d0000b2734d5e6f708192a3b4c5d6e7f8",
+    };
+    const catalog = spyCatalog({
+      searchArtist: mockCatalog.searchArtist,
+      async searchTracks(search) {
+        return search.title === "ANNE OĞLUN" ? { status: "found", item: [anne] } : mockCatalog.searchTracks(search);
+      },
+    });
+    const result = await previewCoversCore(previewContext({ catalog }), {
+      artists: [],
+      tracks: [{ title: "ANNE OĞLUN", artist: "Şam" }, { title: "ANNE OĞLUN...", artist: "Şam" }],
+    });
+    // Aynı normalize başlık; yalnızca `...` ile kısaltılan satır önek kuralıyla kabul edilir.
+    expect(result.tracks).toEqual([null, expect.stringMatching(PREVIEW_PATH)]);
+  });
+
   it("answers within the budget when Spotify hangs", async () => {
     const hanging: MusicCatalog = {
       searchArtist: () => new Promise(() => {}),
-      searchTrack: () => new Promise(() => {}),
+      searchTracks: () => new Promise(() => {}),
     };
     const started = performance.now();
     const result = await previewCoversCore(previewContext({ catalog: hanging, budgetMs: 50 }), sampleInput);
@@ -266,7 +318,7 @@ describe("catalog lookup LRU", () => {
   it("does not hit Spotify again for repeated names, including not-found ones", async () => {
     const catalog = spyCatalog({
       searchArtist: async (name) => (name === "Tark" ? { status: "not_found" } : mockCatalog.searchArtist(name)),
-      searchTrack: mockCatalog.searchTrack,
+      searchTracks: mockCatalog.searchTracks,
     });
     const input = { artists: ["Tark", "Tarkan"], tracks: [{ title: "Kuzu Kuzu", artist: "Tarkan" }] };
     const first = await previewCoversCore(previewContext({ catalog }), input);
@@ -276,20 +328,21 @@ describe("catalog lookup LRU", () => {
     expect(second).toEqual(first);
     expect(first.artists[0]).toBeNull();
     expect(catalog.searchArtist).toHaveBeenCalledTimes(2);
-    expect(catalog.searchTrack).toHaveBeenCalledTimes(1);
+    expect(catalog.searchTracks).toHaveBeenCalledTimes(1);
   });
 
   it("caches the raw Spotify result and accepts it per row's own artist text", async () => {
     const catalog = spyCatalog(spotifyCreditCatalog);
-    // Normalize hâlleri aynı (`drake 21 savage`); ilk künye `&` ile ayrılır (ilk sanatçı
-    // Drake, kabul), ikincisi ayrılmaz (künye birincil sanatçıya da tüm künyeye de yetmez).
-    const accepted = { title: "It's Up", artist: "Drake & 21 Savage" };
-    const unsplit = { title: "It's Up", artist: "Drake/21 Savage" };
+    // Normalize hâlleri aynı (`drake future metro boomin`); ilk künye `&` ile ayrılır (Drake
+    // Spotify künyesinde, kabul), ikincisi ayrılmaz (bütün hâli hiçbir Spotify sanatçısına yetişmez).
+    const accepted = { title: "It's Up", artist: "Drake & Future Metro Boomin" };
+    const unsplit = { title: "It's Up", artist: "Drake/Future Metro Boomin" };
     const first = await previewCoversCore(previewContext({ catalog }), { artists: [], tracks: [accepted, unsplit] });
     expect(first.tracks).toEqual([expect.stringMatching(PREVIEW_PATH), null]);
     const second = await previewCoversCore(previewContext({ catalog }), { artists: [], tracks: [unsplit, accepted] });
     expect(second.tracks).toEqual([null, first.tracks[0]]);
-    expect(catalog.searchTrack).toHaveBeenCalledTimes(1);
+    // Reddedilen satır serbest metin aramasına da gider; iki arama da önbellekte kalır.
+    expect(catalog.searchTracks.mock.calls.map(([search]) => search.kind)).toEqual(["fielded", "text"]);
   });
 
   it("retries unavailable lookups and forgets entries after the TTL", async () => {
@@ -298,7 +351,7 @@ describe("catalog lookup LRU", () => {
     let available = false;
     const catalog = spyCatalog({
       searchArtist: async (name) => (available ? mockCatalog.searchArtist(name) : { status: "unavailable" }),
-      searchTrack: mockCatalog.searchTrack,
+      searchTracks: mockCatalog.searchTracks,
     });
     const input = { artists: ["Tarkan"], tracks: [] };
     expect((await previewCoversCore(previewContext({ catalog }), input)).artists).toEqual([null]);
@@ -316,7 +369,7 @@ describe("catalog lookup LRU", () => {
     const gate = new Promise<void>((resolve) => { finish = resolve; });
     const slow = spyCatalog({
       searchArtist: async (name) => { await gate; return mockCatalog.searchArtist(name); },
-      searchTrack: mockCatalog.searchTrack,
+      searchTracks: mockCatalog.searchTracks,
     });
     const input = { artists: ["Tarkan"], tracks: [] };
     expect((await previewCoversCore(previewContext({ catalog: slow, budgetMs: 50 }), input)).artists).toEqual([null]);
@@ -341,7 +394,7 @@ describe("cover preview limits", () => {
     const catalog = spyCatalog();
     expect(await previewCoversCore(previewContext({ catalog }), input)).toEqual({ artists: [], tracks: [] });
     expect(catalog.searchArtist).not.toHaveBeenCalled();
-    expect(catalog.searchTrack).not.toHaveBeenCalled();
+    expect(catalog.searchTracks).not.toHaveBeenCalled();
     expect(await previewCount()).toBe(0);
   });
 
@@ -427,7 +480,7 @@ describe("cover preview limits", () => {
     const started = new Promise<void>((resolve) => { searching = resolve; });
     const catalog: MusicCatalog = {
       async searchArtist(name) { searching(); await gate; return mockCatalog.searchArtist(name); },
-      searchTrack: mockCatalog.searchTrack,
+      searchTracks: mockCatalog.searchTracks,
     };
     const pending = previewCoversCore(previewContext({ catalog }), { artists: ["Tarkan"], tracks: [] });
     await started;
