@@ -282,7 +282,8 @@ export function hasReadConflict(conflicts: ReadConflicts): boolean {
 /**
  * Hiçbir değer kalmadığında 2. adımda gösterilen çelişki mesajı (`hasReadConflict`
  * doğruysa). Sayfalar okunabilir ve önbellektedir: "Tekrar dene" aynı sayfaları yeniden
- * birleştirirdi; öğrenci yanlış görseli kaldırıp yeniden okutur (yeni Gemini çağrısı yok).
+ * birleştirirdi; öğrenci yanlış görseli kaldırıp yeniden okutur (önbellekteki sayfalar için
+ * yeni Gemini çağrısı yok).
  * Dakikada 3. adımdaki gibi görsel numarası ve okunan değer sayılır.
  */
 export function readConflictStopMessage(conflicts: ReadConflicts): string {

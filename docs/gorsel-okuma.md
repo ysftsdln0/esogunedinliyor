@@ -35,8 +35,10 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
      çelişki mesajını görür (istemci kodu `read_conflict`). Dakikada 3. adımdaki gibi görsel numarası
      (`#N`, HEIC görseller de sayılır) ve okunan değer yazılır; sanatçı, şarkı ve türde çelişki metni.
      Görseller önbellekten atılmaz ve "Tekrar dene" gösterilmez (aynı sayfalar yeniden birleşirdi);
-     yanlış görsel ✕ ile kaldırılıp “Görselleri oku”ya basılınca kalan sayfalar önbellekten birleşir ve
-     Gemini'ye yeni istek gitmeden 3. adım açılır.
+     yanlış görsel ✕ ile kaldırılıp “Görselleri oku”ya basılınca önbellekteki sayfalar yeniden
+     birleşir. Kalan görsellerin hepsinin sayfası önbellekteyse Gemini'ye yeni istek gitmeden 3. adım
+     açılır; kümede boş (ya da Wrapped olmayan) görsel varsa o önbellekte olmadığı için yeniden
+     gönderilir ve yeniden ücretlendirilir.
    - Görsel kaldırılınca kaydı silinir; "Temizle" ya da tüm görselleri değiştirmek önbelleği boşaltır.
 
    Kabul edilen uç durum: öğrenci 3. adımdan dönüp yeniden okuttuğunda önbelleğe girmemiş boş görsel
@@ -227,7 +229,7 @@ Tek kilitli-yanlış değer, adı yandaki sütuna taşan kasıtlı zor bir uydur
 | `tests/unit/wrapped-read-prepare.test.ts` | Boyut hesabı ve kodlama denemeleri |
 | `tests/unit/wrapped-read-client.test.ts` | İstemci hata eşlemesi, zaman aşımı, iptal, otomatik yeniden deneme |
 | `tests/unit/image-read-route.test.ts` | Rota: tür, bildirilen ve akan bayt sınırı (gövde okunmadan 413), durum kodları, `Retry-After` |
-| `tests/unit/read-run.test.ts` | Okuma akışı: boş sayfa önbelleğe girmez, `nothing_read` görselleri atar, çelişki durağı (dakika, sanatçı, şarkı, tür) önbelleği korur ve görsel kaldırılınca yeni istek olmadan 3. adıma geçer, HEIC'li `#N` numarası |
+| `tests/unit/read-run.test.ts` | Okuma akışı: boş sayfa önbelleğe girmez, `nothing_read` görselleri atar, çelişki durağı (dakika, sanatçı, şarkı, tür) önbelleği korur ve görsel kaldırılınca (kalan sayfaların hepsi önbellekteyse) yeni istek olmadan 3. adıma geçer, HEIC'li `#N` numarası (2. ve 3. adım), iptal / yeni okuma / ölümcül hata korumaları |
 | `tests/unit/upload-form.test.ts` | Kilit kuralı: tekrar hatası düzenlenebilir satırda, kilitli alana düşen hata form düzeyinde |
 | `tests/integration/image-read.test.ts` | Çekirdek: sınırlar, `read_busy`, çağrı başına bütçe (yedek 2, meşgul/iptal 0), olaylar (içerik yok), hata eşleme |
 | `tests/e2e/app.spec.ts` | Görsel okuma akışı (`page.route` ile hazır yanıtlar), kilitli satırın okunamayan yuvaya yazılan aynı adla açılmaması, önbellek (ikinci görsel tek yeni istek) ve sahte okuyucuyla gerçek rota |

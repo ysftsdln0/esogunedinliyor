@@ -54,8 +54,8 @@ export type ReadRunOutcome =
   | { kind: "nothing_read" }
   /**
    * Görseller değer okudu ama birleştirmede çelişip hepsi boşaldı. Sayfalar
-   * okunabilirdir ve önbellekte kalır: yanlış görsel kaldırılınca yeniden okuma
-   * Gemini'ye gitmeden 3. adıma geçer.
+   * okunabilirdir ve önbellekte kalır: yanlış görsel kaldırılınca yeniden okuma bu
+   * sayfaları yeniden göndermez (önbellekte olmayan boş görsel yine gönderilir).
    */
   | { kind: "conflict"; message: string }
   | { kind: "review"; draft: OcrDraft; conflicts: ReadConflicts; unreadableNotices: string[] };
