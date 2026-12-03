@@ -77,6 +77,20 @@ describe("checkBoundGlyph", () => {
     expect(check([block(222, 244)], block(230, 244), "left")).toEqual({ verdict: "ok", edge: 230 });
   });
 
+  it("J8: a rank digit glued to the field's first letter is not followed into the letter", () => {
+    // Rakam kutusu x 80–92, mürekkep x 80–104 bitişik (rakam + ilk harf); alanın kutusu x 100'de başlıyor.
+    // f3f18b3'te izleme x 104'te bitiyor ve sınır harfin içine konuyordu
+    const glued = { x0: 80, y0: 40, x1: 104, y1: 70 };
+    expect(checkBoundGlyph(inkOf(image(400, 120, [glued])), 400, 120, block(80, 92), BAND, "right")).toEqual({
+      verdict: "edge",
+      edge: null,
+    });
+    // Rakam genişliğini (0,75 × 30 = 22,5 px) aşan glif alanın kutusundan önce bitse de rakam değildir
+    expect(check([block(60, 84)], block(60, 84), "right")).toEqual({ verdict: "edge", edge: null });
+    // Kontrol: rakam boyunda glif kabul edilir
+    expect(check([block(60, 76)], block(60, 76), "right")).toEqual({ verdict: "ok", edge: 76 });
+  });
+
   it("an empty box fails", () => {
     expect(check([], block(230, 244), "left")).toEqual({ verdict: "no-ink", edge: null });
   });

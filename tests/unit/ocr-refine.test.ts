@@ -469,6 +469,12 @@ describe("refine helpers", () => {
         expect(hasInteriorRankToken(value), value).toBe(true);
       }
     }
+    // J7: kapanış ve açılı tırnaklar (” „ ‚ « » ‹ ›) da ayraçtır (f3f18b3'te sıra biçimli sayılmıyordu)
+    for (const sep of ["”", "„", "‚", "«", "»", "‹", "›"]) {
+      for (const value of [`KUZEY 3${sep} VADI`, `KUZEY 3${sep}`, `KUZEY 3${sep}Ef`]) {
+        expect(hasInteriorRankToken(value), value).toBe(true);
+      }
+    }
     // "No." biçimi kapsam dışıdır
     expect(hasInteriorRankToken("Lale No.3")).toBe(false);
   });

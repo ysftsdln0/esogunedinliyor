@@ -702,3 +702,73 @@ describe("pixel verification of letters both engines agree on", () => {
     expect(agreed("Zoo", zoo.evidence, zoo.glyphs)).toMatchObject({ text: "Zoo", confidence: "high" });
   });
 });
+
+/**
+ * İnceleme bulguları (J1, J3, J4, J6): elle kurulmuş kanıtla yeniden üreticiler. Her vaka f3f18b3'te (J3
+ * takibi 7ae85b9'da) yanlış değeri yüksek güvenle veriyordu.
+ */
+describe("review findings: dot window, other-row ink, rejected space, foreign marks", () => {
+  /** Kanıtın bileşenlerine üst satırın glifini ekler (yoklama dahil) */
+  function withInk(evidence: LineEvidence, extra: readonly InkComponent[]): LineEvidence {
+    const components = [...evidence.components, ...extra];
+    return { ...evidence, components, context: { x0: -40, x1: evidence.width + 40, y0: -30, y1: 82, components } };
+  }
+
+  it("J1: an agreed 'i' with a fully observed window and only non-dot ink above (a V arm) is LOW", () => {
+    // "kip": ortadaki gövde x-yüksekliğinde ve noktasız; penceresinde üst satırın 28 px'lik kolu var
+    const { evidence, glyphs } = layout([
+      { ch: "k", kind: "cap", gap: 0 },
+      { ch: "i", kind: "x", gap: LETTER_GAP, width: 3 },
+      { ch: "p", kind: "desc", gap: LETTER_GAP },
+    ]);
+    const stem = glyphs[1];
+    const arm = comp(stem.x0 - 4, -16, stem.x1 + 4, 12);
+    const merged = mergeLineReadings({ tesseract: reading("kip", glyphs), paddle: reading("kip", glyphs), evidence: withInk(evidence, [arm]) });
+    expect(merged).toMatchObject({ text: "kip", confidence: "low" });
+  });
+
+  it("J3: a dot nearer its own stem than a glyph of the row above stays the dot of 'İ'", () => {
+    // "İk": nokta y 3–7, gövde tepesi 10 (aralık 3). Üst satırın glifi çaprazda 4 px ötede
+    const { evidence, glyphs } = layout([
+      { ch: "İ", kind: "dotted-cap", gap: 0 },
+      { ch: "k", kind: "cap", gap: LETTER_GAP },
+      { ch: "o", kind: "x", gap: LETTER_GAP },
+    ]);
+    const stem = glyphs[0];
+    const above = comp(stem.x1 + 4, -26, stem.x1 + 18, -1);
+    const merged = mergeLineReadings({
+      tesseract: reading("İko", glyphs),
+      paddle: reading("lko", glyphs),
+      evidence: withInk(evidence, [above]),
+    });
+    expect(merged.text).toBe("İko");
+  });
+
+  it("J4: a space only one engine read and the pixels reject is LOW", () => {
+    const { evidence, glyphs } = layout(word("sura", ["x", "x", "x", "x"], 0));
+    const merged = mergeLineReadings({ tesseract: reading("sura", glyphs), paddle: reading("su ra", glyphs), evidence });
+    expect(merged).toMatchObject({ text: "sura", confidence: "low" });
+    expect(merged.notes).toContain("space-rejected@1");
+  });
+
+  it("J6: umlaut-like ink touching a glyph of the row above is not the mark of an agreed 'ö'", () => {
+    // "kör": ö gövdesi x-yüksekliğinde; üstündeki iki küçük parça üst satırın glifine 3 px yakın
+    const { evidence, glyphs } = layout(word("kor", ["cap", "x", "x"], 0));
+    const body = glyphs[1];
+    const dots = [comp(body.x0 + 2, 13, body.x0 + 5, 16), comp(body.x0 + 9, 13, body.x0 + 12, 16)];
+    const above = comp(body.x0, -20, body.x1, 10);
+    const merged = mergeLineReadings({
+      tesseract: reading("kör", glyphs),
+      paddle: reading("kör", glyphs),
+      evidence: withInk(evidence, [...dots, above]),
+    });
+    expect(merged).toMatchObject({ text: "kör", confidence: "low" });
+    // Kontrol: üst satır glifi yokken aynı işaret kabul edilir
+    const clean = mergeLineReadings({
+      tesseract: reading("kör", glyphs),
+      paddle: reading("kör", glyphs),
+      evidence: withInk(evidence, dots),
+    });
+    expect(clean).toMatchObject({ text: "kör", confidence: "high" });
+  });
+});
