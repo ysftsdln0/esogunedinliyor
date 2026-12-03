@@ -1014,6 +1014,23 @@ describe("read (locked) values are never unlocked by validation errors", () => {
     expect(res.error.fieldErrors).toEqual({ "topTracks.2.title": "Bu şarkı listede zaten var." });
   });
 
+  it("puts a track duplicate on the earlier editable row, keeping the later fully read row as anchor", () => {
+    // Yuva 0 okunamadı (boş, düzenlenebilir); yuva 1 tamamen okundu. Öğrenci yuva 0'a aynı şarkıyı yazar.
+    const unreadFirst = sampleDraft({
+      topTracks: [
+        { title: "", artist: null, confidence: "high" },
+        { title: "Sis", artist: "Gölge", confidence: "high" },
+      ],
+    });
+    const values = ocrForm({ tracks: trackRows([[0, "sis", "gölge"], [1, "Sis", "Gölge"]]) }, unreadFirst);
+    const res = validateUploadForm(values, VALID_FACULTIES);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.message).not.toBe(LOCKED_FIELD_ERROR);
+    expect(res.error.fieldErrors).toEqual({ "topTracks.0.title": "Bu şarkı listede zaten var." });
+    expect(lockedFieldErrorKeys(values, res.error.fieldErrors)).toEqual([]);
+  });
+
   it("turns a conflict between two locked values into a form-level error without unlocking", () => {
     const res = validateUploadForm(ocrForm(), VALID_FACULTIES);
     expect(res.ok).toBe(false);
