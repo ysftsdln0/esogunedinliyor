@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ERROR_MESSAGES, IMAGE_READ_PATH } from "@/lib/upload-contract";
+import { ERROR_MESSAGES, IMAGE_READ_BUSY_RETRY_AFTER_SECONDS, IMAGE_READ_PATH } from "@/lib/upload-contract";
 import type { ImageReadErrorCode, ImageReadResult } from "@/lib/upload-contract";
 import {
   READ_REQUEST_TIMEOUT_MS, combineWithTimeout, parseImageReadBody, readWrappedImage, readWrappedImageWithRetry,
@@ -124,11 +124,40 @@ describe("readWrappedImageWithRetry", () => {
     expect(sleep.mock.calls.map((call) => (call as unknown[])[0])).toEqual([5_000, 3_000]);
   });
 
-  it("gives up after two busy or rate-limited retries and caps the wait at 10 s", async () => {
-    const { readOnce, sleep } = scripted([fail("rate_limited", 600), fail("read_busy", 5), fail("read_busy", 5)]);
+  it("gives up after two busy or rate-limited retries", async () => {
+    const { readOnce, sleep } = scripted([fail("rate_limited", 10), fail("read_busy", 5), fail("read_busy", 5)]);
     expect(await readWrappedImageWithRetry(BLOB, undefined, { readOnce, sleep })).toEqual(fail("read_busy", 5));
     expect(readOnce).toHaveBeenCalledTimes(3);
     expect(sleep.mock.calls.map((call) => (call as unknown[])[0])).toEqual([10_000, 5_000]);
+  });
+
+  it.each(["rate_limited", "read_busy"] as const)("returns %s at once when Retry-After is longer than 10 s", async (code) => {
+    const { readOnce, sleep } = scripted([fail(code, 1800), ok]);
+    expect(await readWrappedImageWithRetry(BLOB, undefined, { readOnce, sleep })).toEqual(fail(code, 1800));
+    expect(readOnce).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("stops retrying when a later attempt answers with a long Retry-After", async () => {
+    const { readOnce, sleep } = scripted([fail("read_busy", 5), fail("rate_limited", 11), ok]);
+    expect(await readWrappedImageWithRetry(BLOB, undefined, { readOnce, sleep })).toEqual(fail("rate_limited", 11));
+    expect(readOnce).toHaveBeenCalledTimes(2);
+    expect(sleep.mock.calls.map((call) => (call as unknown[])[0])).toEqual([5_000]);
+  });
+
+  it("still retries a short Retry-After twice", async () => {
+    const { readOnce, sleep } = scripted([fail("rate_limited", 5), fail("rate_limited", 5), fail("rate_limited", 5)]);
+    expect(await readWrappedImageWithRetry(BLOB, undefined, { readOnce, sleep })).toEqual(fail("rate_limited", 5));
+    expect(readOnce).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls.map((call) => (call as unknown[])[0])).toEqual([5_000, 5_000]);
+  });
+
+  it("uses the default wait when Retry-After is missing", async () => {
+    const { readOnce, sleep } = scripted([fail("read_busy"), fail("rate_limited"), ok]);
+    expect(await readWrappedImageWithRetry(BLOB, undefined, { readOnce, sleep })).toEqual(ok);
+    expect(readOnce).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls.map((call) => (call as unknown[])[0]))
+      .toEqual([IMAGE_READ_BUSY_RETRY_AFTER_SECONDS * 1000, IMAGE_READ_BUSY_RETRY_AFTER_SECONDS * 1000]);
   });
 
   it("retries read_failed once", async () => {

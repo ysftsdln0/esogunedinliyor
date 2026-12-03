@@ -16,7 +16,10 @@ export const READ_REQUEST_TIMEOUT_MS = 45_000;
 export const READ_BUSY_AUTO_RETRIES = 2;
 /** `read_failed` sonrası görsel başına en fazla otomatik yeniden deneme. */
 export const READ_FAILED_AUTO_RETRIES = 1;
-/** Otomatik yeniden denemeden önce en uzun bekleme (`retryAfterSeconds` bununla sınırlanır). */
+/**
+ * Otomatik yeniden denemeden önce en uzun bekleme. `retryAfterSeconds` bundan uzunsa
+ * (ör. saatlik IP sınırı) yeniden denenmez; hata hemen gösterilir.
+ */
 export const READ_RETRY_MAX_WAIT_SECONDS = 10;
 /** `read_failed` sonrası yeniden denemeden önceki kısa bekleme. */
 const READ_FAILED_RETRY_WAIT_SECONDS = 1;
@@ -196,7 +199,9 @@ export interface ReadRetryOptions {
 /**
  * Görseli okur; geçici hatalarda kendiliğinden yeniden dener:
  * - `read_busy` ve `rate_limited`: en fazla `READ_BUSY_AUTO_RETRIES` kez,
- *   `retryAfterSeconds` kadar (en fazla `READ_RETRY_MAX_WAIT_SECONDS`) bekleyerek;
+ *   `retryAfterSeconds` (yoksa varsayılan) kadar bekleyerek; bekleme
+ *   `READ_RETRY_MAX_WAIT_SECONDS`'tan uzunsa yeniden denenmez, hata hemen döner
+ *   (denemek kesin başarısız olur, IP jetonlarını boşa harcar);
  * - `read_failed`: en fazla `READ_FAILED_AUTO_RETRIES` kez.
  * Diğer hatalar ve denemeler bittikten sonraki hata aynen döner. Çağıran iptal
  * ederse (bekleme sırasında da) `AbortError` fırlatılır.
@@ -215,9 +220,14 @@ export async function readWrappedImageWithRetry(
     if (result.ok) return result;
     const { code, retryAfterSeconds } = result.error;
     let waitSeconds: number;
-    if ((code === "read_busy" || code === "rate_limited") && busyRetries < READ_BUSY_AUTO_RETRIES) {
+    const busyWaitSeconds = retryAfterSeconds ?? IMAGE_READ_BUSY_RETRY_AFTER_SECONDS;
+    if (
+      (code === "read_busy" || code === "rate_limited") &&
+      busyRetries < READ_BUSY_AUTO_RETRIES &&
+      busyWaitSeconds <= READ_RETRY_MAX_WAIT_SECONDS
+    ) {
       busyRetries += 1;
-      waitSeconds = Math.min(retryAfterSeconds ?? IMAGE_READ_BUSY_RETRY_AFTER_SECONDS, READ_RETRY_MAX_WAIT_SECONDS);
+      waitSeconds = busyWaitSeconds;
     } else if (code === "read_failed" && failedRetries < READ_FAILED_AUTO_RETRIES) {
       failedRetries += 1;
       waitSeconds = READ_FAILED_RETRY_WAIT_SECONDS;

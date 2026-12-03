@@ -15,7 +15,8 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
    aynı origin, `no-store`, görsel başına 45 sn süre sınırı. Aynı anda en fazla 3 görsel okunur. İptal
    tüm uçuştaki istekleri durdurur. Geçici hatalar görsel başına kendiliğinden yeniden denenir
    (`readWrappedImageWithRetry`): `read_busy` ve `rate_limited` en fazla 2 kez, `retryAfterSeconds` kadar
-   (en fazla 10 sn) beklenerek; `read_failed` 1 kez. Başarıyla okunan her görselin sayfası görsel
+   (yoksa 5 sn) beklenerek; `retryAfterSeconds` 10 sn'den uzunsa (ör. saatlik IP sınırı) yeniden
+   denenmez, hata 2. adımda hemen gösterilir. `read_failed` 1 kez. Başarıyla okunan her görselin sayfası görsel
    kimliğiyle önbelleğe alınır (`UploadFlow`): görsel eklemek, 3. adımdan dönmek ya da hata sonrası
    "Tekrar dene" yalnızca önbellekte olmayan görselleri gönderir, yani aynı görsel için ikinci ücretli
    çağrı yapılmaz. Görsel kaldırılınca kaydı silinir; "Temizle" ya da tüm görselleri değiştirmek önbelleği
