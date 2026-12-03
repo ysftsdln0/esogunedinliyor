@@ -186,7 +186,8 @@ export function UploadFlow({
 
   // Step 3 (Review): yalnızca görsel okumasından sonra açılır; taslak o zaman dolar.
   const [ocrDraft, setOcrDraft] = useState<OcrDraft | null>(null);
-  // Doğrulamadan geçemeyen kilitli OCR alanları kalıcı olarak açılır (yeni okumada sıfırlanır).
+  // Okunamayan görsellerin uyarıları (her okumada yenilenir). Görselden okunan alan
+  // hiçbir koşulda açılmaz; doğrulama hatası da kilidi açmaz (bkz. `applyOcrLocks`).
   const [unreadableNotices, setUnreadableNotices] = useState<string[]>([]);
   // Görseller arası çelişki (taslakla birlikte yenilenir); zorunlu bölüm mesajını belirler.
   const [readConflicts, setReadConflicts] = useState<ReadConflicts>(NO_READ_CONFLICTS);

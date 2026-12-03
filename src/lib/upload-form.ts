@@ -110,7 +110,7 @@ export function isUnreadGapRow(
 /**
  * Görselden okunan alanlar (`confidence: "high"`) kilitlidir: kontrol ekranında
  * düzenlenemez, silinemez ve gönderim yükünde taslaktaki değerle yazılır. Kilit hiçbir
- * koşulda açılmaz (doğrulama hatası dahil). Yalnızca okunamayan (boş) alanlar
+ * koşulda açılmaz (doğrulama hatası dahil). Yalnızca okunan bölümlerdeki boş alanlar
  * öğrencinin doldurmasına açıktır.
  */
 export function lockedArtistValue(draft: OcrDraft | null, slot: OcrSlot): string | null {
@@ -687,9 +687,10 @@ export function validateUploadForm(
   values.artists.forEach((row, uiIndex) => {
     const cleaned = collapseSpaces(row.value);
     if (cleaned.length === 0) {
+      // Okunan bölümde kilitli satır silinemediği için boş satırın yanında her zaman
+      // kilitli bir satır vardır; tek satırlık liste burada oluşmaz.
       fieldErrors[`topArtists.${uiIndex}`] ??= isUnreadArtistSlot(values.ocrDraft, row.ocrSlot)
-        ? values.artists.length === 1 ||
-          isUnreadGapRow(values.artists, uiIndex, true)
+        ? isUnreadGapRow(values.artists, uiIndex, true)
           ? UNREAD_GAP_ERROR
           : UNREAD_SLOT_ERROR
         : EMPTY_ROW_ERROR;

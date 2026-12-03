@@ -446,9 +446,10 @@ export function ReviewStep({
     unreadCount > 0 ? `${unreadCount} sıra görsellerden okunamadı` : null,
     missingRequiredCount > 0 ? `${missingRequiredCount} zorunlu alan eksik` : null,
   ].filter((part): part is string => part !== null);
+  // Okunan bölümde kilitli satır silinemediği için kilitsiz satırın yanında her zaman
+  // kilitli bir satır kalır; son sanatçıyı silme durumu oluşmaz.
   const canRemoveArtistRow = (artist: EditableArtist, index: number) =>
     lockedArtistValue(lockDraft, artist.ocrSlot) === null &&
-    artists.length > 1 &&
     !isUnreadGapRow(artists, index, artist.unread);
   // Silme yalnız işaretli satırlardan en az biri gerçekten silinebiliyorsa önerilir.
   const hasRemovableFlaggedRow =
