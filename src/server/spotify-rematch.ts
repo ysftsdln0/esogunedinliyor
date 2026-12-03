@@ -251,6 +251,13 @@ function formatUtcMinute(epochMs: number): string {
   return `${new Date(rounded).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
+/**
+ * Yarıda kalan çalıştırmadan sonra ne yapılacağı. `--retry-not-found` tekrarlanırsa
+ * işaretler yeniden silinir ve arama aynı ilk satırlardan başlar; bayraksız
+ * çalıştırma kalan adaylardan sürer (bkz. `clearCheckedCandidates`).
+ */
+const RERUN_WITHOUT_FLAG_HINT = "komutu bayraksız (--retry-not-found olmadan) yeniden çalıştırın; kalan adaylardan sürer.";
+
 /** `nowMs`: "kaç dakika sonra" hesabının anı (varsayılan şimdi). */
 export function formatRematchSummary(summary: RematchSummary, nowMs: number = Date.now()): string {
   const line = `Spotify eşleştirme: ${summary.candidates} aday, ${summary.matched} eşleşti, `
@@ -259,10 +266,11 @@ export function formatRematchSummary(summary: RematchSummary, nowMs: number = Da
     const minutes = Math.max(1, Math.ceil((summary.blockedUntil - nowMs) / 60_000));
     return `${line} Spotify kota/hız sınırına takıldı (429); eşleştirme durdu, kalan ${summary.notAttempted} aday `
       + `denenmedi. ${formatUtcMinute(summary.blockedUntil)} sonrasında (yaklaşık ${minutes} dk sonra) `
-      + "komutu bayraksız (--retry-not-found olmadan) yeniden çalıştırın; kalan adaylardan sürer.";
+      + RERUN_WITHOUT_FLAG_HINT;
   }
   return summary.notAttempted > 0
-    ? `${line} Spotify'a art arda ulaşılamadı; kalan ${summary.notAttempted} aday denenmedi.`
+    ? `${line} Spotify'a art arda ulaşılamadı; kalan ${summary.notAttempted} aday denenmedi. `
+      + `Spotify'a erişim düzelince ${RERUN_WITHOUT_FLAG_HINT}`
     : line;
 }
 

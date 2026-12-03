@@ -248,12 +248,42 @@ describe("covers:backfill Spotify re-match", () => {
     expect(unavailable.searchTracks).not.toHaveBeenCalled();
     expect(log.info.mock.calls[0][0]).toBe(
       "Spotify eşleştirme: 7 aday, 0 eşleşti, 0 bulunamadı, 0 çakışma, 5 hata. "
-      + "Spotify'a art arda ulaşılamadı; kalan 2 aday denenmedi.",
+      + "Spotify'a art arda ulaşılamadı; kalan 2 aday denenmedi. Spotify'a erişim düzelince "
+      + "komutu bayraksız (--retry-not-found olmadan) yeniden çalıştırın; kalan adaylardan sürer.",
     );
     expect(await db.select().from(artists).where(isNull(artists.spotifyCheckedAt))).toHaveLength(5);
 
     // Spotify geri gelince aynı satırlar eşleşir.
     expect(await rematchSpotify(db, mockCatalog, { now: LATER })).toMatchObject({ candidates: 7, matched: 7, errors: 0 });
+  });
+
+  it("tells a --retry-not-found run stopped by consecutive errors to rerun without the flag", async () => {
+    await submitLegacy();
+    const missing = spyCatalog({
+      async searchArtist() { return { status: "not_found" }; },
+      async searchTracks() { return { status: "not_found" }; },
+    });
+    expect(await rematchSpotify(db, missing, { now: BASE_NOW })).toMatchObject({ candidates: 7, notFound: 7 });
+
+    const unavailable = spyCatalog({
+      async searchArtist() { return { status: "unavailable" }; },
+      async searchTracks() { return { status: "unavailable" }; },
+    });
+    const log = quietLog();
+    const exitCode = await runCoversBackfill(db, {
+      catalog: unavailable, fetcher: mockCoverFetcher, now: LATER, log, retryChecked: true,
+    });
+
+    expect(exitCode).toBe(BACKFILL_EXIT.failures);
+    expect(unavailable.searchArtist).toHaveBeenCalledTimes(REMATCH_MAX_CONSECUTIVE_ERRORS);
+    expect(log.info.mock.calls[0][0]).toBe(
+      "Spotify eşleştirme: 7 aday, 0 eşleşti, 0 bulunamadı, 0 çakışma, 5 hata. "
+      + "Spotify'a art arda ulaşılamadı; kalan 2 aday denenmedi. Spotify'a erişim düzelince "
+      + "komutu bayraksız (--retry-not-found olmadan) yeniden çalıştırın; kalan adaylardan sürer.",
+    );
+    // Bayraklı çalıştırma işaretleri silmişti: bayraksız çalıştırma hatalı ve denenmeyen 7 satırın hepsini arar.
+    expect(await rematchSpotify(db, mockCatalog, { now: LATER }))
+      .toEqual({ candidates: 7, matched: 7, notFound: 0, conflicts: 0, errors: 0, notAttempted: 0, blockedUntil: null });
   });
 
   it("stops at a Spotify quota block, leaves the rest unstamped and says when to retry", async () => {
