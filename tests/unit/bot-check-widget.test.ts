@@ -296,6 +296,15 @@ describe("BotCheckWidget — focus after “Tekrar dene”", () => {
     expect(document.activeElement).toBe(button("Tekrar dene"));
   });
 
+  it.each(cases)("moves focus from the slow note's button to the new %s button after a retry", async (_label, fail, name) => {
+    const request = await retryAfterFailure();
+    await advance(BOT_CHECK_SLOW_MS);
+    slowNote()!.querySelector("button")!.focus();
+    await settle(fail(request));
+    expect(slowNote()).toBeNull();
+    expect(document.activeElement).toBe(button(name));
+  });
+
   it("does not move focus when the first load fails without a retry", async () => {
     const first = pendingChallenge();
     await render();

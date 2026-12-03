@@ -175,7 +175,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
         if (failure.kind === "error") setErrorText(failure.message);
         else setReloadReason(failure.kind);
         setState("error");
-        if (retried && !slowNoteFocused) setFocusRequestKey((key) => key + 1);
+        if (retried) setFocusRequestKey((key) => key + 1);
       };
       void startBotCheck(loadAltcha, requestBotChallenge).then(finish);
     };
