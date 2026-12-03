@@ -9,7 +9,7 @@ import {
 } from "../../src/server/schema";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
-import { resetUploadTables, stubUploadEnv, submitContext, submitInput } from "./upload-fixtures";
+import { markLegacyManual, resetUploadTables, stubUploadEnv, submitContext, submitInput } from "./upload-fixtures";
 
 const request = vi.hoisted(() => ({
   headers: new Headers(),
@@ -68,11 +68,15 @@ interface Seed {
 let seedCounter = 0;
 async function seed(overrides: Record<string, unknown>, createdAt = new Date(Date.now() - 60_000)): Promise<Seed> {
   seedCounter += 1;
+  // Eski `manual` kayıt: elle giriş kapalı olduğu için OCR olarak gönderilip işaretlenir.
+  const { entryMethod, ...rest } = overrides;
+  const legacyManual = entryMethod === "manual";
   const outcome = await submitWrappedCore(
     submitContext(db, { now: createdAt, ip: `198.51.100.${seedCounter}` }),
-    submitInput(overrides, seedCounter),
+    submitInput(legacyManual ? rest : overrides, seedCounter),
   );
   if (!outcome.issuedToken) throw new Error(`submit failed: ${JSON.stringify(outcome.result)}`);
+  if (legacyManual) await markLegacyManual(db, outcome.issuedToken);
   const id = await findSubmissionIdByToken(db, outcome.issuedToken);
   if (!id) throw new Error("seeded submission not found");
   return { token: outcome.issuedToken, id, createdAt };

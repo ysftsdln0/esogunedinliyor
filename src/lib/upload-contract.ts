@@ -74,7 +74,8 @@ export const MAX_OCR_CORRECTIONS = 20;
 /**
  * Kayıtlı gönderimin forma nasıl geldiği: görselden okunup kontrol edildi mi
  * (`ocr`; değer geriye uyum için korunur), tamamen elle mi girildi (`manual`).
- * Elle giriş kapatıldı; arayüz yalnızca `ocr` gönderir, `manual` eski kayıtlarda kalır.
+ * Elle giriş kapatıldı; `manual` yalnızca eski kayıtlar ve yönetici istatistikleri
+ * için tanınır, yeni gönderimde `manual_entry_closed` ile reddedilir.
  */
 export const ENTRY_METHODS = ["ocr", "manual"] as const;
 export type EntryMethod = (typeof ENTRY_METHODS)[number];
@@ -141,6 +142,7 @@ export const ERROR_MESSAGES = {
   already_submitted: "Bu cihazdan zaten gönderim yaptın. Kartın burada.",
   duplicate_submission: "Bu Wrapped daha önce gönderilmiş.",
   submit_failed: "Gönderim kaydedilemedi. Lütfen tekrar dene.",
+  manual_entry_closed: "Elle giriş kapatıldı. Wrapped ekran görüntülerini yükleyip okut.",
   unauthorized: "Bu işlem için giriş yapmalısın.",
   invalid_credentials: "Parola hatalı.",
   admin_disabled: "Panel girişi yapılandırılmamış.",
@@ -174,7 +176,8 @@ export type ActionResult<T, C extends ErrorCode = ErrorCode> =
 
 export type SubmitErrorCode =
   | "upload_closed" | "server_misconfigured" | "origin_rejected" | "consent_required" | "bot_check_failed"
-  | "rate_limited" | "invalid_input" | "already_submitted" | "duplicate_submission" | "submit_failed";
+  | "rate_limited" | "invalid_input" | "already_submitted" | "duplicate_submission" | "submit_failed"
+  | "manual_entry_closed";
 
 /** Kullanıcının kontrol ekranında onayladığı son hâl. */
 export interface SubmitInput {
@@ -200,7 +203,10 @@ export interface SubmitInput {
   topGenre: string | null;
   /** KVKK aydınlatma kutusu; `true` olmalı. */
   kvkkConsent: boolean;
-  /** Her zaman `ocr`: veri görselden okunup kontrol edildi (elle giriş kapalı). */
+  /**
+   * Her zaman `ocr`: veri görselden okunup kontrol edildi. Eski istemcilerden gelen
+   * `manual` gönderimi `manual_entry_closed` ile reddedilir.
+   */
   entryMethod: SubmitEntryMethod;
   /**
    * 0–`MAX_OCR_CORRECTIONS` tam sayı: görselden okunan taslaktaki alanlardan kullanıcının

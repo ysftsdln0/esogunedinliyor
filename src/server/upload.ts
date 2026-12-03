@@ -3,8 +3,8 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import {
-  CLASS_YEARS, ENTRY_METHODS, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES, MAX_NAME_LENGTH, MAX_OCR_CORRECTIONS,
-  BOT_CHECK_ACTIONS, MAX_BOT_CHECK_PAYLOAD_LENGTH, actionError,
+  CLASS_YEARS, MAX_GENRE_LENGTH, MAX_LIST_ITEMS, MAX_MINUTES, MAX_NAME_LENGTH, MAX_OCR_CORRECTIONS,
+  BOT_CHECK_ACTIONS, MAX_BOT_CHECK_PAYLOAD_LENGTH, SUBMIT_ENTRY_METHOD, actionError,
   type SubmitResult,
 } from "../lib/upload-contract";
 import { MAX_DEPARTMENT_ID_LENGTH } from "../lib/departments";
@@ -94,7 +94,8 @@ export const submitSchema = z.object({
     .nullable()
     .transform((value) => value || null),
   kvkkConsent: z.literal(true),
-  entryMethod: z.enum(ENTRY_METHODS, { error: "Geçerli bir giriş yöntemi seç." }),
+  // Elle giriş kapalı: `manual` bu şemaya gelmeden `manualEntryGate` ile reddedilir.
+  entryMethod: z.literal(SUBMIT_ENTRY_METHOD, { error: "Geçerli bir giriş yöntemi seç." }),
   ocrCorrections: z.number({ error: "Düzeltme sayısı sayı olmalı." })
     .int("Düzeltme sayısı tam sayı olmalı.")
     .min(0, "Düzeltme sayısı 0'dan küçük olamaz.")
@@ -110,9 +111,6 @@ export const submitSchema = z.object({
     context,
     (index) => ["topTracks", index, "title"],
   );
-  if (input.entryMethod === "manual" && input.ocrCorrections !== 0) {
-    context.addIssue({ code: "custom", message: "Elle girişte düzeltme sayısı 0 olmalı.", path: ["ocrCorrections"] });
-  }
 });
 
 export type ValidSubmission = z.output<typeof submitSchema>;
@@ -120,6 +118,12 @@ export type ValidSubmission = z.output<typeof submitSchema>;
 /** Zod'dan önce okunur: KVKK onayı olmadan hiçbir alan işlenmez. */
 const consentGate = z.object({ kvkkConsent: z.literal(true) });
 const botCheckGate = z.object({ botCheckPayload: z.string().max(MAX_BOT_CHECK_PAYLOAD_LENGTH) });
+/**
+ * Elle giriş kapatıldı. Eski istemciden gelen `entryMethod: "manual"` genel
+ * `invalid_input` yerine kendi koduyla (`manual_entry_closed`) reddedilir; böylece
+ * öğrenci görsel yükleyip okutması gerektiğini görür.
+ */
+const manualEntryGate = z.object({ entryMethod: z.literal("manual") });
 
 function fieldErrors(error: z.ZodError): Record<string, string> {
   const errors: Record<string, string> = {};
@@ -236,7 +240,7 @@ export async function waitAtMost(work: Promise<unknown>, budgetMs: number): Prom
 
 /**
  * Sıra: yükleme açık mı → KVKK onayı → ALTCHA (`submit`) → hız sınırı
- * kontrolü (hak tüketmeden) → zod + fakülte + bölüm (fakülteye ait mi) → çerezdeki kart
+ * kontrolü (hak tüketmeden) → elle giriş reddi (`manual_entry_closed`) → zod + fakülte + bölüm (fakülteye ait mi) → çerezdeki kart
  * (`already_submitted`) → içerik parmak izi → tek transaction'da kayıt +
  * kanonikleştirme + başarı kotası → aykırı işaretleme → kart tokenı.
  * Origin/IP kontrolü action katmanında (`guardRequest`) bundan önce yapılır.
@@ -246,7 +250,7 @@ export async function waitAtMost(work: Promise<unknown>, budgetMs: number): Prom
  * Kota kayıt transaction'ında, gönderim satırıyla birlikte ve
  * `pg_advisory_xact_lock` altında artar; dolarsa transaction geri alınır, yani
  * sınır aşılmaz. Baştaki kontrol yalnızca dolu kotada Spotify aramasını önler.
- * `invalid_input`, `already_submitted` ve `duplicate_submission` yalnızca
+ * `manual_entry_closed`, `invalid_input`, `already_submitted` ve `duplicate_submission` yalnızca
  * `rejected` kovasından düşer. O kovanın ön kontrolü ile artışı atomik değildir;
  * eşzamanlı denemeler sınırı birkaç istek aşabilir, bu kabul edilir.
  */
@@ -283,6 +287,8 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
     await consumeRateLimit(db, "rejected", context.ip, now, caps);
     return fail(result);
   };
+
+  if (manualEntryGate.safeParse(rawInput).success) return reject(actionError("manual_entry_closed"));
 
   const parsed = submitSchema.safeParse(rawInput);
   if (!parsed.success) return reject(actionError("invalid_input", { fieldErrors: fieldErrors(parsed.error) }));

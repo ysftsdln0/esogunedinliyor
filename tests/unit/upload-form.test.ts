@@ -551,6 +551,8 @@ describe("validateUploadForm — parity with server submitSchema", () => {
     // 2 sanatçı + 1 şarkı (ad + sanatçı) + dakika + tür: hepsi öğrenci tarafından dolduruldu.
     expect(res.payload.ocrCorrections).toBe(6);
     expect(submitSchema.safeParse(res.payload).success).toBe(true);
+    // Elle giriş kapalı: şema `manual` yöntemini kabul etmez.
+    expect(submitSchema.safeParse({ ...res.payload, entryMethod: "manual" }).success).toBe(false);
   });
 
   it("accepts a valid OCR payload and computes ocrCorrections", () => {

@@ -9,7 +9,7 @@ import { events, submissions } from "../../src/server/schema";
 import { submitWrappedCore } from "../../src/server/upload";
 import { connectTestDb } from "./database";
 import {
-  BASE_NOW, resetUploadTables, stubUploadEnv, submitContext, submitInput,
+  BASE_NOW, markLegacyManual, resetUploadTables, stubUploadEnv, submitContext, submitInput,
 } from "./upload-fixtures";
 
 const request = vi.hoisted(() => ({
@@ -78,7 +78,8 @@ async function seedSubmissions(count: number, base = BASE_NOW, offset = 0) {
   for (let index = 0; index < count; index += 1) {
     const now = new Date(base.getTime() - index * 3_600_000);
     const ip = `198.51.100.${offset + index + 1}`;
-    // Her dördüncü gönderim elle; OCR gönderimlerinde index % 3 alan düzeltilmiş.
+    // Her dördüncü gönderim eski (elle giriş kapanmadan önceki) `manual` kayıt;
+    // OCR gönderimlerinde index % 3 alan düzeltilmiş.
     const manual = index % 4 === 0;
     const { issuedToken } = await submitWrappedCore(submitContext(db, { now, ip }), submitInput({
       facultyId: index < 11 ? "tip" : "hukuk",
@@ -86,10 +87,10 @@ async function seedSubmissions(count: number, base = BASE_NOW, offset = 0) {
       classYear: index % 2 === 0 ? "1" : null,
       topArtists: index % 3 === 0 ? ["Tarkan", "Sezen Aksu"] : ["Sezen Aksu", "Duman"],
       minutes: 10_000 + offset + index,
-      entryMethod: manual ? "manual" : "ocr",
       ocrCorrections: manual ? 0 : index % 3,
     }));
     if (!issuedToken) throw new Error("submit failed");
+    if (manual) await markLegacyManual(db, issuedToken);
     tokens.push(issuedToken);
   }
   return tokens;
