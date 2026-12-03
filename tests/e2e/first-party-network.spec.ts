@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page, type Request } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type Request } from "./fixtures";
 import { expectShareProducesPng } from "./share-helpers";
 
 const WRAPPED = {

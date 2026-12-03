@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { CAMPUS_LEADER, PERSONAL_ARTIST, PERSONAL_CARD_PATH, personalShareCard } from "./reveal-fixture";
 
 for (const path of ["/", "/hikaye", PERSONAL_CARD_PATH]) {
