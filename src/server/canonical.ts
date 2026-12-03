@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./db";
 import { normalizeName } from "./normalize";
 import { artists, tracks } from "./schema";
-import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog } from "./spotify";
+import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog, TrackSearch } from "./spotify";
 
 /** Yerel katalogda aynı kayıt sayılmak için trigram benzerliği (spec: ≥ 0.85). */
 export const LOCAL_MATCH_THRESHOLD = 0.85;
@@ -90,7 +90,7 @@ export interface TrackPlan {
 export interface CanonicalPlan {
   artists: ArtistPlan[];
   tracks: TrackPlan[];
-  /** Spotify'a yapılan arama sayısı. */
+  /** Spotify'a yapılan arama sayısı (şarkıda yedek serbest metin araması dahil). */
   lookups: number;
   misses: { kind: "artist" | "track"; reason: "not_found" | "unavailable" | "mismatch" }[];
 }
@@ -195,6 +195,38 @@ export function acceptTrack(query: TrackQuery, item: CatalogTrack): boolean {
   return userArtists.some((user) => spotifyArtists.some((spotify) => similar(user, spotify)));
 }
 
+/** Tek Spotify şarkı araması; önizleme önbellekli, diğerleri doğrudan katalog kullanır. */
+export type TrackSearcher = (search: TrackSearch) => Promise<CatalogLookup<CatalogTrack[]>>;
+
+export interface TrackMatch {
+  lookup: CatalogLookup<CatalogTrack>;
+  /** Spotify en az bir aday döndürdü ama hiçbiri kabul edilmedi. */
+  rejected: boolean;
+}
+
+/**
+ * Gönderim, yeniden eşleştirme ve önizlemenin ortak Spotify şarkı araması:
+ * 1) alan süzgeçli arama; `unavailable` ise geri dönülür (yedeğe geçilmez);
+ * 2) adaylardan `acceptTrack`'in kabul ettiği ilki bulunur;
+ * 3) yoksa serbest metin araması (`<ad> <sanatçı>`); `unavailable` ise geri
+ *    dönülür, böylece yeniden eşleştirme satırı işaretlemez, önizleme önbelleğe almaz;
+ * 4) kabul edilen ilk aday, yoksa `not_found`.
+ * Başlığın sonundaki `...`/`…` iki aramada da atılır.
+ */
+export async function findCatalogTrack(search: TrackSearcher, query: TrackQuery): Promise<TrackMatch> {
+  const title = stripTrailingEllipsis(query.title);
+  let rejected = false;
+  for (const kind of ["fielded", "text"] as const) {
+    const result = await search({ kind, title, artist: query.artist });
+    if (result.status === "unavailable") return { lookup: result, rejected };
+    if (result.status === "not_found") continue;
+    const accepted = result.item.find((item) => acceptTrack(query, item));
+    if (accepted) return { lookup: { status: "found", item: accepted }, rejected: false };
+    rejected = true;
+  }
+  return { lookup: { status: "not_found" }, rejected };
+}
+
 /**
  * Transaction dışında, Spotify'a yalnızca yerelde eşleşmeyen adlar için gider.
  * Böylece ağ beklemesi sırasında veritabanı kilidi tutulmaz.
@@ -238,12 +270,12 @@ export async function planCanonical(
           return { title, titleNorm, artist: artistPlan, lookup: null };
         }
       }
-      lookups += 1;
-      const raw = await catalog.searchTrack(title, artist);
-      const accepted = raw.status === "found" && acceptTrack({ title, titleNorm, artist, artistNorm: artistPlan.norm }, raw.item);
-      const lookup: CatalogLookup<CatalogTrack> = raw.status === "found" && !accepted ? { status: "not_found" } : raw;
+      const { lookup, rejected } = await findCatalogTrack((search) => {
+        lookups += 1;
+        return catalog.searchTracks(search);
+      }, { title, titleNorm, artist, artistNorm: artistPlan.norm });
       if (lookup.status !== "found") {
-        misses.push({ kind: "track", reason: raw.status === "found" ? "mismatch" : lookup.status });
+        misses.push({ kind: "track", reason: rejected ? "mismatch" : lookup.status });
       }
       return { title, titleNorm, artist: artistPlan, lookup };
     })),

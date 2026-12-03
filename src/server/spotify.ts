@@ -28,9 +28,23 @@ export type CatalogLookup<T> =
   /** Spotify'a ulaşılamadı, zaman aşımı oldu veya anahtar yok; gönderim yine de sürer. */
   | { status: "unavailable" };
 
+/**
+ * Şarkı araması. `fielded`: `track:"<ad>" artist:"<sanatçı>"` (alan süzgeçli);
+ * `text`: `<ad> <sanatçı>` serbest metin (boşluk/yazım farkını Spotify tolere eder).
+ */
+export interface TrackSearch {
+  kind: "fielded" | "text";
+  title: string;
+  artist: string;
+}
+
+/** Bir şarkı aramasında Spotify'dan alınan en fazla aday sayısı. */
+export const TRACK_SEARCH_LIMIT = 5;
+
 export interface MusicCatalog {
   searchArtist(name: string): Promise<CatalogLookup<CatalogArtist>>;
-  searchTrack(title: string, artist: string): Promise<CatalogLookup<CatalogTrack>>;
+  /** Spotify'ın sırasıyla en fazla `TRACK_SEARCH_LIMIT` aday; boş liste `not_found`. */
+  searchTracks(search: TrackSearch): Promise<CatalogLookup<CatalogTrack[]>>;
 }
 
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
@@ -71,6 +85,12 @@ const trackSearch = z.object({
 /** Spotify arama sözdizimindeki tırnakları temizler. */
 function quoted(value: string): string {
   return `"${value.replaceAll('"', " ").trim()}"`;
+}
+
+/** Arama metni (`q`): alan süzgeçli veya serbest metin. */
+export function trackSearchQuery({ kind, title, artist }: TrackSearch): string {
+  if (kind === "fielded") return `track:${quoted(title)} artist:${quoted(artist)}`;
+  return `${title} ${artist}`.replaceAll('"', " ").replace(/\s+/gu, " ").trim();
 }
 
 /**
@@ -161,12 +181,12 @@ export function createSpotifyCatalog(
     return pending;
   }
 
-  async function search(query: string, type: "artist" | "track"): Promise<unknown | null> {
+  async function search(query: string, type: "artist" | "track", limit: number): Promise<unknown | null> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const accessToken = await token();
       if (!accessToken) return null;
       const url = new URL(SEARCH_URL);
-      url.search = new URLSearchParams({ q: query, type, limit: "1", market: "TR" }).toString();
+      url.search = new URLSearchParams({ q: query, type, limit: String(limit), market: "TR" }).toString();
       const response = await fetchImpl(url, () => ({
         headers: { Authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -183,7 +203,7 @@ export function createSpotifyCatalog(
   return {
     async searchArtist(name) {
       try {
-        const body = await search(name, "artist");
+        const body = await search(name, "artist", 1);
         if (body === null) return { status: "unavailable" };
         const parsed = artistSearch.safeParse(body);
         if (!parsed.success) return { status: "unavailable" };
@@ -194,24 +214,23 @@ export function createSpotifyCatalog(
         return { status: "unavailable" };
       }
     },
-    async searchTrack(title, artist) {
+    async searchTracks(query) {
       try {
-        const body = await search(`track:${quoted(title)} artist:${quoted(artist)}`, "track");
+        const body = await search(trackSearchQuery(query), "track", TRACK_SEARCH_LIMIT);
         if (body === null) return { status: "unavailable" };
         const parsed = trackSearch.safeParse(body);
         if (!parsed.success) return { status: "unavailable" };
-        const [item] = parsed.data.tracks.items;
-        if (!item) return { status: "not_found" };
-        return {
-          status: "found",
-          item: {
+        const items = parsed.data.tracks.items
+          .filter((item) => item !== null)
+          .slice(0, TRACK_SEARCH_LIMIT)
+          .map((item): CatalogTrack => ({
             spotifyId: item.id,
             title: item.name,
             primaryArtist: item.artists[0]?.name ?? null,
             artists: item.artists.map(({ name }) => name),
             imageUrl: safeArtworkUrl(item.album?.images ?? []),
-          },
-        };
+          }));
+        return items.length > 0 ? { status: "found", item: items } : { status: "not_found" };
       } catch {
         return { status: "unavailable" };
       }
@@ -222,7 +241,7 @@ export function createSpotifyCatalog(
 /** Anahtar tanımlı değilse her arama `unavailable` döner; gönderim kapaksız sürer. */
 export const unavailableCatalog: MusicCatalog = {
   async searchArtist() { return { status: "unavailable" }; },
-  async searchTrack() { return { status: "unavailable" }; },
+  async searchTracks() { return { status: "unavailable" }; },
 };
 
 function mockId(kind: string, value: string): string {
@@ -235,25 +254,28 @@ function mockImageUrl(value: string): string {
 }
 
 /**
- * Sahte katalog: ağ kullanmaz, adı olduğu gibi döndürür. Kapak adresi sahte
- * indiriciyle (`mockCoverFetcher`) eşleşir; ikisi de ağa çıkmaz.
+ * Sahte katalog: ağ kullanmaz, adı olduğu gibi döndürür (şarkıda yalnızca alan
+ * süzgeçli arama sonuç verir). Kapak adresi sahte indiriciyle (`mockCoverFetcher`)
+ * eşleşir; ikisi de ağa çıkmaz.
  */
 export const mockCatalog: MusicCatalog = {
   async searchArtist(name) {
     const spotifyId = mockId("artist", name);
     return { status: "found", item: { spotifyId, name: name.trim(), imageUrl: mockImageUrl(spotifyId) } };
   },
-  async searchTrack(title, artist) {
+  async searchTracks({ kind, title, artist }) {
+    // Serbest metin araması hiç sonuç döndürmez: e2e/MOCK akışı deterministik kalır.
+    if (kind === "text") return { status: "not_found" };
     const spotifyId = mockId("track", `${title}\0${artist}`);
     return {
       status: "found",
-      item: {
+      item: [{
         spotifyId,
         title: title.trim(),
         primaryArtist: artist.trim(),
         artists: [artist.trim()],
         imageUrl: mockImageUrl(spotifyId),
-      },
+      }],
     };
   },
 };
