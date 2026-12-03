@@ -1583,6 +1583,12 @@ function leftmostAlignedPair(
  * metin sütununun solunda kalır. Her sıra bandında hizalı başlık/sanatçı çifti aranır; bulunursa
  * kapak kırıntısı yerine bu çift kullanılır. Kelime kutuları varsa satırların solundaki kırıntı
  * kelimeleri atılır (kapak sütunu).
+ *
+ * Sıra kanıtı tutarsızsa (J5) tüm çiftler `layoutLow` olur: bir sıra satırının bandında seçilen çift o
+ * satırın kendisi değil. Satır aralığı sıra rakamlarından çıkar; yanlış okunmuş bir rakam ("1" → "4")
+ * aralığı büyütür ve bant komşu sıranın çiftini kapsar (F5: 5. sıraya 3. şarkı yüksek güvenle
+ * yazılıyordu). Adım başına aralığın ayrışması tek başına kanıt değildir: gerçek kartlarda satırlar
+ * kademelidir (adımlar 173–234 px).
  */
 function pairTitleArtistRows(
   rawLines: readonly OcrLine[],
@@ -1679,10 +1685,16 @@ function pairTitleArtistRows(
     });
   };
 
-  for (const { entry, centerY } of anchors) {
+  const anchorPairs = anchors.map(({ entry, centerY }) => ({ entry, best: findPair(centerY) }));
+  // Sıra satırının çifti kendi satırında olmalı (başlık kutusu sıra satırıyla düşeyde örtüşür)
+  const inconsistent = anchorPairs.some(
+    ({ entry, best }) => best !== null && verticalOverlap(best.title.box, entry.bbox) <= 0,
+  );
+  for (const { entry, best } of anchorPairs) {
     // Çift yoksa sıra satırından çıkarılan ayrıştırma (hizalı alt satır kuralı) geçerli kalır
-    const best = findPair(centerY);
-    if (best) store(entry.rank, best, entryReasons(entry), entry.leftBound);
+    if (!best) continue;
+    const reasons = entryReasons(entry);
+    store(entry.rank, best, { ...reasons, layoutLow: reasons.layoutLow || inconsistent }, entry.leftBound);
   }
 
   // Sıra rakamı hiç okunamayan satır: satır aralığından beklenen konumda hizalı bir başlık/sanatçı
@@ -1719,7 +1731,7 @@ function pairTitleArtistRows(
       )[0];
     if (!gutter) continue;
     // Rakamı okunamamış satırın kanıt glifi yoktur: sol sınır tahminidir
-    store(rank, pair, { rankInferred: true, layoutLow: false }, null);
+    store(rank, pair, { rankInferred: true, layoutLow: inconsistent }, null);
     rankChecks.push({ list: "tracks", index: rank - 1, rank, box: gutter.bbox });
   }
   return rankChecks;
