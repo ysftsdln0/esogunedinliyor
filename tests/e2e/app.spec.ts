@@ -6,6 +6,7 @@ import {
   test,
   webkit,
   type Browser,
+  type BrowserContextOptions,
   type Locator,
   type Page,
   type Request,
@@ -38,8 +39,8 @@ const WRAPPED = {
  * Sunucu e2e'de `TRUST_PROXY=1` ile çalışır; her bağlam kendi `X-Real-IP`'siyle
  * ayrı hız sınırı kovası kullanır (Nginx'in yazdığı başlığı taklit eder).
  */
-function uploadContext(browser: Browser, ip: string) {
-  return browser.newContext({ extraHTTPHeaders: { "x-real-ip": ip } });
+function uploadContext(browser: Browser, ip: string, options: BrowserContextOptions = {}) {
+  return browser.newContext({ ...options, extraHTTPHeaders: { "x-real-ip": ip } });
 }
 
 /**
@@ -818,6 +819,31 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByTestId("submitted-card")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeFocused();
     expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
+
+    await context.close();
+  });
+
+  test("/yukle hareket azaltılmışsa kutlama oynamaz, kart hemen çizilir ve sayfa en üstte başlar", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.78", {
+      reducedMotion: "reduce",
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Yok", "1414");
+    await submitButton.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await submitButton.click();
+
+    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    // Başlıkla aynı karede: kutlama yok, kart zaten çizili, sayfa en üstte.
+    expect(await page.getByTestId("submitted-card").count()).toBe(1);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.getByTestId("submit-success")).not.toHaveAttribute("data-celebrating", "true");
+    await expect(page.getByRole("button", { name: "Kartımı hemen göster" })).toHaveCount(0);
+    await expect(page.getByTestId("submitted-card")).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
     await context.close();
   });
