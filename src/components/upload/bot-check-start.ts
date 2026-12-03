@@ -2,13 +2,14 @@ import { isStaleDeployError } from "@/lib/stale-deploy";
 import type { BotChallenge, BotChallengeResult } from "@/lib/upload-contract";
 
 /**
- * Widget modülü yüklenemediğinde (eski sekmenin parçası 404 ya da bağlantı koptu) ya da
- * açılış zaman aşımına uğradığında nötr metin: "Site güncellendi" her zaman doğru olmaz.
+ * Widget modülü yüklenemediğinde (eski sekmenin parçası 404 ya da bağlantı koptu) nötr
+ * metin: "Site güncellendi" her zaman doğru olmaz.
  */
 export const BOT_CHECK_OUTDATED_MESSAGE = "Doğrulama yüklenemedi. Devam etmek için sayfayı yenile.";
 
-/** Widget modülü ile meydan okumanın birlikte bitmesi için tanınan süre. */
-export const BOT_CHECK_START_TIMEOUT_MS = 15_000;
+/** Açılış bu süreyi aşarsa kutu yavaş yükleme notunu gösterir; beklemek yine varsayılandır. */
+export const BOT_CHECK_SLOW_MS = 10_000;
+export const BOT_CHECK_SLOW_MESSAGE = "Doğrulama yavaş yükleniyor; bağlantın yavaşsa biraz bekle.";
 
 /** Bot doğrulamasının açılış sonucu (widget modülü + meydan okuma action'ı). */
 export type BotCheckStart =
@@ -16,9 +17,8 @@ export type BotCheckStart =
   /** Meydan okuma action'ı sunucuda tanınmadı (site güncellendi): yalnız yenileme düzeltir. */
   | { kind: "stale" }
   /**
-   * Widget modülü (dinamik `import()` / parça) yüklenemedi ya da açılış zaman aşımına
-   * uğradı. Eski sekmede eski parça 404 verebilir; bağlantı kopmuş ya da istek asılı
-   * kalmış da olabilir. Hepsinde sayfayı yenilemek önerilir.
+   * Widget modülü (dinamik `import()` / parça) yüklenemedi. Eski sekmede eski parça 404
+   * verebilir; bağlantı kopmuş da olabilir. İkisinde de sayfayı yenilemek önerilir.
    */
   | { kind: "outdated" }
   /** Geçici hata; `message` sunucunun `rate_limited` metni, diğer hâllerde `null`. */
@@ -43,34 +43,32 @@ export function settleBotCheckStart(
   return { kind: "ready", challenge: result.data };
 }
 
+/** Eşzamanlı fırlatmayı da reddedilen söze çevirir; çağrı yine hemen yapılır. */
+async function attempt<T>(call: () => Promise<T>): Promise<T> {
+  return call();
+}
+
 /**
- * Widget modülünü yükler, meydan okumayı ister ve tek sonuç döndürür; asılı kalan istek
- * kutuyu "hazırlanıyor"da bırakmaz.
+ * Widget modülünü yükler, meydan okumayı ister ve tek sonuç döndürür; söz reddedilmez.
+ * Süre sınırı yoktur: Next action'ları sırayla ve süre sınırı olmadan yürütür, yavaşlık
+ * öğrencinin bağlantısındandır; geç gelen başarı atılmaz (yavaşlık notu kutununki).
  * - Action eski sekme hatasıyla reddedilirse modül beklenmeden `stale`.
- * - `timeoutMs` içinde ikisi de bitmezse `outdated` (yenileme uyarısı). "Tekrar dene"
- *   yetmezdi: Next action'ları sırayla yürütür (asılı action yenisini de bekletir),
- *   asılı modül yüklemesinin sözü de paylaşılır.
- * - Diğer hâllerde `settleBotCheckStart`: modül önce reddedilse de (süre içinde) action'ın
- *   eski sekme bilgisi beklenir.
+ * - Diğer hâllerde ikisi de bitince `settleBotCheckStart`: modül önce reddedilse de
+ *   action'ın eski sekme bilgisi beklenir.
  */
 export function startBotCheck(
   loadModule: () => Promise<unknown>,
   requestChallenge: () => Promise<BotChallengeResult>,
-  timeoutMs: number = BOT_CHECK_START_TIMEOUT_MS,
 ): Promise<BotCheckStart> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve({ kind: "outdated" }), timeoutMs);
-    const finish = (outcome: BotCheckStart) => {
-      clearTimeout(timer);
-      resolve(outcome);
-    };
-    const moduleLoad = loadModule();
-    const challenge = requestChallenge();
+  const moduleLoad = attempt(loadModule);
+  const challenge = attempt(requestChallenge);
+  const staleAction = new Promise<BotCheckStart>((resolve) => {
     challenge.catch((error: unknown) => {
-      if (isStaleDeployError(error)) finish({ kind: "stale" });
-    });
-    void Promise.allSettled([moduleLoad, challenge]).then(([loaded, requested]) => {
-      finish(settleBotCheckStart(loaded, requested));
+      if (isStaleDeployError(error)) resolve({ kind: "stale" });
     });
   });
+  const both = Promise.allSettled([moduleLoad, challenge]).then(([loaded, requested]) =>
+    settleBotCheckStart(loaded, requested));
+  // Beklenmeyen biçimde bir yanıt da (sonuç çevrilirken fırlar) görünür hataya düşer.
+  return Promise.race([staleAction, both]).catch((): BotCheckStart => ({ kind: "error", message: null }));
 }

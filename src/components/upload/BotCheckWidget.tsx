@@ -3,8 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import { loadAltcha } from "@/components/upload/altcha-loader";
-import { BOT_CHECK_OUTDATED_MESSAGE, startBotCheck } from "@/components/upload/bot-check-start";
-import { STALE_DEPLOY_MESSAGE, UPLOAD_RELOAD_NOTE } from "@/lib/stale-deploy";
+import {
+  BOT_CHECK_OUTDATED_MESSAGE,
+  BOT_CHECK_SLOW_MESSAGE,
+  BOT_CHECK_SLOW_MS,
+  startBotCheck,
+  type BotCheckStart,
+} from "@/components/upload/bot-check-start";
+import { STALE_DEPLOY_ACTION, STALE_DEPLOY_MESSAGE, UPLOAD_RELOAD_NOTE, reloadPage } from "@/lib/stale-deploy";
 import type { BotChallenge } from "@/lib/upload-contract";
 import { requestBotChallenge } from "@/server/actions/bot-check";
 
@@ -36,10 +42,13 @@ function workerCount(): number {
 }
 
 /**
- * Yenileme gerektiren hata: tanınmayan action, yüklenemeyen widget modülü ya da zaman aşımı.
- * Hiçbirinde "Tekrar dene" çıkmaz, yenileme uyarısı gösterilir.
+ * Yenileme gerektiren hata: tanınmayan action ya da yüklenemeyen widget modülü. İkisinde de
+ * "Tekrar dene" çıkmaz, yenileme uyarısı gösterilir.
  */
 type ReloadReason = "stale" | "outdated";
+
+const BUTTON_CLASS =
+  "rounded-full border border-cream/45 px-3 py-1 font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon";
 
 type BotCheckWidgetProps = {
   /** Değiştiğinde yeni meydan okuma alınır (ör. başarısız gönderimden sonra; çözümler tek kullanımlıktır). */
@@ -58,6 +67,8 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   const [errorText, setErrorText] = useState<string | null>(null);
   /** Yeniden deneme yerine yenileme gerekiyor (site güncellendi ya da modül yüklenemedi). */
   const [reloadReason, setReloadReason] = useState<ReloadReason | null>(null);
+  /** Açılış `BOT_CHECK_SLOW_MS`'yi aştı, sonuç hâlâ bekleniyor. */
+  const [slow, setSlow] = useState(false);
   const reloadButtonRef = useRef<HTMLButtonElement>(null);
   /** "Tekrar dene"ye basıldı, sonucu henüz gelmedi; ilk sonuçta temizlenir (tek kullanımlık). */
   const retryRequestedRef = useRef(false);
@@ -107,6 +118,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
 
   useEffect(() => {
     let cancelled = false;
+    let slowTimer: ReturnType<typeof setTimeout> | undefined;
     const mount = mountRef.current;
     const start = () => {
       const run = runRef.current + 1;
@@ -115,27 +127,42 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       setErrorText(null);
       setReloadReason(null);
       setState("loading");
-      void startBotCheck(loadAltcha, requestBotChallenge).then((outcome) => {
+      setSlow(false);
+      // Önceki açılışın sayacı burada kalmaz: sonucu gelince ya da efekt temizlenirken silinir.
+      slowTimer = setTimeout(() => setSlow(true), BOT_CHECK_SLOW_MS);
+      // Sonuç ne kadar geç gelirse gelsin işlenir; yalnız yerini yeni açılışa bırakan atılır.
+      const finish = (outcome: BotCheckStart) => {
         if (cancelled || runRef.current !== run) return;
+        clearTimeout(slowTimer);
+        setSlow(false);
         const retried = retryRequestedRef.current;
         retryRequestedRef.current = false;
+        let failure: Exclude<BotCheckStart, { kind: "ready" }>;
         if (outcome.kind === "ready") {
-          mountWidget(outcome.challenge, run, start);
-          return;
-        }
-        if (outcome.kind === "error") {
-          setErrorText(outcome.message);
+          try {
+            mountWidget(outcome.challenge, run, start);
+            return;
+          } catch {
+            failure = { kind: "error", message: null };
+          }
         } else {
-          setReloadReason(outcome.kind);
+          failure = outcome;
+        }
+        if (failure.kind === "error") {
+          setErrorText(failure.message);
+        } else {
+          setReloadReason(failure.kind);
           if (retried) setReloadFocusKey((key) => key + 1);
         }
         setState("error");
-      });
+      };
+      void startBotCheck(loadAltcha, requestBotChallenge).then(finish);
     };
     start();
     return () => {
       cancelled = true;
       runRef.current += 1;
+      clearTimeout(slowTimer);
       mount?.replaceChildren();
     };
   }, [resetKey, retryKey, mountWidget]);
@@ -146,9 +173,12 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
     if (reloadFocusKey > 0) reloadButtonRef.current?.focus();
   }, [reloadFocusKey]);
   const showReload = state === "error" && reloadReason !== null;
+  const showSlow = state === "loading" && slow;
 
   // Yenileme uyarısı kendi `role="alert"` kutusunda okunur; burada ikinci kez okunmaz.
-  const liveText = state !== "error" ? STATE_TEXT[state] : reloadReason !== null ? "" : (errorText ?? STATE_TEXT.error);
+  const liveText = showSlow
+    ? BOT_CHECK_SLOW_MESSAGE
+    : state !== "error" ? STATE_TEXT[state] : reloadReason !== null ? "" : (errorText ?? STATE_TEXT.error);
 
   return (
     <div data-testid="bot-check" data-state={state} className="bot-check-dark w-full min-w-0 max-w-full space-y-2">
@@ -156,8 +186,18 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       <p aria-live="polite" className="sr-only">
         {liveText}
       </p>
-      {state === "loading" && (
+      {state === "loading" && !slow && (
         <p className="text-xs font-medium text-cream/75">{STATE_TEXT.loading}</p>
+      )}
+      {showSlow && (
+        // Uyarı (`alert`) değil: metni yukarıdaki kibar canlı bölge okur, odak taşınmaz.
+        <div data-testid="bot-check-slow" className="flex flex-wrap items-center gap-2 text-xs font-medium text-cream/75">
+          <p>{BOT_CHECK_SLOW_MESSAGE}</p>
+          <p className="w-full text-cream/80">{UPLOAD_RELOAD_NOTE}</p>
+          <button type="button" onClick={reloadPage} className={BUTTON_CLASS}>
+            {STALE_DEPLOY_ACTION}
+          </button>
+        </div>
       )}
       {showReload && (
         <StaleDeployNotice
@@ -166,7 +206,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
           detail={UPLOAD_RELOAD_NOTE}
           detailClassName="w-full text-cream/80"
           className="flex flex-wrap items-center gap-2 text-xs font-medium text-danger"
-          buttonClassName="rounded-full border border-cream/45 px-3 py-1 font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
+          buttonClassName={BUTTON_CLASS}
         />
       )}
       {state === "error" && reloadReason === null && (
@@ -178,7 +218,7 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
               retryRequestedRef.current = true;
               setRetryKey((key) => key + 1);
             }}
-            className="rounded-full border border-cream/45 px-3 py-1 font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
+            className={BUTTON_CLASS}
           >
             Tekrar dene
           </button>

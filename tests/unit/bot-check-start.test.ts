@@ -2,7 +2,6 @@ import { UnrecognizedActionError } from "next/dist/client/components/unrecognize
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BOT_CHECK_OUTDATED_MESSAGE,
-  BOT_CHECK_START_TIMEOUT_MS,
   settleBotCheckStart,
   startBotCheck,
   type BotCheckStart,
@@ -89,13 +88,42 @@ describe("startBotCheck", () => {
     ["the module load hangs", () => hang<unknown>(), answered],
     ["the module fails and the action hangs", chunkFailed, () => hang<BotChallengeResult>()],
     ["the action hangs", loaded, () => hang<BotChallengeResult>()],
-  ])("asks for a reload after the timeout when %s", async (_label, loadModule, requestChallenge) => {
+  ])("has no deadline: keeps waiting without a timer when %s", async (_label, loadModule, requestChallenge) => {
     const seen = observe(startBotCheck(loadModule, requestChallenge));
-    await vi.advanceTimersByTimeAsync(BOT_CHECK_START_TIMEOUT_MS - 1);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(seen.outcome).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(seen.outcome).toEqual({ kind: "outdated" });
-    expect(BOT_CHECK_START_TIMEOUT_MS).toBe(15_000);
+  });
+
+  it("delivers a success however late it arrives", async () => {
+    let answer: (result: BotChallengeResult) => void = () => undefined;
+    const seen = observe(startBotCheck(loaded, () => new Promise((resolve) => {
+      answer = resolve;
+    })));
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    answer({ ok: true, data: challenge });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.outcome).toEqual({ kind: "ready", challenge });
+  });
+
+  const throwing = (error: Error) => () => {
+    throw error;
+  };
+
+  it.each([
+    ["the module loader", throwing(new Error("boom")), answered, { kind: "outdated" }],
+    ["the challenge request", loaded, throwing(new Error("boom")), { kind: "error", message: null }],
+    ["a stale challenge request", loaded, throwing(unrecognized()), { kind: "stale" }],
+  ])("settles into a visible state when %s throws synchronously", async (_label, loadModule, requestChallenge, expected) => {
+    const seen = observe(startBotCheck(loadModule, requestChallenge));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.outcome).toEqual(expected);
+  });
+
+  it("settles into a retryable error when the answer has an unexpected shape", async () => {
+    const seen = observe(startBotCheck(loaded, () => Promise.resolve(undefined as unknown as BotChallengeResult)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.outcome).toEqual({ kind: "error", message: null });
   });
 
   it("still waits for the stale action when the module chunk fails first", async () => {
@@ -110,17 +138,15 @@ describe("startBotCheck", () => {
     expect(seen.outcome).toEqual({ kind: "stale" });
   });
 
-  it("does not cut a non-stale action failure short and clears the timer when done", async () => {
+  it("does not cut a non-stale action failure short", async () => {
     const offline = () => Promise.reject(new TypeError("Failed to fetch"));
     const waiting = observe(startBotCheck(() => hang(), offline));
     await vi.advanceTimersByTimeAsync(0);
     expect(waiting.outcome).toBeUndefined();
-    vi.clearAllTimers();
 
     const ready = observe(startBotCheck(loaded, answered));
     await vi.advanceTimersByTimeAsync(0);
     expect(ready.outcome).toEqual({ kind: "ready", challenge });
-    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

@@ -1362,6 +1362,43 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle yavaş bot doğrulaması süre sınırına takılmaz: yavaşlık notu çıkar, geç gelen yanıt widget'ı kurar", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.96");
+    const page = await context.newPage();
+    // İlk meydan okuma action'ı (gövdesi boş argüman listesi) eski 15 sn sınırından da geç
+    // yanıtlanır. Next action'ları sırayla yürütür: arkasındakiler (dev'de çift efekt) de bekler.
+    let delayed = false;
+    await page.route("**/yukle", async (route) => {
+      const request = route.request();
+      if (!delayed && request.method() === "POST" && request.headers()["next-action"] && request.postData() === "[]") {
+        delayed = true;
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 17_000));
+      }
+      await route.fallback();
+    });
+
+    await goToPartialListRead(page, "fen", "kimya", { topArtists: ["Kuzey Rüzgarı"] });
+    const botCheck = page.getByTestId("bot-check");
+    const slowNote = botCheck.getByTestId("bot-check-slow");
+    await expect(slowNote).toContainText("Doğrulama yavaş yükleniyor; bağlantın yavaşsa biraz bekle.", { timeout: 14_000 });
+    await expect(slowNote).toContainText("Yenileyince seçtiğin görselleri yeniden eklemen gerekecek.");
+    await expect(slowNote.getByRole("button", { name: "Sayfayı yenile" })).toBeVisible();
+    await expect(botCheck.getByRole("alert")).toHaveCount(0);
+    const name = page.getByRole("textbox", { name: "Adın", exact: true });
+    await name.fill("Deniz");
+
+    await expectBotCheckVerified(page);
+    // Paralel yüklenen Türkçe metinler kutuya uygulanır.
+    await expect(botCheck.locator("altcha-widget")).toContainText("Doğrulandı");
+    await expect(slowNote).toHaveCount(0);
+    await expect(botCheck.getByTestId("stale-deploy-notice")).toHaveCount(0);
+    await expect(name).toBeFocused();
+
+    await context.close();
+  });
+
   test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
     browser,
   }) => {

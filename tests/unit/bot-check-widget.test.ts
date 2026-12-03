@@ -1,0 +1,246 @@
+// @vitest-environment happy-dom
+import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BOT_CHECK_OUTDATED_MESSAGE, BOT_CHECK_SLOW_MESSAGE, BOT_CHECK_SLOW_MS } from "@/components/upload/bot-check-start";
+import { STALE_DEPLOY_ACTION, STALE_DEPLOY_MESSAGE, UPLOAD_RELOAD_NOTE } from "@/lib/stale-deploy";
+import type { BotChallenge, BotChallengeResult } from "@/lib/upload-contract";
+
+const mocks = vi.hoisted(() => ({
+  requestBotChallenge: vi.fn<() => Promise<unknown>>(),
+  loadAltcha: vi.fn<() => Promise<unknown>>(),
+}));
+
+vi.mock("@/server/actions/bot-check", () => ({ requestBotChallenge: mocks.requestBotChallenge }));
+vi.mock("@/components/upload/altcha-loader", () => ({ loadAltcha: mocks.loadAltcha }));
+
+const { BotCheckWidget } = await import("@/components/upload/BotCheckWidget");
+
+const challenge = { parameters: {}, signature: "ab" } as unknown as BotChallenge;
+const success: BotChallengeResult = { ok: true, data: challenge };
+const unrecognized = () => new UnrecognizedActionError('Server Action "abc" was not found on the server.');
+
+function deferred() {
+  let resolve: (value: unknown) => void = () => undefined;
+  let reject: (reason: unknown) => void = () => undefined;
+  const promise = new Promise<unknown>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Sıradaki meydan okuma isteği elle sonuçlandırılana kadar bekler. */
+function pendingChallenge() {
+  const request = deferred();
+  mocks.requestBotChallenge.mockImplementationOnce(() => request.promise);
+  return request;
+}
+
+let root: Root;
+let host: HTMLDivElement;
+/** Bot kutusunun dışındaki alan (ör. şarkı sanatçısı). */
+let field: HTMLInputElement;
+let mounted = false;
+
+async function render(resetKey = 0) {
+  await act(async () => {
+    root.render(createElement(BotCheckWidget, { resetKey, onPayload: () => undefined }));
+  });
+  mounted = true;
+}
+
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+async function settle(action: () => void) {
+  await act(async () => {
+    action();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+}
+
+async function unmount() {
+  await act(async () => root.unmount());
+  mounted = false;
+}
+
+const box = () => host.querySelector<HTMLElement>('[data-testid="bot-check"]')!;
+const slowNote = () => host.querySelector<HTMLElement>('[data-testid="bot-check-slow"]');
+const reloadNotice = () => host.querySelector<HTMLElement>('[data-testid="stale-deploy-notice"]');
+const widget = () => host.querySelector("altcha-widget");
+const liveText = () => host.querySelector('[aria-live="polite"]')!.textContent;
+const button = (name: string) =>
+  [...host.querySelectorAll("button")].find((item) => item.textContent === name) ?? null;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  mocks.requestBotChallenge.mockReset();
+  mocks.loadAltcha.mockReset().mockResolvedValue(undefined);
+  field = document.createElement("input");
+  host = document.createElement("div");
+  document.body.append(field, host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  if (mounted) await unmount();
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("BotCheckWidget — slow load", () => {
+  it("shows a polite note with a reload button at 10 s and keeps waiting", async () => {
+    pendingChallenge();
+    await render();
+    field.focus();
+    await advance(BOT_CHECK_SLOW_MS - 1);
+    expect(slowNote()).toBeNull();
+    await advance(1);
+    expect(BOT_CHECK_SLOW_MS).toBe(10_000);
+    expect(slowNote()?.textContent).toContain(BOT_CHECK_SLOW_MESSAGE);
+    expect(slowNote()?.textContent).toContain(UPLOAD_RELOAD_NOTE);
+    expect(button(STALE_DEPLOY_ACTION)).not.toBeNull();
+    expect(liveText()).toBe(BOT_CHECK_SLOW_MESSAGE);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(box().dataset.state).toBe("loading");
+    expect(document.activeElement).toBe(field);
+
+    await advance(60 * 60_000);
+    expect(box().dataset.state).toBe("loading");
+    expect(reloadNotice()).toBeNull();
+  });
+
+  it.each([["the body", false], ["a field", true]])(
+    "mounts the widget on a success at 20 s without moving focus from %s",
+    async (_label, inField) => {
+      const request = pendingChallenge();
+      await render();
+      if (inField) field.focus();
+      const before = document.activeElement;
+      await advance(20_000);
+      await settle(() => request.resolve(success));
+      expect(widget()).not.toBeNull();
+      expect(slowNote()).toBeNull();
+      expect(reloadNotice()).toBeNull();
+      expect(document.activeElement).toBe(before);
+      await settle(() => widget()!.dispatchEvent(
+        new CustomEvent("statechange", { detail: { state: "verified", payload: "p" } }),
+      ));
+      expect(box().dataset.state).toBe("verified");
+    },
+  );
+
+  it("shows the stale notice when the action turns out stale at 20 s", async () => {
+    const request = pendingChallenge();
+    await render();
+    await advance(20_000);
+    await settle(() => request.reject(unrecognized()));
+    expect(reloadNotice()?.textContent).toContain(STALE_DEPLOY_MESSAGE);
+    expect(slowNote()).toBeNull();
+    expect(box().dataset.state).toBe("error");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each([
+    ["a failed module", "outdated"],
+    ["a failed request", "error"],
+  ])("replaces the note with the real result after %s", async (_label, kind) => {
+    const chunk = deferred();
+    if (kind === "outdated") mocks.loadAltcha.mockImplementationOnce(() => chunk.promise);
+    const request = pendingChallenge();
+    await render();
+    await advance(20_000);
+    await settle(() => {
+      if (kind === "outdated") {
+        chunk.reject(new Error("Loading chunk failed"));
+        request.resolve(success);
+      } else {
+        request.reject(new TypeError("Failed to fetch"));
+      }
+    });
+    expect(slowNote()).toBeNull();
+    if (kind === "outdated") expect(reloadNotice()?.textContent).toContain(BOT_CHECK_OUTDATED_MESSAGE);
+    else expect(button("Tekrar dene")).not.toBeNull();
+  });
+
+  it("clears the slow timer once the result is in", async () => {
+    mocks.requestBotChallenge.mockResolvedValue(success);
+    await render();
+    await advance(0);
+    expect(widget()).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    await advance(BOT_CHECK_SLOW_MS);
+    expect(slowNote()).toBeNull();
+  });
+
+  it("restarts the timer when a newer run replaces the pending one", async () => {
+    pendingChallenge();
+    await render(0);
+    await advance(BOT_CHECK_SLOW_MS - 1_000);
+    pendingChallenge();
+    await render(1);
+    expect(vi.getTimerCount()).toBe(1);
+    await advance(BOT_CHECK_SLOW_MS - 1);
+    expect(slowNote()).toBeNull();
+    await advance(1);
+    expect(slowNote()).not.toBeNull();
+
+    pendingChallenge();
+    await render(2);
+    expect(slowNote()).toBeNull();
+  });
+
+  it("drops the previous run's timer when an expired challenge is refreshed", async () => {
+    mocks.requestBotChallenge.mockResolvedValueOnce(success);
+    await render();
+    await advance(0);
+    pendingChallenge();
+    await settle(() => widget()!.dispatchEvent(new CustomEvent("statechange", { detail: { state: "expired" } })));
+    expect(vi.getTimerCount()).toBe(1);
+    await advance(BOT_CHECK_SLOW_MS);
+    expect(slowNote()).not.toBeNull();
+  });
+
+  it("leaves no timer behind after unmount", async () => {
+    pendingChallenge();
+    await render();
+    expect(vi.getTimerCount()).toBe(1);
+    await unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("shows a retryable error when the widget cannot be built from the answer", async () => {
+    // `JSON.stringify` BigInt'te fırlatır: kutu "hazırlanıyor"da kalmamalı.
+    mocks.requestBotChallenge.mockResolvedValue({ ok: true, data: { parameters: { cost: BigInt(1) } } });
+    await render();
+    await advance(0);
+    expect(box().dataset.state).toBe("error");
+    expect(button("Tekrar dene")).not.toBeNull();
+  });
+
+  it("shows a visible error when the request or the loader throws synchronously", async () => {
+    mocks.requestBotChallenge.mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    await render();
+    await advance(0);
+    expect(box().dataset.state).toBe("error");
+    expect(button("Tekrar dene")).not.toBeNull();
+
+    mocks.loadAltcha.mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    mocks.requestBotChallenge.mockResolvedValueOnce(success);
+    await render(1);
+    await advance(0);
+    expect(box().dataset.state).toBe("error");
+    expect(reloadNotice()?.textContent).toContain(BOT_CHECK_OUTDATED_MESSAGE);
+  });
+});
