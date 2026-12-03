@@ -318,7 +318,150 @@ function neighbourClasses(
   return classes ? { classes, heights } : null;
 }
 
-type DotResult = { dot: boolean; tall: boolean | null } | null;
+type DotResult = { dot: boolean | null; tall: boolean | null } | null;
+
+/**
+ * Nokta adayının biçimi (J3): boyu ≤ 0,4 × harf boyu, genişliği gövdenin çizgi kalınlığının (alan / boy;
+ * serifli gövdede kutu genişliğinden dardır) %50–%150'si ve genişliğinin en az yarısı gövdenin üstünde.
+ * Kırpmanın ya da yoklamanın kenarına değen (kesilmiş) bileşen ve başka satırın glifine ait mürekkep asla
+ * nokta değildir.
+ */
+const DOT_MAX_HEIGHT_RATIO = 0.4;
+const DOT_WIDTH_TOLERANCE = 0.5;
+const DOT_STEM_OVERLAP_RATIO = 0.5;
+/** Noktanın alt kenarı gövde tepesinin en çok bu kadar (× harf boyu) üstünde */
+const DOT_MAX_GAP_RATIO = 0.6;
+/**
+ * Başka satırın glifi: tamamı gövde tepesinin üstünde kalan, nokta boyundan büyük bileşen. Ona bu kadar
+ * (× harf boyu) yakın küçük mürekkep (çengel, alt uzantı ucu, nokta, virgül) o glifin parçasıdır.
+ */
+const OTHER_ROW_TOUCH_RATIO = 0.25;
+
+/**
+ * Nokta/işaret aranan bileşenler: yoklama varsa onun bileşenleri ve kırpmanın kesilmemiş bileşenleri (kırpmanın
+ * kestiği parçanın bütünü yoklamadadır), yoksa yalnız kırpmanınkiler
+ */
+interface MarkPool {
+  comps: readonly InkComponent[];
+  /** Bileşen havuzun kenarına değiyor (kesilmiş; gerçek biçimi bilinmez) */
+  clipped: (c: InkComponent) => boolean;
+  /** Havuz bu düşey konumu ve yatay aralığı görüyor mu */
+  observes: (y: number, x0: number, x1: number) => boolean;
+}
+
+function markPool(evidence: LineEvidence): MarkPool {
+  const ctx = evidence.context;
+  const cropClipped = (c: InkComponent) =>
+    c.y0 <= 0 || c.y1 >= evidence.height || c.x0 <= 0 || c.x1 >= evidence.width;
+  if (ctx && ctx.components.length > 0) {
+    const top = ctx.y0 ?? 0;
+    const bottom = ctx.y1 ?? evidence.height;
+    return {
+      comps: [...ctx.components, ...evidence.components.filter((c) => !cropClipped(c))],
+      clipped: (c) => c.y0 <= top || c.y1 >= bottom || c.x0 <= ctx.x0 || c.x1 >= ctx.x1,
+      observes: (y, x0, x1) => y >= top && x0 >= ctx.x0 && x1 <= ctx.x1,
+    };
+  }
+  return {
+    comps: evidence.components,
+    clipped: cropClipped,
+    observes: (y, x0, x1) => y >= 0 && x0 >= 0 && x1 <= evidence.width,
+  };
+}
+
+function boxGap(a: InkComponent, b: InkComponent): number {
+  return Math.max(0, a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1);
+}
+
+/**
+ * Küçük mürekkep başka satırın glifine mi ait? Tamamı `top`un üstünde kalan nokta boyundan büyük bir
+ * bileşene `OTHER_ROW_TOUCH_RATIO` × harf boyundan yakınsa (üst satırın alt uzantısı, çengeli, noktası).
+ */
+function belongsToOtherRow(c: InkComponent, comps: readonly InkComponent[], top: number, span: number): boolean {
+  return comps.some(
+    (g) =>
+      g !== c &&
+      g.y1 - g.y0 > span * DOT_MAX_HEIGHT_RATIO &&
+      g.y1 <= top + 1 &&
+      boxGap(c, g) <= span * OTHER_ROW_TOUCH_RATIO,
+  );
+}
+
+/** Noktası aranan gövde bölgesi: yatay aralık, gövde tepesi ve çizgi kalınlığı (bilinmiyorsa `null`) */
+interface StemRegion {
+  x0: number;
+  x1: number;
+  top: number;
+  /** Gövdenin ortalama çizgi kalınlığı (alan / boy); kaynaşmış gövdede bilinmez: nokta biçimi sınanamaz */
+  stroke: number | null;
+  /** Gövde kırpmanın üst kenarına değiyor: tepesi (ve penceresi) bilinmez */
+  cut: boolean;
+}
+
+function stemRegion(stem: InkComponent): StemRegion {
+  const top = bodyTop(stem);
+  return { x0: stem.x0, x1: stem.x1, top, stroke: stem.area / Math.max(1, stem.y1 - top), cut: stem.y0 <= 0 };
+}
+
+/**
+ * Gövdenin üstündeki nokta kanıtı. `dot`: `true` var, `false` KESİN yok, `null` karar yok. `possible`: nokta
+ * olabilecek ama nokta sayılmayan mürekkep var; noktasız harf onunla kanıtlanamaz.
+ * - var: boğaz (bağlı nokta) ya da pencerede nokta biçiminde, kesilmemiş, başka satıra ait olmayan ve alt
+ *   kenarı gövdeye `DOT_MAX_GAP_RATIO` × harf boyundan yakın bileşen;
+ * - kesin yok: gövde kırpmada kesilmemiş, `DOT_WINDOW_RATIO` × harf boyu pencere tamamen görülmüş ve
+ *   pencerede nokta boyunda (≤ 0,4 × harf boyu) mürekkep yok. Nokta boyunda ama nokta sayılmayan mürekkep
+ *   (kesilmiş, biçimsiz, başka satırın) kararı engeller. Nokta olmayan büyük mürekkep (V/Y kolu, j, harf
+ *   gövdesi, üst satırın glifi) yalnız `strict` kipte engeller.
+ * - olası nokta (`possible`): nokta sayılmayan nokta boyunda mürekkep ya da tamamı gövde tepesinin üstünde
+ *   kalıp alt kenarı nokta bölgesine (`DOT_MAX_GAP_RATIO`) inen büyük mürekkep (gerçek nokta üst satırın alt
+ *   uzantısına kaynamış olabilir).
+ */
+function dotAbove(
+  evidence: LineEvidence,
+  region: StemRegion,
+  span: number,
+  strict: boolean,
+  stem: InkComponent | null,
+): { dot: boolean | null; possible: boolean } {
+  if (stem !== null && stem.neckY !== null) return { dot: true, possible: false };
+  if (region.cut) return { dot: null, possible: false };
+  const { top } = region;
+  const pool = markPool(evidence);
+  const windowTop = top - span * DOT_WINDOW_RATIO;
+  let seen = false;
+  let blocked = false;
+  let possible = false;
+  for (const c of pool.comps) {
+    if (c === stem || c.area < 2 || overlapX(c, region.x0, region.x1) <= 0) continue;
+    if (!(c.y1 > windowTop && c.y0 < top - 1)) continue;
+    const above = c.y1 <= top + 1;
+    const small = c.y1 - c.y0 <= span * DOT_MAX_HEIGHT_RATIO && above;
+    if (!small) {
+      if (strict) blocked = true;
+      if (above && top - c.y1 <= span * DOT_MAX_GAP_RATIO) possible = true;
+      continue;
+    }
+    const w = c.x1 - c.x0;
+    const shaped =
+      region.stroke !== null &&
+      w >= region.stroke * (1 - DOT_WIDTH_TOLERANCE) &&
+      w <= region.stroke * (1 + DOT_WIDTH_TOLERANCE) &&
+      overlapX(c, region.x0, region.x1) >= w * DOT_STEM_OVERLAP_RATIO;
+    const dot =
+      shaped &&
+      !pool.clipped(c) &&
+      top - c.y1 <= span * DOT_MAX_GAP_RATIO &&
+      !belongsToOtherRow(c, pool.comps, top, span);
+    if (dot) seen = true;
+    else {
+      possible = true;
+      blocked = true;
+    }
+  }
+  if (seen) return { dot: true, possible };
+  const dot = blocked || !pool.observes(windowTop, region.x0, region.x1) ? null : false;
+  return { dot, possible };
+}
 
 /**
  * Nokta testi. `cx` karakterin merkez x'idir. Gövde: bu x'e en yakın harf gövdesi bileşeni.
@@ -333,11 +476,15 @@ export function dotTest(evidence: LineEvidence, cx: number): DotResult {
   return result ? { dot: result.dot, tall: result.tall } : null;
 }
 
-/** `dotTest` ile aynı; kararın dayandığı gövde bileşenini de döndürür */
+/**
+ * `dotTest` ile aynı; kararın dayandığı gövde bileşenini de döndürür. Nokta kanıtı katıdır (`dotAbove`,
+ * `strict`): çelişkili okumada "nokta yok" (`ı`) yüksek güven verebildiğinden pencerede herhangi bir
+ * mürekkep kararı engeller.
+ */
 function dotTestAt(
   evidence: LineEvidence,
   cx: number,
-): { dot: boolean; tall: boolean | null; stem: InkComponent } | null {
+): { dot: boolean | null; tall: boolean | null; stem: InkComponent } | null {
   const metrics = textMetrics(evidence);
   if (!metrics) return null;
   const lineH = lineHeightOf(evidence);
@@ -353,17 +500,7 @@ function dotTestAt(
   if (!scale) return null;
   const span = Math.max(1, scale.classes.capHeight ?? Math.max(...scale.heights));
   const top = bodyTop(stem);
-
-  const separateDot = evidence.components.some(
-    (c) =>
-      c !== stem &&
-      c.area >= 2 &&
-      c.y1 <= top + 1 &&
-      top - c.y1 <= span * 0.6 &&
-      c.y1 - c.y0 <= span * 0.4 &&
-      overlapX(c, Math.max(stem.x0, cx - halfW * 1.5), Math.min(stem.x1, cx + halfW * 1.5)) > 0,
-  );
-  const dot = separateDot || stem.neckY !== null;
+  const dot = dotAbove(evidence, stemRegion(stem), span, true, stem).dot;
   // Kırpmanın üst kenarına değen gövdenin boyu bilinmez
   const tall = stem.y0 > 0 ? stemHeightClass(heightAboveBase(metrics, stem, top), scale.classes) : null;
   return { dot, tall, stem };
@@ -741,49 +878,29 @@ const DOT_WINDOW_RATIO = 0.7;
  */
 function agreedStemEvidence(
   evidence: LineEvidence,
-  cx: number,
-): { stem: InkComponent; dot: boolean | null; tall: boolean | null } | null {
+  glyph: GlyphBox,
+): { stem: InkComponent; dot: boolean | null; possibleDot: boolean; tall: boolean | null } | null {
   const metrics = textMetrics(evidence);
   if (!metrics) return null;
   const lineH = lineHeightOf(evidence);
   const halfW = Math.max(2, lineH * 0.12);
+  const cx = (glyph.x0 + glyph.x1) / 2;
   const stem = metrics.bodies
     .filter((c) => overlapX(c, cx - halfW, cx + halfW) > 0)
     .sort((a, b) => Math.abs(centerX(a) - cx) - Math.abs(centerX(b) - cx))[0];
   if (!stem) return null;
+  if (stem.x1 - stem.x0 > (stem.y1 - bodyTop(stem)) * AGREED_STEM_WIDTH_RATIO) return null;
   const top = bodyTop(stem);
-  if (stem.x1 - stem.x0 > (stem.y1 - top) * AGREED_STEM_WIDTH_RATIO) return null;
   const scale = neighbourClasses(metrics, stem, lineH);
   const span = Math.max(1, scale ? (scale.classes.capHeight ?? Math.max(...scale.heights)) : stem.y1 - top);
-  const pool = [...evidence.components, ...(evidence.context?.components ?? [])];
   const tall = scale && stem.y0 > 0 ? stemHeightClass(heightAboveBase(metrics, stem, top), scale.classes) : null;
-  const dotSeen =
-    stem.neckY !== null ||
-    pool.some(
-      (c) =>
-        c !== stem &&
-        c.area >= 2 &&
-        c.y1 <= top + 1 &&
-        top - c.y1 <= span * 0.6 &&
-        c.y1 - c.y0 <= span * 0.4 &&
-        overlapX(c, stem.x0, stem.x1) > 0,
-    );
-  if (dotSeen) return { stem, dot: true, tall };
   // Yokluk: pencere tamamen görüldü ve içinde NOKTA BOYUNDA (≤ 0,4 × harf boyu) mürekkep yok. Nokta olmayan
   // mürekkep (V/Y kolu, j, harf gövdesi, üst satırın ya da başlığın glifi) kararı engellemez: v6'da
   // pencerede herhangi bir mürekkep "karar yok" sayılıyordu ve iki motorun "ı" yerine okuduğu "i" yüksek
-  // güvenli kalıyordu (F1)
-  const windowTop = top - span * DOT_WINDOW_RATIO;
-  const observedTop = evidence.context?.y0 ?? 0;
-  const dotSized = pool.some(
-    (c) =>
-      c !== stem &&
-      c.y1 > windowTop &&
-      c.y0 < top - 1 &&
-      c.y1 - c.y0 <= span * 0.4 &&
-      overlapX(c, stem.x0, stem.x1) > 0,
-  );
-  return { stem, dot: windowTop >= observedTop && !dotSized ? false : null, tall };
+  // güvenli kalıyordu (F1). Nokta yalnız nokta biçimindeki, kesilmemiş ve başka satıra ait olmayan
+  // bileşendir (F3: üst satırın kırpmada kesilmiş alt uzantısı "İ" noktası sanılıyordu)
+  const { dot, possible } = dotAbove(evidence, stemRegion(stem), span, false, stem);
+  return { stem, dot, possibleDot: possible, tall };
 }
 
 /**
@@ -811,11 +928,14 @@ function contradictsAt(ch: string, glyph: GlyphBox, evidence: LineEvidence): boo
     return false;
   }
   if (ch === "i" || ch === "ı" || ch === "I" || ch === "İ" || ch === "l") {
-    const test = agreedStemEvidence(evidence, (glyph.x0 + glyph.x1) / 2);
+    const test = agreedStemEvidence(evidence, glyph);
     if (!test) return false;
     const dotted = ch === "i" || ch === "İ";
     const shortLetter = ch === "i" || ch === "ı";
-    return (dotted ? test.dot === false : test.dot === true) || (shortLetter ? test.tall === true : test.tall === false);
+    // Noktasız harf, pencerede nokta olabilecek (nokta sayılmayan: başka satıra yakın, biçimsiz) mürekkep
+    // varken kanıtlanamaz: o mürekkep gerçek nokta olabilir ("İ" noktası üst satırın alt uzantısına yakın)
+    const dotContradicts = dotted ? test.dot === false : test.dot === true || test.possibleDot;
+    return dotContradicts || (shortLetter ? test.tall === true : test.tall === false);
   }
   return caseShapeContradicts(ch, glyph, evidence);
 }
@@ -986,7 +1106,7 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
           ch = casing ? "İ" : "i";
           low = true;
           notes.push(`dot-casing:${ct}/${cp}->${ch}`);
-        } else if (test && !test.dot && test.tall === false) {
+        } else if (test && test.dot === false && test.tall === false) {
           ch = "ı";
           notes.push(`nodot-short:${ct}/${cp}->ı`);
         } else {

@@ -88,6 +88,14 @@ function tilt(evidence: LineEvidence, slope: number): LineEvidence {
   };
 }
 
+/**
+ * Yoklama bölgesi ekler (kırpmanın bileşenleriyle, düşeyde geniş): gövdenin üstündeki nokta penceresi
+ * görülür. Yoklamasız kanıtta pencere kırpmanın dışına taşar ve "nokta kesin yok" kararı verilmez.
+ */
+function observed(evidence: LineEvidence): LineEvidence {
+  return { ...evidence, context: { x0: -40, x1: evidence.width + 40, y0: -30, y1: 82, components: evidence.components } };
+}
+
 /** Motor okuması: metindeki boşluk dışı her karakter sırayla bir glif kutusu alır */
 function reading(text: string, glyphs: readonly GlyphBox[], confidence = 95): EngineReading {
   const chars = [...text].filter((ch) => ch !== " ");
@@ -202,7 +210,7 @@ describe("mergeLineReadings", () => {
     ];
     const { evidence: flat, glyphs } = layout(specs);
     // Satır sağa doğru yükseliyor: soldaki harfler tek medyan tabana göre kısa görünürdü
-    const evidence = tilt(flat, -0.08);
+    const evidence = observed(tilt(flat, -0.08));
     const l = glyphs[1];
     expect(dotTest(evidence, (l.x0 + l.x1) / 2)).toEqual({ dot: false, tall: true });
     const merged = mergeLineReadings({
@@ -256,14 +264,14 @@ describe("mergeLineReadings", () => {
     const { evidence: base, glyphs } = layout(specs);
     // "l" gövdesi x-yüksekliği (20) ile büyük harf (30) arasında: 25 px; komşular iki boy sınıfını
     // da gösterir, yani karar boyun belirsizliğinden gelir
-    const evidence: LineEvidence = {
+    const evidence: LineEvidence = observed({
       ...base,
       components: base.components.map((c, i) => (i === 2 ? { ...c, y0: 15 } : c)),
-    };
+    });
     const l = glyphs[2];
     expect(dotTest(evidence, (l.x0 + l.x1) / 2)).toEqual({ dot: false, tall: null });
     // Aynı satırda tam büyük harf boyundaki gövde uzun sayılır
-    expect(dotTest(base, (l.x0 + l.x1) / 2)).toEqual({ dot: false, tall: true });
+    expect(dotTest(observed(base), (l.x0 + l.x1) / 2)).toEqual({ dot: false, tall: true });
     const merged = mergeLineReadings({
       tesseract: reading("Kaie", glyphs),
       paddle: reading("Kale", glyphs),
