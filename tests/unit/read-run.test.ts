@@ -12,6 +12,7 @@ import {
   type ReadRunOutcome,
 } from "@/components/upload/read-run";
 import type { ImageReadResult } from "@/lib/upload-contract";
+import { minutesUnreadMessage } from "@/lib/upload-form";
 import type { ReadCache } from "@/lib/wrapped-read/read-cache";
 import { EMPTY_READ_PAGE, type ReadPage } from "@/lib/wrapped-read/types";
 
@@ -177,6 +178,22 @@ describe("read run: conflict-only stop", () => {
     expect(outcome.kind).toBe("conflict");
     if (outcome.kind !== "conflict") return;
     expect(outcome.message).toContain("Görsellerde farklı dakika okundu: #2’de 12.345, #3’te 12.346.");
+  });
+});
+
+describe("read run: step 3 conflict numbers", () => {
+  it("counts an earlier HEIC image in the #N numbers of the step 3 conflict", async () => {
+    const images = [image("img-0", "kart.heic"), image("img-1", "a.jpg"), image("img-2", "b.jpg")];
+    const { deps } = fakeReader({
+      // Sanatçılar uzlaşır (3. adım açılır), dakika çelişir.
+      "a.jpg": page({ topArtists: ["Kuzey Rüzgarı"], minutes: 12_345 }),
+      "b.jpg": page({ topArtists: ["Kuzey Rüzgarı"], minutes: 12_346 }),
+    });
+    const { outcome } = await run(images, new Map(), deps);
+    expect(outcome.kind).toBe("review");
+    if (outcome.kind !== "review") return;
+    expect(outcome.unreadableNotices).toEqual(["#1 (kart.heic) — HEIC biçimi desteklenmez"]);
+    expect(minutesUnreadMessage(outcome.conflicts)).toContain("Görsellerde farklı dakika okundu: #2’de 12.345, #3’te 12.346.");
   });
 });
 
