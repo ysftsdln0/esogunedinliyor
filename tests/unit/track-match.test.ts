@@ -63,7 +63,42 @@ describe("acceptTrack", () => {
   it("accepts a user title that is the core of Spotify's title", () => {
     expect(accepts("muamma", "Lil Zey", track("muamma - ulubatlı", ["Lil Zey"]))).toBe(true);
     expect(accepts("Song", "Artist", track("Song - Remastered 2011", ["Artist"]))).toBe(true);
-    expect(accepts("Song", "Artist", track("Song (Sped Up)", ["Artist"]))).toBe(true);
+  });
+
+  describe("variant guard", () => {
+    it("rejects remix, sped-up, karaoke and similar versions the user did not type", () => {
+      expect(accepts("Fam", "Motive", track("Fam - Remix", ["Motive"]))).toBe(false);
+      expect(accepts("Fam", "Motive", track("Fam (Motive RMX)", ["Motive"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song (Sped Up)", ["Artist"]))).toBe(false);
+      expect(accepts("Antidepresan", "Mabel Matiz", track("Antidepresan - Speed Up", ["Mabel Matiz"]))).toBe(false);
+      expect(accepts("Antidepresan", "Mabel Matiz", track("Antidepresan (Hızlandırılmış)", ["Mabel Matiz"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song - Slowed + Reverb", ["Artist"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song [Nightcore]", ["Artist"]))).toBe(false);
+      expect(accepts("Gülümse", "Sezen Aksu", track("Gülümse - Karaoke Version", ["Sezen Aksu"]))).toBe(false);
+      expect(accepts("Song", "Artist", track("Song (Instrumental)", ["Artist"]))).toBe(false);
+      expect(accepts("Şarkı", "Artist", track("Şarkı - Enstrümantal", ["Artist"]))).toBe(false);
+      expect(accepts("Şarkı", "Artist", track("Şarkı (Yavaşlatılmış)", ["Artist"]))).toBe(false);
+      // `normalizeName` `(feat. …)` sonrasını atar; sürüm sözcüğü yine de görülür.
+      expect(accepts("Fam", "Motive", track("Fam (feat. UZI) - Remix", ["Motive", "UZI"]))).toBe(false);
+    });
+
+    it("accepts a variant the user typed, including a synonym", () => {
+      expect(accepts("Fam - Remix", "Motive", track("Fam - Remix", ["Motive"]))).toBe(true);
+      expect(accepts("Song (Slowed)", "Artist", track("Song - Slowed", ["Artist"]))).toBe(true);
+      expect(accepts("Antidepresan (Speed Up)", "Mabel Matiz", track("Antidepresan - Sped Up", ["Mabel Matiz"]))).toBe(true);
+    });
+
+    it("keeps live, acoustic, remastered and other dash suffixes", () => {
+      expect(accepts("muamma", "Lil Zey", track("muamma - ulubatlı", ["Lil Zey"]))).toBe(true);
+      expect(accepts("Song", "Artist", track("Song - Remastered 2011", ["Artist"]))).toBe(true);
+      expect(accepts("Gülümse", "Sezen Aksu", track("Gülümse - Canlı", ["Sezen Aksu"]))).toBe(true);
+      expect(accepts("Song", "Artist", track("Song (Acoustic)", ["Artist"]))).toBe(true);
+    });
+
+    it("matches keywords as whole words only", () => {
+      expect(accepts("Remixtape", "Artist", track("Remixtape", ["Artist"]))).toBe(true);
+      expect(accepts("Karaokeci", "Artist", track("Karaokeci - Live", ["Artist"]))).toBe(true);
+    });
   });
 
   it("accepts a title shortened with an ellipsis when the prefix is long enough", () => {
@@ -159,6 +194,28 @@ describe("findCatalogTrack", () => {
     const second = track("muamma", ["Lil Zey"], "sp-second");
     expect((await findCatalogTrack(fake(found(first, second), unavailable), muamma)).lookup)
       .toEqual({ status: "found", item: first });
+  });
+
+  it("falls back to the text search when the fielded list only has an untyped variant", async () => {
+    const remix = track("Fam - Remix", ["Motive"], "remix");
+    const fam = track("Fam", ["Motive"], "fam");
+    const search = fake(found(remix), found(remix, fam));
+    expect(await findCatalogTrack(search, query("Fam", "Motive"))).toEqual({ lookup: { status: "found", item: fam }, rejected: false });
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports not_found when both lists only have untyped variants", async () => {
+    const remix = track("Fam - Remix", ["Motive"], "remix");
+    const sped = track("Fam (Sped Up)", ["Motive"], "sped");
+    expect(await findCatalogTrack(fake(found(remix), found(sped, remix)), query("Fam", "Motive")))
+      .toEqual({ lookup: { status: "not_found" }, rejected: true });
+  });
+
+  it("picks the variant the user typed", async () => {
+    const remix = track("Fam - Remix", ["Motive"], "remix");
+    const fam = track("Fam", ["Motive"], "fam");
+    expect((await findCatalogTrack(fake(found(fam, remix), unavailable), query("Fam - Remix", "Motive"))).lookup)
+      .toEqual({ status: "found", item: remix });
   });
 
   /** Kullanıcı girdisi, Spotify'ın sırasıyla adaylar ve seçilmesi gereken adayın kimliği. */
