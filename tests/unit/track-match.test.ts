@@ -141,6 +141,8 @@ describe("acceptTrack", () => {
       expect(accepts("Gece 3", "Artist", track("Gece 03", ["Artist"]))).toBe(true);
       expect(accepts("Yalnızlık 1", "Artist", track("Yalnızlık 01", ["Artist"]))).toBe(true);
       expect(accepts("Gece 3", "Artist", track("Gece 13", ["Artist"]))).toBe(false);
+      expect(accepts("Sürüm 1.05", "Artist", track("Sürüm 1.5", ["Artist"]))).toBe(false);
+      expect(accepts("Sürüm 1.5", "Artist", track("Sürüm 1.05", ["Artist"]))).toBe(false);
     });
 
     it("treats standalone multi-letter roman numerals as numbers", () => {
@@ -199,6 +201,12 @@ describe("acceptTrack", () => {
       expect(same("Gece 3", "Gece 30")).toBe(false);
       // Ondalık ayraç binlik değildir: `1.5` iki sayıdır.
       expect(same("Sürüm 1.5", "Sürüm 15")).toBe(false);
+      // Ondalık kısmın baştaki sıfırı değeri değiştirir.
+      expect(same("Sürüm 1.05", "Sürüm 1.5")).toBe(false);
+      expect(same("Sürüm 1,05", "Sürüm 1,5")).toBe(false);
+      expect(same("Sürüm 1.05", "Sürüm 1.05")).toBe(true);
+      expect(same("Sürüm 01.05", "Sürüm 1.05")).toBe(true);
+      expect(same("1.000.000", "1000000")).toBe(true);
     });
 
     it("compares spaceless titles by their digits, letting only a glued roman numeral slide", () => {

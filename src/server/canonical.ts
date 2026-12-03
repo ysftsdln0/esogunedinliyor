@@ -114,10 +114,19 @@ function romanValue(word: string): number {
 /** Rakam dizisinin baştaki sıfırları (tek `0` kalır); yerel SQL eşdeğeri `LEADING_ZEROS_SQL`. */
 const LEADING_ZEROS = /(?<![0-9])0+(?=[0-9])/g;
 const LEADING_ZEROS_SQL = sql.raw(`'(^|[^0-9])0+([0-9])'`);
+/**
+ * `LEADING_ZEROS`, ama tek boşlukla bir sayıdan sonra gelen dizide değil: binlik
+ * gruplar birleştirildikten sonra öyle bir dizi ondalık kısımdır (`1.05` →
+ * `1 05`) ve sıfırı değeri değiştirir (`1.05` ≠ `1.5`).
+ */
+const LEADING_ZEROS_OUTSIDE_FRACTION = /(?<![0-9]|[0-9] )0+(?=[0-9])/g;
 
-/** Sayıları tek yazıma indirger: binlik ayraçlar (`10 000` → `10000`) ve baştaki sıfırlar (`03` → `3`) atılır. */
+/**
+ * Sayıları tek yazıma indirger: binlik ayraçlar (`10 000` → `10000`) ve baştaki
+ * sıfırlar (`03` → `3`) atılır; ondalık kısmın sıfırları kalır (`1 05`).
+ */
 function canonicalNumbers(norm: string): string {
-  return norm.replace(THOUSANDS_GROUPS, (match) => match.replaceAll(" ", "")).replace(LEADING_ZEROS, "");
+  return norm.replace(THOUSANDS_GROUPS, (match) => match.replaceAll(" ", "")).replace(LEADING_ZEROS_OUTSIDE_FRACTION, "");
 }
 
 /**
