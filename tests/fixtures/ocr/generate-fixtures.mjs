@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
@@ -681,6 +681,116 @@ function renderTailGrid(data) {
   </body></html>`;
 }
 
+/**
+ * Kırpma açıklığı satırları (64 px, kalın, Helvetica): her satır ayrı. Testte sayfa geçişinin bir
+ * kelimeyi düşürdüğü (kutu yalnız kalan kelimeleri kapsar) ya da sondaki tek başına rakamın sağında
+ * bir kelime bulunan satırlar canlı motorlarla okunur. Kelime kutuları `data-k` öğelerinin CSS
+ * kutularıdır (`*.layout.json`); test mürekkebi bu kutulara göre sınıflar.
+ */
+function renderSpanCropLines(data) {
+  const rows = data.rows
+    .map((row, r) => {
+      const words = row.words
+        .map((word, w) => {
+          const margin = row.margins ? `margin-left:${row.margins[w]}px` : "";
+          const sep = row.margins || w === 0 ? "" : " ";
+          return `${sep}<span data-k="r${r}w${w}" style="${margin}">${escapeHtml(word)}</span>`;
+        })
+        .join("");
+      return `<div class="row" data-k="r${r}" style="top:${24 + r * 98}px">${words}</div>`;
+    })
+    .join("\n");
+  return `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { background: #1F1D1D; color: #F2958D; position: relative; font-family: Helvetica, Arial, sans-serif; }
+    .row { position: absolute; left: 60px; font-size: 64px; font-weight: 700; white-space: nowrap; line-height: 1.2; }
+  </style></head>
+  <body>
+    ${rows}
+  </body></html>`;
+}
+
+/**
+ * Kanıt glifi sahteciliği ızgaraları (64 px, Helvetica; sıra rakamlarının mürekkebi sola hizalı): her
+ * ızgarada dört satırlık iki sütun (1. satır kuyruksuz). Sol sütunun adları sağa hizalıdır, böylece
+ * 2–4. satırların kuyruğu ("l", "I", ".", "i", "!", "|") aynı x'te biter; sağ sütunun sıra rakamı bu ucun `gap` CSS px sağındadır. Ardından tek sütunlu sanatçı listesi
+ * (satır 2 "A Dune Pier": sıra kutusu testte "2A"yı kapsayacak) ve dakika + tür satırı (tür kelimesinin
+ * ilk sembol kutusu testte dakikanın son rakamını kapsayacak).
+ */
+function renderBoundSpoofGrids(data) {
+  let top = 20;
+  const parts = [];
+  data.grids.forEach((grid, g) => {
+    // 1. satır kuyruksuz; kuyruklu satırlar 2–4. sıradadır
+    ["", ...grid.tails].forEach((tail, i) => {
+      const y = top + i * 84;
+      const tailSpan = tail.length > 0 ? `<span data-k="g${g}r${i}tail">${escapeHtml(tail)}</span>` : "";
+      parts.push(
+        `<div class="row L" style="top:${y}px;font-weight:${grid.weight}"><span class="rank" data-k="g${g}r${i}rank">${i + 1}</span><span class="name"><span data-k="g${g}r${i}w0">PORTA</span> <span data-k="g${g}r${i}w1">VELIN</span>${tailSpan}</span></div>`,
+        `<div class="row R" data-gap="${grid.gap}" style="top:${y}px;font-weight:${grid.weight}"><span class="rank" data-k="g${g}r${i}rrank">${i + 1}</span><span data-k="g${g}r${i}rname">${escapeHtml(grid.right[i])}</span></div>`,
+      );
+    });
+    top += (grid.tails.length + 1) * 84 + 40;
+  });
+  const listTop = top + 20;
+  data.rankList.forEach((name, i) => {
+    const words = name
+      .split(" ")
+      .map((word, w) => `${w === 0 ? "" : " "}<span data-k="l${i}w${w}">${escapeHtml(word)}</span>`)
+      .join("");
+    parts.push(
+      `<div class="row" style="top:${listTop + i * 90}px;left:60px;font-weight:700"><span class="rank" data-k="l${i}rank">${i + 1}</span>${words}</div>`,
+    );
+  });
+  const mgTop = listTop + data.rankList.length * 90 + 40;
+  parts.push(
+    `<div class="big" style="top:${mgTop}px;left:60px"><span data-k="minutes">${escapeHtml(data.minutesGenre.minutes)}</span></div>`,
+    `<div class="big G" data-gap="${data.minutesGenre.gap}" style="top:${mgTop}px">${data.minutesGenre.genre
+      .split(" ")
+      .map((word, w) => `${w === 0 ? "" : " "}<span data-k="genre${w}">${escapeHtml(word)}</span>`)
+      .join("")}</div>`,
+  );
+  const height = mgTop + 130;
+  return {
+    height,
+    html: `<!doctype html>
+  <html><head><meta charset="utf-8"><style>
+    ${BASE_STYLE}
+    body { height: ${height}px; background: #1F1D1D; color: #F2958D; position: relative; font-family: Helvetica, Arial, sans-serif; }
+    .row { position: absolute; font-size: 64px; white-space: nowrap; line-height: 1.2; }
+    .L { left: 60px; }
+    .rank { display: inline-block; width: 62px; }
+    .name { display: inline-block; width: 560px; text-align: right; }
+    .big { position: absolute; font-size: 76px; font-weight: 800; letter-spacing: -2px; white-space: nowrap; }
+  </style></head>
+  <body>
+    ${parts.join("\n")}
+    <script>
+      (() => {
+        // Spotify sıra rakamlarının mürekkebini sola hizalar (gerçek derlemde ölçüldü); Helvetica'nın "1"i
+        // sağa kaymış çizilir. Rakamın sol mürekkep boşluğu girintiyle kapatılır
+        const ctx = document.createElement("canvas").getContext("2d");
+        for (const el of document.querySelectorAll(".rank")) {
+          const cs = getComputedStyle(el);
+          ctx.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+          el.style.textIndent = Math.round(ctx.measureText(el.textContent).actualBoundingBoxLeft) + "px";
+        }
+        for (const el of document.querySelectorAll(".R")) {
+          const left = el.previousElementSibling.querySelector(".name").getBoundingClientRect().right;
+          el.style.left = Math.round(left + Number(el.dataset.gap)) + "px";
+        }
+        const minutes = document.querySelector('[data-k="minutes"]').getBoundingClientRect().right;
+        const genre = document.querySelector(".G");
+        genre.style.left = Math.round(minutes + Number(genre.dataset.gap)) + "px";
+      })();
+    </script>
+  </body></html>`,
+  };
+}
+
+const boundSpoof = renderBoundSpoofGrids(EXPECTED.boundSpoof);
+
 const FIXTURES = [
   { file: EXPECTED.trTopArtists.file, html: renderTrTopArtists() },
   { file: EXPECTED.trTopSongs.file, html: renderTrTopSongs() },
@@ -700,6 +810,17 @@ const FIXTURES = [
   ...EXPECTED.summaryGrids.map((grid) => ({ file: grid.file, html: renderSummaryGrid(grid) })),
   { file: EXPECTED.spanBoundLines.file, html: renderSpanBoundLines(EXPECTED.spanBoundLines) },
   ...EXPECTED.tailGrids.map((grid) => ({ file: grid.file, html: renderTailGrid(grid) })),
+  {
+    file: EXPECTED.spanCropLines.file,
+    html: renderSpanCropLines(EXPECTED.spanCropLines),
+    layout: EXPECTED.spanCropLines.layout,
+  },
+  {
+    file: EXPECTED.boundSpoof.file,
+    html: boundSpoof.html,
+    height: boundSpoof.height,
+    layout: EXPECTED.boundSpoof.layout,
+  },
 ];
 
 // İsteğe bağlı dosya adı argümanları yalnız o fikstürleri yeniden üretir:
@@ -712,9 +833,26 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     for (const fixture of FIXTURES) {
       if (ONLY.size > 0 && !ONLY.has(fixture.file)) continue;
+      await page.setViewportSize({ width: 1080, height: fixture.height ?? 1920 });
       await page.setContent(fixture.html, { waitUntil: "load" });
       const outPath = join(FIXTURE_DIR, fixture.file);
       await page.screenshot({ path: outPath, type: "png" });
+      if (fixture.layout) {
+        // Kayıpsız yeniden sıkıştırma (pikseller aynı kalır; depo boyutu yarıya iner)
+        const { default: sharp } = await import("sharp");
+        const packed = await sharp(readFileSync(outPath)).removeAlpha().png({ compressionLevel: 9, effort: 10, adaptiveFiltering: true }).toBuffer();
+        writeFileSync(outPath, packed);
+        // `data-k` öğelerinin CSS kutuları (tam sayıya yuvarlanmış): test mürekkebi bunlarla sınıflar
+        const rects = await page.evaluate(() =>
+          Object.fromEntries(
+            [...document.querySelectorAll("[data-k]")].map((el) => {
+              const r = el.getBoundingClientRect();
+              return [el.dataset.k, [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]];
+            }),
+          ),
+        );
+        writeFileSync(join(FIXTURE_DIR, fixture.layout), `${JSON.stringify(rects)}\n`);
+      }
       console.log(`[ocr-fixtures] generated ${fixture.file}`);
     }
   } finally {

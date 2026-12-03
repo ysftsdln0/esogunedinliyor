@@ -26,6 +26,19 @@ function wordLine(y: number, parts: readonly [string, number, number][], splitAt
   return { text, confidence: 92, bbox: { x0: parts[0][1], y0: y, x1: parts[parts.length - 1][2], y1: y + H }, words };
 }
 
+/** Kelimelere eşit genişlikte sembol kutuları ekler (sayfa geçişinin sembol çıktısı gibi) */
+function withSymbols(line: OcrLine): OcrLine {
+  const words = (line.words ?? []).map((w) => {
+    const chars = [...w.text];
+    const step = (w.bbox.x1 - w.bbox.x0) / chars.length;
+    return {
+      ...w,
+      symbols: chars.map((ch, i) => ({ text: ch, x0: Math.round(w.bbox.x0 + i * step), x1: Math.round(w.bbox.x0 + (i + 1) * step) })),
+    };
+  });
+  return { ...line, words };
+}
+
 function heading(text: string, x0: number, x1: number, y: number): OcrLine {
   return { text, confidence: 92, bbox: { x0, y0: y, x1, y1: y + 30 } };
 }
@@ -148,14 +161,89 @@ describe("per-row neighbour evidence for left-column bounds", () => {
         heading("Minutes Listened", 80, 330, 600),
         heading("Top Genre", RIGHT_X, 640, 600),
         wordLine(660, [["23,079", 80, 300]]),
-        wordLine(660, [
-          ["Synth", RIGHT_X, 600],
-          ["Folk", 616, 700],
-        ]),
+        withSymbols(
+          wordLine(660, [
+            ["Synth", RIGHT_X, 600],
+            ["Folk", 616, 700],
+          ]),
+        ),
       ],
     });
     expect(page.minutes?.source?.bounds).toMatchObject({ right: RIGHT_X - 2, rightKind: "hard" });
     expect(page.topGenre?.source?.bounds).toMatchObject({ leftKind: "soft" });
+  });
+});
+
+describe("rank glyph column checks (alignment, width, at least two others)", () => {
+  /** Sağ sütunun `row`. satırı, sıra kutusu x0–x1 ile */
+  const rightRow = (row: number, x0: number, x1: number, first = String(row + 1)): OcrLine =>
+    wordLine(rowY(row), [
+      [first, x0, x1],
+      [["Ab", "Cd", "Ef", "Gh", "Ok"][row], RIGHT_X + 30, RIGHT_X + 70],
+    ]);
+  const leftOf = (row: number): OcrLine => summary().lines[2 + row * 2];
+
+  it("every hard bound carries its evidence glyph: the rank digit (left) and the neighbour's first glyph (right)", () => {
+    const page = parseWrappedPage(summary());
+    page.topArtists.forEach((item, row) => {
+      expect(item.source?.bounds.leftGlyph, item.value).toEqual({ x0: 80, y0: rowY(row), x1: 96, y1: rowY(row) + H });
+      expect(item.source?.bounds.rightGlyph, item.value).toEqual({ x0: RIGHT_X, y0: rowY(row), x1: RIGHT_X + 16, y1: rowY(row) + H });
+    });
+  });
+
+  it("a right rank glyph shifted right of the column by more than max(2 px, 0,08 × H) is not evidence", () => {
+    // 0,08 × 40 = 3,2 px: 5 px sağa kayma yeter (eski kural yalnız sola kaymayı denetliyordu)
+    const page = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X + 5, RIGHT_X + 21)]]));
+    expect(page.topTracks[1].title).toBe("Cd");
+    expect(page.topArtists[1].source?.bounds.rightKind).toBe("soft");
+    // 3 px kayma payın içinde
+    const near = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X + 3, RIGHT_X + 19)]]));
+    expect(near.topArtists[1].source?.bounds.rightKind).toBe("hard");
+  });
+
+  it("a right rank glyph wider than 1,3 × the median width of the column's other rank glyphs is not evidence", () => {
+    // Diğerleri 16 px: 24 px (1,5 ×) reddedilir, 20 px (1,25 ×) kabul edilir; ikisi de 1,2 × H'den dar
+    const wide = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X, RIGHT_X + 24)]]));
+    expect(wide.topArtists[1].source?.bounds.rightKind).toBe("soft");
+    const ok = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X, RIGHT_X + 20)]]));
+    expect(ok.topArtists[1].source?.bounds.rightKind).toBe("hard");
+  });
+
+  it("a multi-character first word without symbol boxes has no evidence glyph: the bound stays soft", () => {
+    const page = parseWrappedPage(summary([null, [leftOf(1), rightRow(1, RIGHT_X, RIGHT_X + 30, "#2")]]));
+    expect(page.topArtists[1].source?.bounds.rightKind).toBe("soft");
+  });
+
+  it("with fewer than two other rank glyphs in the column the bound is soft", () => {
+    // Sağ sütunda yalnız iki satır sıra rakamıyla başlıyor
+    const rows = [2, 3, 4].map((row) => [leftOf(row), wordLine(rowY(row), [["Ok", RIGHT_X + 30, RIGHT_X + 70]])]);
+    const page = parseWrappedPage(summary([null, null, ...rows]));
+    expect(page.topArtists[0].source?.bounds.rightKind).toBe("soft");
+    expect(page.topArtists[1].source?.bounds.rightKind).toBe("soft");
+  });
+
+  it("the row's own rank box covering the first letter ('2' over '2A') is not a hard left bound", () => {
+    // Sıra kutusu x 80–128: değerin ilk harfini (x 110–128) de kapsıyor; diğer rakamlar 16 px
+    const spoofed = wordLine(rowY(1), [
+      ["2", 80, 128],
+      ["Koy", 140, 194],
+    ]);
+    const page = parseWrappedPage(summary([null, [spoofed, summary().lines[5]]]));
+    expect(page.topArtists[1].value).toBe("Koy");
+    expect(page.topArtists[1].source?.bounds.leftKind).toBe("soft");
+    expect(page.topArtists[1].source?.bounds.leftGlyph).toBeUndefined();
+    expect(page.topArtists[0].source?.bounds.leftKind).toBe("hard");
+  });
+
+  it("the row's own rank glyph misaligned with the column's other rank glyphs is not a hard left bound", () => {
+    const shifted = wordLine(rowY(1), [
+      ["2", 85, 101],
+      ["Mavi", 110, 182],
+      ["Koy", 202, 256],
+    ]);
+    const page = parseWrappedPage(summary([null, [shifted, summary().lines[5]]]));
+    expect(page.topArtists[1].source?.bounds.leftKind).toBe("soft");
+    expect(page.topArtists[2].source?.bounds.leftKind).toBe("hard");
   });
 });
 

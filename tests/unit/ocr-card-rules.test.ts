@@ -103,6 +103,15 @@ describe("plausibility gate (lowers or empties, never rewrites)", () => {
     expect(name("Lale 21 Kuzey")).toBe("ok");
     expect(name("Lale 7 Kuzey")).toBe("ok");
   });
+
+  it("names: a rank digit followed by , ; ' ’ \" / is rank-like too, between words and at the end", () => {
+    for (const sep of [",", ";", "'", "’", '"', "/"]) {
+      expect(name(`KUZEY 3${sep} VADI`), `interior ${sep}`).toBe("low");
+      expect(name(`KUZEY 3${sep}`), `trailing ${sep}`).toBe("low");
+      expect(name(`KUZEY 3${sep}Ef`), `glued ${sep}`).toBe("low");
+    }
+    expect(name("Lale No.3")).toBe("ok");
+  });
 });
 
 describe("truncation canon", () => {

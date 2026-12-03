@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InkComponent, LineEvidence } from "@/lib/ocr/line-image";
 import {
+  barGlyphRisk,
   casingRule,
   classifyGap,
   dotTest,
@@ -434,6 +435,43 @@ describe("mergeLineReadings", () => {
       evidence,
     });
     expect(merged).toMatchObject({ text: "Gold", confidence: "low" });
+  });
+});
+
+describe("bar glyphs both engines agree on (I, l, 1, |)", () => {
+  /** Çubuk: büyük harf boyunda dar gövde; diğer harfler büyük/küçük boyda */
+  const kindOf = (ch: string): Kind => (/[Il1|]/u.test(ch) || /\p{Lu}/u.test(ch) ? "cap" : ch === "i" ? "dotted-x" : "x");
+  function agreed(text: string) {
+    const specs: Spec[] = [];
+    text.split(" ").forEach((w, k) => {
+      [...w].forEach((ch, i) => {
+        const bar = /[Il1|]/u.test(ch);
+        specs.push({ ch, kind: kindOf(ch), gap: i === 0 ? (k === 0 ? 0 : WORD_GAP) : LETTER_GAP, ...(bar ? { width: 3 } : {}) });
+      });
+    });
+    const { evidence, glyphs } = layout(specs);
+    return mergeLineReadings({ tesseract: reading(text, glyphs), paddle: reading(text, glyphs), evidence });
+  }
+
+  it("a token of two or more bar glyphs is low even when both engines agree", () => {
+    for (const text of ["mama lll", "II Seren", "Il Seren", "Kuzey 11"]) {
+      expect(agreed(text), text).toMatchObject({ text, confidence: "low" });
+      expect(barGlyphRisk(text), text).toMatch(/^bar-token:/u);
+    }
+  });
+
+  it("a bar with irregular casing inside a word is low even when both engines agree", () => {
+    for (const text of ["KlRAN", "NOVA KlRAN", "SarIa", "kaIa Deniz"]) {
+      expect(agreed(text), text).toMatchObject({ text, confidence: "low" });
+      expect(barGlyphRisk(text), text).toMatch(/^bar-case:/u);
+    }
+  });
+
+  it("controls: the pronoun 'I', 'Lil', 'KIRAN' and 'Illada' keep their agreed reading at high", () => {
+    for (const text of ["I Sevda", "Lil Doru", "KIRAN", "Illada", "NOVA KIRAN"]) {
+      expect(barGlyphRisk(text), text).toBeNull();
+      expect(agreed(text), text).toMatchObject({ text, confidence: "high" });
+    }
   });
 });
 

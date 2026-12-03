@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { prepareLineCrop, type InkComponent, type LineEvidence, type RgbaImage } from "@/lib/ocr/line-image";
 import type { EngineReading, GlyphBox, LineReading } from "@/lib/ocr/line-merge";
-import { checkTextSpan, extentToBox, probeBox } from "@/lib/ocr/span-check";
+import { checkTextSpan, extentToBox, probeBox, trailingDigitClear } from "@/lib/ocr/span-check";
 
 /**
  * Metin açıklığı denetimi. Satır kutusu y 10–40 (yükseklik 30), harf 12 px genişliğinde. Yoklama
@@ -88,6 +88,18 @@ describe("checkTextSpan", () => {
     });
   });
 
+  it("is incomplete when the chain runs past the crop both engines read, even if every glyph is explained", () => {
+    // Kırpma genişliği 130: x 120–132'deki harf kırpmada kesik; motorların bir harfi onunla örtüşüyor
+    // (kesik glif "açıklanmış" görünür). Zincir kırpmanın dışına taşıyor: açıklık eksik
+    const base = line([letter(108), letter(120)]);
+    const glyphs = [...glyphsOf(base.evidence.components, "abcd"), { ch: "e", x0: 108, x1: 120 }, { ch: "n", x0: 120, x1: 130 }];
+    const cut: LineReading = { ...base, tesseract: reading("abcde n", glyphs), paddle: reading("abcde n", glyphs) };
+    expect(checkTextSpan(cut)).toMatchObject({ complete: false, unexplained: 0, outsideCrop: true, extent: { x0: 40, x1: 132 } });
+    // Kontrol: aynı zincir kırpmanın içindeyse tam
+    const inside: LineReading = { ...cut, evidence: { ...cut.evidence, width: 140 } };
+    expect(checkTextSpan(inside)).toMatchObject({ complete: true, outsideCrop: false });
+  });
+
   it("is incomplete without a probe region or without glyphs", () => {
     const base = line([]);
     expect(checkTextSpan({ ...base, evidence: { ...base.evidence, context: undefined } }).complete).toBe(false);
@@ -124,30 +136,49 @@ describe("prepareLineCrop probe region", () => {
   }
 
   it("sees ink beside the box within one line height and keeps padding and probe inside the bounds", () => {
-    // Sıra rakamı x 10–20, düşmüş kelime x 60–80, değer kutusu x 100–200 (satır y 40–70)
+    // Sıra rakamı x 10–20, düşmüş kelime x 60–80, değer kutusu x 100–200 (satır y 40–70); kanıt glifleri:
+    // satırın sıra rakamı x 84–92, yan sütunun ilk glifi x 236–248
     const img = image(400, 120, [
       { x0: 10, y0: 40, x1: 20, y1: 70 },
       { x0: 60, y0: 40, x1: 80, y1: 70 },
+      { x0: 84, y0: 40, x1: 92, y1: 70 },
       { x0: 100, y0: 40, x1: 200, y1: 70 },
+      { x0: 236, y0: 40, x1: 248, y1: 70 },
     ]);
     const box = { x0: 100, y0: 40, x1: 200, y1: 70 };
     const free = prepareLineCrop(img, box);
     expect(free?.evidence.context?.components.some((c) => c.x1 + (free?.region.x0 ?? 0) === 80)).toBe(true);
 
-    const bounded = prepareLineCrop(img, box, { left: 25, right: null, leftKind: "hard", rightKind: "hard" });
+    const rank = { x0: 10, y0: 40, x1: 20, y1: 70 };
+    const bounded = prepareLineCrop(img, box, { left: 25, right: null, leftKind: "hard", rightKind: "hard", leftGlyph: rank });
     expect(bounded?.region.x0).toBe(91);
     const context = bounded?.evidence.context;
-    // Yoklama 1,5 satır yüksekliği solda başlar (kutunun 45 px solu = 55 > 25 sınırı): kenar açıktır;
-    // düşmüş kelimenin sağ ucu görünür
+    // Yoklama 1,5 satır yüksekliği solda başlar (kutunun 45 px solu = 55 > rakamın mürekkep kenarı 20):
+    // kenar açıktır; düşmüş kelimenin sağ ucu görünür
     expect((context?.x0 ?? 0) + (bounded?.region.x0 ?? 0)).toBe(55);
     expect(context?.bounded).toEqual({ left: false, right: false });
-    const tight = prepareLineCrop(img, box, { left: 98, right: 230, leftKind: "hard", rightKind: "hard" });
+    expect(context?.glyphCheck).toEqual({ left: "ok", right: null });
+    const tight = prepareLineCrop(img, box, {
+      left: 98,
+      right: 230,
+      leftKind: "hard",
+      rightKind: "hard",
+      leftGlyph: { x0: 84, y0: 40, x1: 92, y1: 70 },
+      rightGlyph: { x0: 236, y0: 40, x1: 248, y1: 70 },
+    });
+    // Kırpma (okunan) sol sınırda durur, sağda pay (0,3 × 30) sınırın içinde kalır; yoklama (denetlenen)
+    // doğrulanan glifin MÜREKKEP kenarına kadar uzanır
     expect(tight?.region.x0).toBe(98);
-    expect((tight?.evidence.context?.x0 ?? 0) + (tight?.region.x0 ?? 0)).toBe(98);
-    expect(tight?.evidence.context?.components.every((c) => c.x0 + (tight?.region.x0 ?? 0) >= 98)).toBe(true);
+    expect(tight?.region.x1).toBe(209);
+    const tightX0 = (tight?.evidence.context?.x0 ?? 0) + (tight?.region.x0 ?? 0);
+    const tightX1 = (tight?.evidence.context?.x1 ?? 0) + (tight?.region.x0 ?? 0);
+    expect([tightX0, tightX1]).toEqual([92, 236]);
+    // Glifin kendi mürekkebi yoklamada değildir
+    expect(tight?.evidence.context?.components.every((c) => c.x0 + (tight?.region.x0 ?? 0) >= 92)).toBe(true);
+    expect(tight?.evidence.context?.components.every((c) => c.x1 + (tight?.region.x0 ?? 0) <= 236)).toBe(true);
     // Sınırla kesilen kenarlar bilinen sınırdır
     expect(tight?.evidence.context?.bounded).toEqual({ left: true, right: true });
-    expect((tight?.evidence.context?.x1 ?? 0) + (tight?.region.x0 ?? 0)).toBe(230);
+    expect(tight?.evidence.context?.glyphCheck).toEqual({ left: "ok", right: "ok" });
   });
 
   it("a soft bound clips the crop but the probe runs past it with an open edge", () => {
@@ -162,16 +193,36 @@ describe("prepareLineCrop probe region", () => {
     const context = soft?.evidence.context;
     // Kırpma (okunan) sınırda durur
     expect(region.x1).toBe(205);
-    // Yoklama (denetlenen) sınırın 1,5 satır yüksekliği ötesine uzanır; kenarı açık kenardır
-    expect((context?.x1 ?? 0) + region.x0).toBe(250);
+    // Yoklama (denetlenen) sınırın 3,5 satır yüksekliği ötesine uzanır; kenarı açık kenardır
+    expect((context?.x1 ?? 0) + region.x0).toBe(310);
     expect(context?.bounded).toEqual({ left: false, right: false });
     expect(context?.soft).toEqual({ left: null, right: 205 - region.x0 });
     expect(context?.components.some((c) => c.x0 + region.x0 === 214)).toBe(true);
-    // Aynı sınır kanıtlıysa yoklama sınırda biter
-    const hard = prepareLineCrop(img, box, { left: null, right: 205, leftKind: "soft", rightKind: "hard" });
-    expect((hard?.evidence.context?.x1 ?? 0) + (hard?.region.x0 ?? 0)).toBe(205);
+    // Aynı sınır kanıtlıysa ve kanıt glifi (x 214–234) pikselle doğrulanırsa yoklama glifin mürekkep
+    // kenarında biter
+    const glyph = { x0: 214, y0: 40, x1: 234, y1: 70 };
+    const hard = prepareLineCrop(img, box, { left: null, right: 205, leftKind: "soft", rightKind: "hard", rightGlyph: glyph });
+    expect((hard?.evidence.context?.x1 ?? 0) + (hard?.region.x0 ?? 0)).toBe(214);
     expect(hard?.evidence.context?.bounded).toEqual({ left: false, right: true });
     expect(hard?.evidence.context?.soft).toBeUndefined();
+    // Kanıt glifi olmayan ya da pikselde doğrulanamayan kanıtlı sınır tahmini sınır gibi davranır
+    const noGlyph = prepareLineCrop(img, box, { left: null, right: 205, leftKind: "soft", rightKind: "hard" });
+    const shifted = prepareLineCrop(img, box, {
+      left: null,
+      right: 205,
+      leftKind: "soft",
+      rightKind: "hard",
+      rightGlyph: { ...glyph, x0: 196 },
+    });
+    for (const [crop, verdict] of [
+      [noGlyph, "no-glyph"],
+      [shifted, "clusters"],
+    ] as const) {
+      expect(crop?.evidence.context?.glyphCheck?.right, verdict).toBe(verdict);
+      expect((crop?.evidence.context?.x1 ?? 0) + (crop?.region.x0 ?? 0), verdict).toBe(310);
+      expect(crop?.evidence.context?.bounded, verdict).toEqual({ left: false, right: false });
+      expect(crop?.evidence.context?.soft, verdict).toEqual({ left: null, right: 205 - (crop?.region.x0 ?? 0) });
+    }
   });
 });
 
@@ -217,5 +268,36 @@ describe("open and bounded probe edges", () => {
     expect(checkTextSpan(bounded)).toMatchObject({ complete: true, touchesProbeEdge: false });
     // Açık kenar bir zincir aralığından uzaksa tam
     expect(checkTextSpan(line([], { x0: -40, x1: 130 })).complete).toBe(true);
+  });
+});
+
+describe("a trailing bare digit needs clear ink to its right (trailingDigitClear)", () => {
+  /** "abcd" x 40–94 (harf boyu 30: temiz mesafe 3 × 30 = 90 px, x 184'e kadar); yoklama x 260'a kadar */
+  const clear = (extra: readonly InkComponent[], probe?: { x0: number; x1: number }) => {
+    const reading = line(extra, probe);
+    return trailingDigitClear(reading, checkTextSpan(reading));
+  };
+
+  it("is clear when no ink lies within 3 × cap height of the last glyph", () => {
+    expect(clear([])).toBe(true);
+    expect(clear([letter(94 + 92)])).toBe(true);
+  });
+
+  it("ink beyond one chain gap but within 3 × cap height is foreign: not clear", () => {
+    for (const gap of [34, 55, 70, 88]) expect(clear([letter(94 + gap)]), `gap ${gap}`).toBe(false);
+  });
+
+  it("a soft or hard bound within the distance, or a probe too short to cover it, is not clear", () => {
+    const soft = line([]);
+    const context = soft.evidence.context;
+    if (!context) throw new Error("context");
+    const withSoft: LineReading = { ...soft, evidence: { ...soft.evidence, context: { ...context, soft: { left: null, right: 150 } } } };
+    expect(trailingDigitClear(withSoft, checkTextSpan(withSoft))).toBe(false);
+    const hard: LineReading = {
+      ...soft,
+      evidence: { ...soft.evidence, context: { ...context, x1: 150, bounded: { left: false, right: true } } },
+    };
+    expect(trailingDigitClear(hard, checkTextSpan(hard))).toBe(false);
+    expect(clear([], { x0: -40, x1: 170 })).toBe(false);
   });
 });

@@ -52,8 +52,8 @@ function layout(text: string): { evidence: LineEvidence; glyphs: { ch: string; x
       height: 52,
       lineBox: { x0: 4, y0: 10, x1: x, y1: 40 },
       components,
-      // Yoklama bölgesi gerçek akıştaki gibi satır yüksekliğinin 1,5 katı (açık kenar)
-      context: { x0: 4 - 45, x1: x + 45, components },
+      // Yoklama bölgesi gerçek akıştaki gibi: solda satır yüksekliğinin 1,5, sağda 3,5 katı (açık kenar)
+      context: { x0: 4 - 45, x1: x + 105, components },
     },
     glyphs,
   };
@@ -459,6 +459,12 @@ describe("refine helpers", () => {
     expect(hasInteriorRankToken("2 Kervan")).toBe(false);
     expect(hasInteriorRankToken("Lale 21 Kuzey")).toBe(false);
     expect(hasInteriorRankToken("Lale 7 Kuzey")).toBe(false);
+    // Ayraçlı biçimler: virgül, noktalı virgül, kesme, tırnak, eğik çizgi (ortada ve sonda)
+    for (const value of ["KUZEY 3, VADI", "KUZEY 3; VADI", "KUZEY 3' VADI", "KUZEY 3’ VADI", 'KUZEY 3" VADI', "KUZEY 3/ VADI", "KUZEY 3,Ef", "KUZEY 3,", "KUZEY 3/"]) {
+      expect(hasInteriorRankToken(value), value).toBe(true);
+    }
+    // "No." biçimi kapsam dışıdır
+    expect(hasInteriorRankToken("Lale No.3")).toBe(false);
   });
 
   it("minutesValuesInText reads grouped numbers and skips noisy digits", () => {
@@ -521,7 +527,7 @@ describe("rank-like and symbol tokens after the first word", () => {
     },
   );
 
-  it.each(["2hayale", "3ef", "3.ef", "3-Ef", "|3Ef", "(3)Ef", "#3ef"])(
+  it.each(["2hayale", "3ef", "3.ef", "3-Ef", "|3Ef", "(3)Ef", "#3ef", "3,Ef", "3;Ef", "3'Ef", "3’Ef", '3"Ef', "3/Ef"])(
     "a widened read that adds '%s' is rejected",
     async (added) => {
       const parsed = page({
@@ -541,6 +547,20 @@ describe("rank-like and symbol tokens after the first word", () => {
       expect(refined.topArtists[0]).toMatchObject({ value: "KUZEY", confidence: "low" });
     },
   );
+
+  it("a trailing bare digit with a word 55–90 px to its right (no column bound) is never HIGH ('KUZEY 3 … Vadi')", async () => {
+    // Harf boyu 30: temiz mesafe 90 px. Rakamın sağında, bir zincir aralığından uzakta bir kelime
+    for (const gap of [55, 70, 88]) {
+      const base = both("KUZEY 3", "KUZEY 3");
+      const context = base.evidence.context;
+      if (!context) throw new Error("context");
+      const x = base.evidence.lineBox.x1 + gap;
+      const word = { x0: x, y0: 10, x1: x + 12, y1: 40, area: 360, neckY: null };
+      const reading: LineReading = { ...base, evidence: { ...base.evidence, context: { ...context, components: [...context.components, word] } } };
+      const refined = await refineParsedPage(artistPage("KUZEY 3"), reader({ [boxKey(box(100))]: reading }));
+      expect(refined.topArtists[0], `gap ${gap}`).toMatchObject({ value: "KUZEY 3", confidence: "low" });
+    }
+  });
 
   it("controls stay HIGH-eligible: a trailing bare digit ('Maroon 5') and a first-token '2Pac'", async () => {
     for (const value of ["Maroon 5", "2Pac", "2Pac Ekibi"]) {

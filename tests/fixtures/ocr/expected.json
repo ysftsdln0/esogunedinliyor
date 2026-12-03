@@ -484,5 +484,441 @@
       "topGenre": "Synth Folk",
       "gap": 6
     }
-  ]
+  ],
+  "spanCropLines": {
+    "file": "en-span-crop-lines.png",
+    "layout": "en-span-crop-lines.layout.json",
+    "rows": [
+      {
+        "id": "cut-m",
+        "words": [
+          "mavi",
+          "um"
+        ]
+      },
+      {
+        "id": "cut-d",
+        "words": [
+          "mavi",
+          "bd"
+        ]
+      },
+      {
+        "id": "bars",
+        "words": [
+          "mama",
+          "lll"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "kara",
+          "toprak",
+          "yolu"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Seren",
+          "Ada"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "mavi",
+          "gece"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "tuna",
+          "dere",
+          "sesi"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Bulut",
+          "Han"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "ince",
+          "sis"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Demir",
+          "Kapı",
+          "Sesi"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "nar",
+          "bahçe"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Ufuk",
+          "Kervan"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Lime",
+          "Koru"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "kum",
+          "saat",
+          "evi"
+        ]
+      },
+      {
+        "id": "sweep",
+        "words": [
+          "Olta",
+          "Mert"
+        ]
+      },
+      {
+        "id": "digit-gap",
+        "words": [
+          "KUZEY",
+          "3",
+          "Vadi"
+        ],
+        "margins": [
+          0,
+          40,
+          55
+        ]
+      },
+      {
+        "id": "digit-gap",
+        "words": [
+          "KUZEY",
+          "3",
+          "Vadi"
+        ],
+        "margins": [
+          0,
+          40,
+          70
+        ]
+      },
+      {
+        "id": "digit-gap",
+        "words": [
+          "KUZEY",
+          "3",
+          "Vadi"
+        ],
+        "margins": [
+          0,
+          40,
+          90
+        ]
+      },
+      {
+        "id": "digit-alone",
+        "words": [
+          "Kestane",
+          "5"
+        ]
+      }
+    ]
+  },
+  "boundSpoof": {
+    "file": "en-bound-spoof-grids.png",
+    "layout": "en-bound-spoof-grids.layout.json",
+    "width": 1080,
+    "grids": [
+      {
+        "weight": 300,
+        "gap": -3,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -3,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -2,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -2,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -1,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": -1,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": 0,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 300,
+        "gap": 0,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -3,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -3,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -2,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -2,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -1,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": -1,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": 0,
+        "base": "PORTA VELIN",
+        "tails": [
+          "l",
+          "I",
+          "."
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      },
+      {
+        "weight": 400,
+        "gap": 0,
+        "base": "PORTA VELIN",
+        "tails": [
+          "i",
+          "!",
+          "|"
+        ],
+        "right": [
+          "Ab",
+          "Cd",
+          "Ef",
+          "Gh"
+        ]
+      }
+    ],
+    "rankList": [
+      "Kestane Yolu",
+      "A Dune Pier",
+      "Lale Ada",
+      "Mavi Koy",
+      "Sarp Kaya"
+    ],
+    "minutesGenre": {
+      "minutes": "48215",
+      "genre": "Dream Folk",
+      "gap": 8
+    }
+  }
 }
