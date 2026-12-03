@@ -325,6 +325,9 @@ describe("BotCheckWidget — focus on the slow note's reload button", () => {
     expect(document.activeElement).toBe(box());
     // Kutu yalnız programla odaklanır, Tab sırasına girmez.
     expect(box().tabIndex).toBe(-1);
+    // Odak düştüğünde ekran okuyucu kutuyu adıyla duyurur.
+    expect(box().getAttribute("role")).toBe("group");
+    expect(box().getAttribute("aria-label")).toBe("Bot doğrulaması");
   });
 
   it("moves focus to the new “Tekrar dene” button on a retryable error", async () => {

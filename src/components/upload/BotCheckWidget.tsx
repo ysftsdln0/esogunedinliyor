@@ -213,6 +213,9 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       ref={containerRef}
       // Yalnız programla odaklanır (bkz. `focusRequestKey`); Tab sırasına girmez.
       tabIndex={-1}
+      // Odak kutuya düşünce ekran okuyucu neresi olduğunu söyleyebilsin.
+      role="group"
+      aria-label="Bot doğrulaması"
       data-testid="bot-check"
       data-state={state}
       className="bot-check-dark w-full min-w-0 max-w-full space-y-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
