@@ -55,23 +55,72 @@ export async function findLocalArtist(db: ReadDb, norm: string): Promise<string 
   });
 }
 
+/**
+ * Aynı sanatçının yerel şarkısı: trigram ≥ eşik olanlar arasında, sayı
+ * belirteçleri (`sameTitleNumbers`) aynı olan en benzeri; yoksa boşluklar
+ * atılınca aynı olan (sayıları yine aynı olmalı). Yalnızca sayısı farklı
+ * başlıklar (`Bölüm 1` ↔ `Bölüm 2`, `Hikaye II` ↔ `Hikaye III`) benzerlik eşiği
+ * aşsa da ayrı şarkıdır; aynı satıra düşerlerse istatistik ve kapak karışır.
+ */
 export async function findLocalTrack(db: ReadDb, artistId: string, titleNorm: string): Promise<string | null> {
   return db.transaction(async (tx) => {
     await tx.execute(SET_LOCAL_THRESHOLD);
     const score = nameScore(tracks.titleNorm, titleNorm);
-    const [row] = await tx.select({ id: tracks.id })
+    // Eşik üstündeki aday sayısı sanatçı başına küçüktür; sayı kontrolü SQL'de yapılamadığı için hepsi okunur.
+    const candidates = await tx.select({ id: tracks.id, titleNorm: tracks.titleNorm })
       .from(tracks)
       .where(and(eq(tracks.artistId, artistId), sql`${tracks.titleNorm} % ${titleNorm}`))
-      .orderBy(sql`${score} desc, ${tracks.id}`)
-      .limit(1);
+      .orderBy(sql`${score} desc, ${tracks.id}`);
+    const row = candidates.find((candidate) => sameTitleNumbers(candidate.titleNorm, titleNorm));
     if (row) return row.id;
-    const [exact] = await tx.select({ id: tracks.id })
+    // Trigram eşiği boşluk farkını kaçırabilir (`bolum1` ↔ `bolum 1` ≈ 0.83): boşluksuz eşitlik de aynı şarkıdır.
+    const spaceless = await tx.select({ id: tracks.id, titleNorm: tracks.titleNorm })
       .from(tracks)
-      .where(and(eq(tracks.artistId, artistId), eq(tracks.titleNorm, titleNorm)))
-      .orderBy(tracks.id)
-      .limit(1);
-    return exact?.id ?? null;
+      .where(and(eq(tracks.artistId, artistId), sql`replace(${tracks.titleNorm}, ' ', '') = ${titleNorm.replaceAll(" ", "")}`))
+      .orderBy(sql`${tracks.titleNorm} <> ${titleNorm}, ${tracks.id}`);
+    return spaceless.find((candidate) => sameTitleNumbers(candidate.titleNorm, titleNorm))?.id ?? null;
   });
+}
+
+/** Harfler arasına gömülü olmayan rakam dizisi (`yalnizlik2` ✓, `sikintili1sey` ✗). */
+const DIGIT_RUN = /(?<![\p{L}\p{N}])\p{N}+|\p{N}+(?![\p{L}\p{N}])/gu;
+/**
+ * Bağımsız sözcük olarak Roma rakamı: yalnızca `i`/`v`/`x` harflerinden oluşan,
+ * en az iki harfli geçerli sayılar (II–XXXIX). Tek harfli `I`/`V`/`X` (İngilizce
+ * `I`, `V for…`, `A x B`) ve `L`/`C`/`D`/`M` içerenler (`mi`, `di`, `li`, `mix`
+ * gibi sözcükler de geçerli Roma rakamıdır) bilerek dışarıda.
+ */
+const ROMAN_NUMERAL = /^(?=[ivx]{2,}$)x{0,3}(?:ix|iv|v?i{0,3})$/u;
+const ROMAN_VALUES: Readonly<Partial<Record<string, number>>> = { i: 1, v: 5, x: 10 };
+
+function romanValue(word: string): number {
+  let total = 0;
+  for (let index = 0; index < word.length; index += 1) {
+    const value = ROMAN_VALUES[word.charAt(index)] ?? 0;
+    const next = ROMAN_VALUES[word.charAt(index + 1)] ?? 0;
+    total += value < next ? -value : value;
+  }
+  return total;
+}
+
+/**
+ * Normalize başlığın sayı belirteçleri, sıralı: rakam dizileri ve değerine
+ * çevrilmiş bağımsız Roma rakamları (`ROMAN_NUMERAL`, `ii` → `2`).
+ * `yalnizlik 2` → `["2"]`, `yalnizlik2` → `["2"]`; `sikintili1sey` → `[]` (sözcüğün parçası).
+ */
+function numberTokens(norm: string): string[] {
+  const digits = norm.match(DIGIT_RUN) ?? [];
+  const romans = norm.split(" ").filter((word) => ROMAN_NUMERAL.test(word)).map((word) => String(romanValue(word)));
+  return [...digits, ...romans].sort();
+}
+
+/**
+ * İki normalize başlığın sayı belirteçleri (`numberTokens`) aynı mı. Yerel
+ * katalog eşleşmesi ve Spotify adayı kabulü ortak kullanır: `Yalnızlık 1` ↔
+ * `Yalnızlık 2` ve `Hikaye II` ↔ `Hikaye III` farklı, `Hikaye II` ↔ `Hikaye 2` aynı.
+ */
+export function sameTitleNumbers(a: string, b: string): boolean {
+  return numberTokens(a).join(" ") === numberTokens(b).join(" ");
 }
 
 export interface ArtistPlan {
@@ -228,23 +277,14 @@ export interface TrackMatchRank {
 
 const withoutSpaces = (value: string) => value.replaceAll(" ", "");
 
-/**
- * Sayı belirteçleri: harfler arasına gömülü olmayan rakam dizileri, sıralı.
- * `yalnizlik 2` → `["2"]`, `yalnizlik2` → `["2"]`; `sikintili1sey` → `[]` (sözcüğün parçası).
- */
-function numberTokens(norm: string): string[] {
-  return (norm.match(/(?<![\p{L}\p{N}])\p{N}+|\p{N}+(?![\p{L}\p{N}])/gu) ?? []).sort();
-}
-
-const sameNumbers = (a: string, b: string) => numberTokens(a).join(" ") === numberTokens(b).join(" ");
 
 function titleTier(query: TrackQuery, title: string): TrackMatchRank["titleTier"] | null {
   const user = query.titleNorm;
   const full = normalizeName(title);
   const core = normalizeName(baseTrackTitle(title));
   // Yalnızca sayısı farklı adlar (`Yalnızlık 1` ↔ `Yalnızlık 2`) yakın sayılsa da aynı şarkı değildir.
-  const fullNumbers = sameNumbers(user, full);
-  const coreNumbers = sameNumbers(user, core);
+  const fullNumbers = sameTitleNumbers(user, full);
+  const coreNumbers = sameTitleNumbers(user, core);
   if (withoutSpaces(user) === withoutSpaces(full) && fullNumbers) return 0;
   if (withoutSpaces(user) === withoutSpaces(core) && coreNumbers) return 1;
   if (similar(user, full) && fullNumbers) return 2;

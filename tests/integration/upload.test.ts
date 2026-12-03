@@ -160,6 +160,41 @@ describe("submit happy path", () => {
     expect(Number(setting.value)).toBeCloseTo(0.3, 2);
   });
 
+  it("keeps local tracks that differ only in a number or roman numeral apart", async () => {
+    const [artist] = await db.insert(artists)
+      .values({ name: "Senfoni Grubu", nameNorm: "senfoni grubu" })
+      .returning();
+    const [bolum1] = await db.insert(tracks)
+      .values({ title: "Yalnızlık Senfonisi Bölüm 1", titleNorm: "yalnizlik senfonisi bolum 1", artistId: artist.id })
+      .returning();
+    const [hikaye2] = await db.insert(tracks)
+      .values({ title: "Uzun Hikaye II", titleNorm: "uzun hikaye ii", artistId: artist.id })
+      .returning();
+
+    expect(trigramSimilarity("yalnizlik senfonisi bolum 1", "yalnizlik senfonisi bolum 2")).toBeGreaterThanOrEqual(0.85);
+    expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum 2")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "uzun hikaye iii")).toBeNull();
+    // Yalnızca boşluk/büyük-küçük harf/aksan farkı aynı satırdır.
+    expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum 1")).toBe(bolum1.id);
+    expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum1")).toBe(bolum1.id);
+    expect(await findLocalTrack(db, artist.id, "uzun hikaye ii")).toBe(hikaye2.id);
+
+    await submitOk({
+      topArtists: ["Senfoni Grubu"],
+      topTracks: [
+        { title: "Yalnızlık Senfonisi Bölüm 1", artist: "Senfoni Grubu" },
+        { title: "Yalnızlık Senfonisi Bölüm 2", artist: "Senfoni Grubu" },
+        { title: "YALNIZLIK SENFONİSİ BÖLÜM1", artist: "Senfoni Grubu" },
+        { title: "Uzun Hikaye III", artist: "Senfoni Grubu" },
+      ],
+    }, 0, { catalog: unavailableCatalogStub });
+    const rows = await db.select({ titleNorm: tracks.titleNorm }).from(tracks).where(eq(tracks.artistId, artist.id));
+    expect(rows.map(({ titleNorm }) => titleNorm).sort()).toEqual([
+      "uzun hikaye ii", "uzun hikaye iii", "yalnizlik senfonisi bolum 1", "yalnizlik senfonisi bolum 2",
+    ]);
+  });
+
   it("continues without Spotify and records spotify_miss", async () => {
     await submitOk(
       { topArtists: ["Yerel Grup"], topTracks: [{ title: "Demo", artist: "Yerel Grup" }] },

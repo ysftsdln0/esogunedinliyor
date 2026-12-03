@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  acceptTrack, artistPartsNorm, baseTrackTitle, findCatalogTrack, hasTrailingEllipsis, stripTrailingEllipsis,
-  trackMatchRank, type TrackSearcher,
+  acceptTrack, artistPartsNorm, baseTrackTitle, findCatalogTrack, hasTrailingEllipsis, sameTitleNumbers,
+  stripTrailingEllipsis, trackMatchRank, trigramSimilarity, type TrackSearcher,
 } from "../../src/server/canonical";
 import { normalizeName } from "../../src/server/normalize";
 import {
@@ -127,6 +127,43 @@ describe("acceptTrack", () => {
       expect(accepts("Uzun Şarkı 1...", "Artist", track("Uzun Şarkı 1 Devam", ["Artist"]))).toBe(true);
       // Sözcüğe gömülü rakam sayı belirteci değildir (üretim satırı `SIKINTILI1ŞEY`).
       expect(accepts("SIKINTILIŞEY", "Şam", track("SIKINTILI1ŞEY", ["Şam"]))).toBe(true);
+    });
+
+    it("treats standalone multi-letter roman numerals as numbers", () => {
+      expect(accepts("Hikaye II", "Artist", track("Hikaye III", ["Artist"]))).toBe(false);
+      expect(accepts("Hikaye", "Artist", track("Hikaye II", ["Artist"]))).toBe(false);
+      expect(accepts("Hikaye IV", "Artist", track("Hikaye VI", ["Artist"]))).toBe(false);
+      expect(accepts("Hikaye II", "Artist", track("Hikaye II", ["Artist"]))).toBe(true);
+      expect(accepts("hikaye ii", "Artist", track("Hikaye II", ["Artist"]))).toBe(true);
+    });
+  });
+
+  describe("sameTitleNumbers", () => {
+    const same = (a: string, b: string) => sameTitleNumbers(normalizeName(a), normalizeName(b));
+
+    it("separates titles that differ only in a number or roman numeral", () => {
+      expect(trigramSimilarity(normalizeName("Yalnızlık Senfonisi Bölüm 1"), normalizeName("Yalnızlık Senfonisi Bölüm 2")))
+        .toBeGreaterThanOrEqual(0.85);
+      expect(same("Yalnızlık Senfonisi Bölüm 1", "Yalnızlık Senfonisi Bölüm 2")).toBe(false);
+      expect(same("Hikaye II", "Hikaye III")).toBe(false);
+      expect(same("Hikaye IX", "Hikaye XI")).toBe(false);
+      expect(same("Hikaye XX", "Hikaye XXX")).toBe(false);
+    });
+
+    it("ignores spacing, case and diacritics", () => {
+      expect(same("Yalnızlık Senfonisi Bölüm 1", "YALNIZLIK SENFONISI BOLUM1")).toBe(true);
+      expect(same("Hikaye II", "hikaye ii")).toBe(true);
+      expect(same("Hikaye II", "Hikaye 2")).toBe(true);
+      expect(same("Hikaye XIV", "Hikaye 14")).toBe(true);
+    });
+
+    it("does not read ordinary words as roman numerals", () => {
+      // Tek harfli I/V/X ve L/C/D/M içeren sözcükler (`mi`, `di`, `mix`) sayı değildir.
+      for (const title of ["Sen Mi", "I Love You", "Vay Vay", "Mix", "Bu Gece Di", "Civil War", "Live"]) {
+        expect(same(title, `${title} `)).toBe(true);
+        expect(same(title, "")).toBe(true);
+      }
+      expect(same("Kavi", "Kavii")).toBe(true);
     });
   });
 
