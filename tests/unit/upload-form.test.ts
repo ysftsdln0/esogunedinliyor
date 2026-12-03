@@ -2,25 +2,21 @@ import { describe, expect, it } from "vitest";
 import type { OcrDraft } from "@/lib/wrapped-read/types";
 import {
   EMPTY_ROW_ERROR,
-  GENRE_UNLOCK_KEY,
-  MINUTES_UNLOCK_KEY,
-  NO_UNLOCKED_FIELDS,
+  LOCKED_FIELD_ERROR,
   UNREAD_GAP_ERROR,
   UNREAD_SLOT_ERROR,
   applyOcrLocks,
-  artistUnlockKey,
   canAddListRows,
   computeOcrCorrections,
   isUnreadGapRow,
   lockedArtistValue,
   lockedGenreValue,
   lockedMinutesValue,
+  lockedFieldErrorKeys,
   lockedTrackFields,
   remapServerFieldErrors,
-  trackUnlockKey,
-  unlockKeysForFieldErrors,
   validateUploadForm,
-  withUnlockedFields,
+  withLockedFieldErrorsAsFormError,
   type OcrSlot,
   type UploadFormArtistValue,
   type UploadFormTrackValue,
@@ -94,7 +90,6 @@ function baseForm(overrides: Partial<UploadFormValues> = {}): UploadFormValues {
     botCheckPayload: "eyJjaGFsbGVuZ2UiOnt9fQ==",
     entryMethod: "manual",
     ocrDraft: null,
-    unlockedFields: NO_UNLOCKED_FIELDS,
     ...overrides,
   };
 }
@@ -873,8 +868,9 @@ describe("OCR field locks", () => {
   });
 });
 
-describe("unlocking locked OCR fields that fail validation", () => {
-  // OCR iki satırı da güvenle okudu; `normalizeName` "(feat. …)" ekini atar, ikisi aynı şarkı sayılır.
+describe("read (locked) values are never unlocked by validation errors", () => {
+  // İki satır da görselden okundu; `normalizeName` "(feat. …)" ekini atar, ikisi aynı şarkı sayılır.
+  // Temizleme ve birleştirme bunu üretmez; burada emniyet ağı sınanır.
   const draft = sampleDraft({
     topArtists: [
       { value: "Kuzey Rüzgarı", confidence: "high" },
@@ -889,114 +885,122 @@ describe("unlocking locked OCR fields that fail validation", () => {
     topGenre: { value: "Anadolu Rock", confidence: "high" },
   });
 
-  function ocrForm(overrides: Partial<UploadFormValues> = {}): UploadFormValues {
+  function ocrForm(overrides: Partial<UploadFormValues> = {}, from: OcrDraft = draft): UploadFormValues {
     return baseForm({
       entryMethod: "ocr",
-      ocrDraft: draft,
-      ...untouchedRows(draft),
+      ocrDraft: from,
+      ...untouchedRows(from),
       minutesInput: "48275",
       topGenre: "Anadolu Rock",
       ...overrides,
     });
   }
 
-  it("unlocks the duplicated locked track row so it can be fixed and submitted", () => {
-    const first = validateUploadForm(ocrForm(), VALID_FACULTIES);
-    expect(first.ok).toBe(false);
-    if (first.ok) return;
-    expect(first.error.fieldErrors).toEqual({ "topTracks.1.title": "Bu şarkı listede zaten var." });
-
-    const keys = unlockKeysForFieldErrors(ocrForm(), first.error.fieldErrors);
-    expect(keys).toEqual([trackUnlockKey(1, "title"), trackUnlockKey(1, "artist")]);
-    const unlockedFields = withUnlockedFields(NO_UNLOCKED_FIELDS, keys);
-    expect(lockedTrackFields(draft, 1, unlockedFields)).toEqual({ title: null, artist: null });
-    // Diğer satırlar kilitli kalır.
-    expect(lockedTrackFields(draft, 0, unlockedFields).title).toBe("Gece (feat. Ada)");
-
-    const edited = untouchedRows(draft).tracks.map((row) =>
-      row.ocrSlot === 1 ? { ...row, title: "Gece Yarısı" } : row,
-    );
-    // Açılmadan düzenleme taslağa geri sabitlenirdi (eski davranış: takılı kalma).
-    expect(validateUploadForm(ocrForm({ tracks: edited }), VALID_FACULTIES).ok).toBe(false);
-
-    const fixed = validateUploadForm(ocrForm({ tracks: edited, unlockedFields }), VALID_FACULTIES);
-    expect(fixed.ok).toBe(true);
-    if (!fixed.ok) return;
-    expect(fixed.payload.topTracks).toEqual([
-      { title: "Gece (feat. Ada)", artist: "Kuzey Rüzgarı" },
-      { title: "Gece Yarısı", artist: "Kuzey Rüzgarı" },
-      { title: "Sis", artist: "Gölge" },
-    ]);
-    expect(fixed.payload.ocrCorrections).toBe(1);
-    expect(submitSchema.safeParse(fixed.payload).success).toBe(true);
+  it("puts the duplicate error on the editable unread slot, never on the later locked artist", () => {
+    // Yuva 0 okunamadı (boş, düzenlenebilir); yuva 1 kilitli. Öğrenci yuva 0'a aynı adı yazar.
+    const unreadFirst = sampleDraft({
+      topArtists: [
+        { value: "", confidence: "high" },
+        { value: "Mavi İstasyon", confidence: "high" },
+      ],
+      topTracks: [{ title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" }],
+    });
+    const values = ocrForm({ artists: artistRows([[0, "mavi istasyon"], [1, "Mavi İstasyon"]]) }, unreadFirst);
+    const res = validateUploadForm(values, VALID_FACULTIES);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.message).toBe("Bazı alanlar geçersiz. İşaretli alanları düzelt.");
+    expect(res.error.fieldErrors).toEqual({ "topArtists.0": "Bu sanatçı listede zaten var." });
+    expect(lockedFieldErrorKeys(values, res.error.fieldErrors)).toEqual([]);
+    // Kilitli satır kilitli kalır.
+    expect(lockedArtistValue(unreadFirst, 1)).toBe("Mavi İstasyon");
   });
 
-  it("keeps unlocked values in applyOcrLocks while still pinning the other locked fields", () => {
-    const unlockedFields = new Set([trackUnlockKey(1, "title"), artistUnlockKey(1), MINUTES_UNLOCK_KEY]);
-    const locked = applyOcrLocks(
-      ocrForm({
-        artists: artistRows([
-          [0, "Değişti"],
-          [1, "Mavi Durak"],
-        ]),
-        tracks: trackRows([
-          [0, "X", "Y"],
-          [1, "Gece Yarısı", "Başka"],
-          [2, "Sis", "Gölge"],
-        ]),
-        minutesInput: "1",
-        topGenre: "Pop",
-        unlockedFields,
-      }),
-    );
-    expect(locked.artists.map((row) => row.value)).toEqual(["Kuzey Rüzgarı", "Mavi Durak"]);
-    expect(locked.tracks.map((row) => [row.title, row.artist])).toEqual([
-      ["Gece (feat. Ada)", "Kuzey Rüzgarı"],
-      ["Gece Yarısı", "Kuzey Rüzgarı"],
-      ["Sis", "Gölge"],
-    ]);
-    expect(locked.minutesInput).toBe("1");
-    expect(locked.topGenre).toBe("Anadolu Rock");
+  it("puts a track duplicate on the editable artist when the row's title is locked", () => {
+    // Özet kartı: başlıklar okundu, sanatçılar yok. Yuva 1'in başlığı kilitli, sanatçısı boş.
+    const titlesOnly = sampleDraft({
+      topTracks: [
+        { title: "Gece Feneri", artist: "Kuzey Rüzgarı", confidence: "high" },
+        { title: "Gece Feneri", artist: null, confidence: "high" },
+      ],
+    });
+    const values = ocrForm({
+      tracks: trackRows([[0, "Gece Feneri", "Kuzey Rüzgarı"], [1, "Gece Feneri", "kuzey rüzgarı"]]),
+    }, titlesOnly);
+    const res = validateUploadForm(values, VALID_FACULTIES);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.fieldErrors).toEqual({ "topTracks.1.artist": "Bu şarkı listede zaten var." });
   });
 
-  it("lets the unlocked duplicate row be removed", () => {
-    const res = validateUploadForm(
-      ocrForm({
-        tracks: untouchedRows(draft).tracks.filter((row) => row.ocrSlot !== 1),
-        unlockedFields: new Set([trackUnlockKey(1, "title"), trackUnlockKey(1, "artist")]),
-      }),
+  it("puts a track duplicate on the editable manual row, not the earlier fully locked row", () => {
+    const values = ocrForm({
+      tracks: [...untouchedRows(draft).tracks.filter((row) => row.ocrSlot !== 1), ...manualTracks([{ title: "Sis", artist: "Gölge" }])],
+    });
+    const res = validateUploadForm(values, VALID_FACULTIES);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.fieldErrors).toEqual({ "topTracks.2.title": "Bu şarkı listede zaten var." });
+  });
+
+  it("turns a conflict between two locked values into a form-level error without unlocking", () => {
+    const res = validateUploadForm(ocrForm(), VALID_FACULTIES);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.code).toBe("invalid_input");
+    expect(res.error.message).toBe(LOCKED_FIELD_ERROR);
+    expect(res.error.fieldErrors).toEqual({});
+    // Kilitli değerler hâlâ kilitli; düzenleme taslağa geri sabitlenir.
+    expect(lockedTrackFields(draft, 1)).toEqual({ title: "Gece", artist: "Kuzey Rüzgarı" });
+    const edited = untouchedRows(draft).tracks.map((row) => (row.ocrSlot === 1 ? { ...row, title: "Başka" } : row));
+    expect(applyOcrLocks(ocrForm({ tracks: edited })).tracks[1].title).toBe("Gece");
+  });
+
+  it("keeps the old later-row rule for duplicates between editable rows (manual entry)", () => {
+    // Elle girişte aynı değerler kilitsizdir ve satır hatası düzenlenen satırda gösterilir.
+    const manual = validateUploadForm(
+      baseForm({ tracks: manualTracks([{ title: "Gece (feat. Ada)", artist: "Kuzey Rüzgarı" }, { title: "Gece", artist: "Kuzey Rüzgarı" }]) }),
       VALID_FACULTIES,
     );
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.payload.topTracks.map((track) => track.title)).toEqual(["Gece (feat. Ada)", "Sis"]);
+    expect(manual.ok).toBe(false);
+    if (manual.ok) return;
+    expect(manual.error.fieldErrors).toEqual({ "topTracks.1.title": "Bu şarkı listede zaten var." });
   });
 
-  it("maps server field errors on locked fields to unlock keys by OCR slot, not UI index", () => {
-    // 1. sanatçı satırı silinmiş değil ama sıralar değişik: UI indeksi 0 → yuva 1.
+  it("maps server field errors on locked fields to a form-level error by OCR slot, keeping editable ones", () => {
+    // UI indeksi 0 → yuva 1 (kilitli). Kilitsiz alan hatası yerinde kalır.
     const values = ocrForm({
       artists: artistRows([
         [1, "Mavi İstasyon"],
         [0, "Kuzey Rüzgarı"],
+        [null, "Elle Eklenen"],
       ]),
     });
-    expect(
-      unlockKeysForFieldErrors(values, {
-        "topArtists.0": "Sunucu hatası",
-        minutes: "Dakika en fazla …",
-        topGenre: "En fazla …",
-        "topTracks.2.artist": "Sunucu hatası",
-      }),
-    ).toEqual([
-      artistUnlockKey(1),
-      MINUTES_UNLOCK_KEY,
-      GENRE_UNLOCK_KEY,
-      trackUnlockKey(2, "title"),
-      trackUnlockKey(2, "artist"),
+    const serverErrors = {
+      "topArtists.0": "Sunucu hatası",
+      "topArtists.2": "Elle eklenen hata",
+      minutes: "Dakika en fazla …",
+      topGenre: "En fazla …",
+      "topTracks.2.artist": "Sunucu hatası",
+    };
+    expect(lockedFieldErrorKeys(values, serverErrors)).toEqual([
+      "topArtists.0", "minutes", "topGenre", "topTracks.2.artist",
     ]);
+    const error = withLockedFieldErrorsAsFormError(values, {
+      code: "invalid_input", message: "Bazı alanlar geçersiz.", fieldErrors: serverErrors,
+    });
+    expect(error).toEqual({
+      code: "invalid_input",
+      message: LOCKED_FIELD_ERROR,
+      fieldErrors: { "topArtists.2": "Elle eklenen hata" },
+    });
+    // Kilitler değişmedi.
+    expect(lockedArtistValue(draft, 1)).toBe("Mavi İstasyon");
+    expect(lockedMinutesValue(draft)).toBe(48275);
+    expect(lockedGenreValue(draft)).toBe("Anadolu Rock");
   });
 
-  it("does not unlock anything for errors on editable fields, unknown rows or manual entry", () => {
+  it("leaves errors on editable fields, unknown rows or manual entry unchanged", () => {
     const lowDraft = sampleDraft();
     const values = baseForm({
       entryMethod: "ocr",
@@ -1004,32 +1008,17 @@ describe("unlocking locked OCR fields that fail validation", () => {
       ...untouchedRows(lowDraft),
     });
     // 2. sanatçı düşük güvenli (düzenlenebilir); 2. şarkının sanatçısı okunamadı.
-    expect(
-      unlockKeysForFieldErrors(values, {
-        "topArtists.1": "x",
-        "topTracks.1.artist": "x",
-        "topArtists.9": "x",
-        topArtists: "x",
-        facultyId: "x",
-      }),
-    ).toEqual([]);
-    // Zaten açılmış alan tekrar eklenmez.
-    expect(
-      unlockKeysForFieldErrors(
-        { ...values, unlockedFields: new Set([artistUnlockKey(0)]) },
-        { "topArtists.0": "x" },
-      ),
-    ).toEqual([]);
-    expect(unlockKeysForFieldErrors(baseForm(), { "topArtists.0": "x", minutes: "x" })).toEqual([]);
-    expect(unlockKeysForFieldErrors(values, undefined)).toEqual([]);
-  });
-
-  it("returns the same set when no new key is added", () => {
-    const current = new Set([artistUnlockKey(0)]);
-    expect(withUnlockedFields(current, [])).toBe(current);
-    expect(withUnlockedFields(current, [artistUnlockKey(0)])).toBe(current);
-    const next = withUnlockedFields(current, [MINUTES_UNLOCK_KEY]);
-    expect(next).not.toBe(current);
-    expect([...next]).toEqual([artistUnlockKey(0), MINUTES_UNLOCK_KEY]);
+    const fieldErrors = {
+      "topArtists.1": "x",
+      "topTracks.1.artist": "x",
+      "topArtists.9": "x",
+      topArtists: "x",
+      facultyId: "x",
+    };
+    expect(lockedFieldErrorKeys(values, fieldErrors)).toEqual([]);
+    const error = { code: "invalid_input" as const, message: "m", fieldErrors };
+    expect(withLockedFieldErrorsAsFormError(values, error)).toBe(error);
+    expect(lockedFieldErrorKeys(baseForm(), { "topArtists.0": "x", minutes: "x" })).toEqual([]);
+    expect(lockedFieldErrorKeys(values, undefined)).toEqual([]);
   });
 });

@@ -986,6 +986,48 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.82");
+    const page = await context.newPage();
+    await routeImageReads(page, () => ({
+      page: { topArtists: ["", "Mavi İstasyon", "Gölge Atölyesi"], minutes: 19_283 },
+    }));
+    const submitBodies = recordSubmitBodies(page);
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+
+    const artist1 = page.getByLabel("1. sanatçı", { exact: true });
+    const artist2 = page.getByLabel("2. sanatçı", { exact: true });
+    await expect(artist1).toBeEditable();
+    await expect(artist2).toHaveAttribute("data-locked", "true");
+    await artist1.fill("mavi istasyon");
+
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+
+    // Hata düzenlenen (okunamayan) satırda; kilitli 2. satır kilitli ve hatasız kalır.
+    await expect(artist1).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByText("Bu sanatçı listede zaten var.")).toHaveCount(1);
+    await expect(artist2).toHaveAttribute("data-locked", "true");
+    await expect(artist2).toHaveText("Mavi İstasyon");
+    await expect(artist2).not.toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("button", { name: "2. sanatçıyı sil" })).toHaveCount(0);
+    expect(submitBodies).toHaveLength(0);
+
+    // Düzenlenen satırı düzeltince gönderim geçer; kilitli değer aynen gider.
+    await artist1.fill("E2E Kilit Dışı");
+    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+    await expectSuccessFromTop(page);
+    expect(submitBodies).toHaveLength(1);
+    expect(submitBodies[0]).toContain('"topArtists":["E2E Kilit Dışı","Mavi İstasyon","Gölge Atölyesi"]');
+
+    await context.close();
+  });
+
   test("/yukle başarı kutlaması kartı bekletir; atlanınca kart hemen gelir ve odak başlıkta kalır", async ({
     browser,
   }) => {

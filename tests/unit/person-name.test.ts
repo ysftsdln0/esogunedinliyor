@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_PERSON_NAME_INPUT_LENGTH, MAX_PERSON_NAME_LENGTH, parsePersonName, type PersonNameField,
 } from "@/lib/person-name";
-import { NO_UNLOCKED_FIELDS, validatePersonNames, validateUploadForm, type UploadFormValues } from "@/lib/upload-form";
+import { validatePersonNames, validateUploadForm, type UploadFormValues } from "@/lib/upload-form";
 import type { FacultyOption } from "@/lib/upload-contract";
 import { submitSchema } from "@/server/upload";
 
@@ -26,7 +26,6 @@ function form(overrides: Partial<UploadFormValues> = {}): UploadFormValues {
     botCheckPayload: "payload",
     entryMethod: "manual",
     ocrDraft: null,
-    unlockedFields: NO_UNLOCKED_FIELDS,
     ...overrides,
   };
 }

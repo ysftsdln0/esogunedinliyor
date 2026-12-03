@@ -12,7 +12,7 @@ import type { GeminiWrappedRead } from "./gemini";
  * Kilit kuralı gereği belirsiz okuma kilitli bir tahmin değil, boş (okunamadı)
  * yuva olur. Gönderim doğrulamasının reddedeceği değer de (çok uzun, anahtarı boş,
  * listede tekrar eden) okunamadı sayılır; böylece kilitli bir alan doğrulamada
- * takılmaz ve `unlockKeysForFieldErrors` emniyet ağı pratikte hiç devreye girmez.
+ * takılmaz ve `withLockedFieldErrorsAsFormError` emniyet ağı pratikte hiç devreye girmez.
  */
 
 const MIN_YEAR = 2000;

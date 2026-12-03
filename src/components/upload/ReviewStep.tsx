@@ -31,7 +31,6 @@ import {
   lockedMinutesValue,
   lockedTrackFields,
   type PersonNameErrors,
-  type UnlockedFields,
 } from "@/lib/upload-form";
 
 export interface EditableArtist {
@@ -74,8 +73,6 @@ interface ReviewStepProps {
   entryMethod: EntryMethod;
   /** Görselden okunan taslak; okunan alanlar buna göre salt okunur gösterilir. Elle girişte `null`. */
   ocrDraft: OcrDraft | null;
-  /** Doğrulama hatası yüzünden kilidi açılan OCR alanları; bunlar düzenlenebilir. */
-  unlockedFields: UnlockedFields;
   ocrYear: number | null;
   unreadableNotices: string[];
   /** İsteğe bağlı ad / soyad; yalnızca yönetici panelinde görünür. */
@@ -311,7 +308,6 @@ export function ReviewStep({
   faculties,
   entryMethod,
   ocrDraft,
-  unlockedFields,
   ocrYear,
   unreadableNotices,
   firstName,
@@ -404,8 +400,8 @@ export function ReviewStep({
 
   // Görselden okunan alanlar salt okunurdur (bkz. `applyOcrLocks`).
   const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
-  const minutesLock = lockedMinutesValue(lockDraft, unlockedFields);
-  const genreLock = lockedGenreValue(lockDraft, unlockedFields);
+  const minutesLock = lockedMinutesValue(lockDraft);
+  const genreLock = lockedGenreValue(lockDraft);
   const canAddArtists = canAddListRows(artists);
   const canAddTracks = canAddListRows(tracks);
 
@@ -833,7 +829,7 @@ export function ReviewStep({
               !isUnread &&
               (artists.length === 1 || !hasAnyNonBlankArtist);
             const isLow = artist.confidence === "low" && !isBlank;
-            const lockedValue = lockedArtistValue(lockDraft, artist.ocrSlot, unlockedFields);
+            const lockedValue = lockedArtistValue(lockDraft, artist.ocrSlot);
             const mustFill = isUnreadGapRow(entryMethod, artists, index, artist.unread);
             const hintId = `artist-hint-${artist.id}`;
             const errorId = `artist-error-${artist.id}`;
@@ -1023,7 +1019,7 @@ export function ReviewStep({
                 Boolean(track.artist.trim()) && !track.title.trim();
               const isUnread = isUnreadTrackBlank(track);
               const isLow = track.confidence === "low" && !isUnread;
-              const locks = lockedTrackFields(lockDraft, track.ocrSlot, unlockedFields);
+              const locks = lockedTrackFields(lockDraft, track.ocrSlot);
               const rowLocked = locks.title !== null && locks.artist !== null;
               const mustFill = isUnreadGapRow(entryMethod, tracks, index, track.unread);
               const titleErrorId = `track-title-err-${track.id}`;
