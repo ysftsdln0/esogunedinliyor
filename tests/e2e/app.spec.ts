@@ -136,7 +136,7 @@ interface ReadPageJson {
 type ReadReply =
   | { page: Partial<ReadPageJson> }
   | {
-      error: "invalid_image" | "read_unavailable" | "read_failed" | "rate_limited";
+      error: "invalid_image" | "read_unavailable" | "read_failed" | "rate_limited" | "read_busy";
       status: number;
       retryAfterSeconds?: number;
     };
@@ -950,17 +950,23 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
-  test("/yukle okuma kullanılamıyorsa elle girişe, geçici hatada tekrar denemeye yönlendirir", async ({
+  test("/yukle okuma kullanılamıyorsa elle girişe, geçici hatada önce kendiliğinden sonra elle tekrar denemeye yönlendirir", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.80");
     const page = await context.newPage();
     const replies: ReadReply[] = [
       { error: "read_unavailable", status: 503 },
+      // `read_failed` bir kez kendiliğinden yeniden denenir; ikincisi panele düşer.
       { error: "read_failed", status: 502 },
+      { error: "read_failed", status: 502 },
+      // `read_busy` iki kez kendiliğinden yeniden denenir; üçüncüsü panele düşer.
+      { error: "read_busy", status: 503, retryAfterSeconds: 1 },
+      { error: "read_busy", status: 503, retryAfterSeconds: 1 },
+      { error: "read_busy", status: 503, retryAfterSeconds: 1 },
       { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 23_456 } },
     ];
-    await routeImageReads(page, () => replies.shift() ?? { error: "read_failed", status: 502 });
+    const requests = await routeImageReads(page, () => replies.shift() ?? { error: "read_failed", status: 502 });
 
     await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
 
@@ -969,13 +975,21 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(alert).toContainText("Görsel okuma şu an kullanılamıyor. Bilgilerini elle girebilirsin.");
     await expect(alert).not.toContainText("sunucu metni");
     await expect(alert.getByRole("button", { name: "Tekrar dene" })).toHaveCount(0);
+    expect(requests).toHaveLength(1);
 
-    // Görseli yeniden okut: bu kez geçici hata → "Tekrar dene" görünür ve başarılı okumaya götürür.
+    // Görseli yeniden okut: geçici hata bir kez kendiliğinden denenir, sonra "Tekrar dene" görünür.
     await page.getByRole("button", { name: "Görselleri oku" }).click();
     await expect(alert).toContainText("Görsel okunurken bir sorun oluştu.");
+    expect(requests).toHaveLength(3);
+
+    // Sunucu meşgul: iki otomatik deneme (Retry-After kadar beklenir), sonra "Tekrar dene".
+    await alert.getByRole("button", { name: "Tekrar dene" }).click();
+    await expect(alert).toContainText("Şu an çok yoğun. Birkaç saniye sonra tekrar dene.", { timeout: 15_000 });
+    expect(requests).toHaveLength(6);
     await alert.getByRole("button", { name: "Tekrar dene" }).click();
     await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
+    expect(requests).toHaveLength(7);
 
     // Elle giriş yedeği her zaman açık: geri dön, elle gir.
     await page.getByRole("button", { name: "Görselleri değiştir" }).click();

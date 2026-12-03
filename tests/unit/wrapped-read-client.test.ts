@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { ERROR_MESSAGES, IMAGE_READ_PATH } from "@/lib/upload-contract";
-import { combineWithTimeout, parseImageReadBody, readWrappedImage } from "@/lib/wrapped-read/client";
-import { EMPTY_READ_PAGE } from "@/lib/wrapped-read/types";
+import type { ImageReadErrorCode, ImageReadResult } from "@/lib/upload-contract";
+import {
+  READ_REQUEST_TIMEOUT_MS, combineWithTimeout, parseImageReadBody, readWrappedImage, readWrappedImageWithRetry,
+} from "@/lib/wrapped-read/client";
+import { EMPTY_READ_PAGE, type ReadPage } from "@/lib/wrapped-read/types";
 
 const PAGE = { ...EMPTY_READ_PAGE, isWrapped: true, cardKinds: ["summary"], topArtists: ["Kestane Ritim"] };
 const BLOB = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" });
@@ -87,5 +90,72 @@ describe("combineWithTimeout", () => {
     expect(combined.signal.aborted).toBe(true);
     expect(combined.timedOut()).toBe(false);
     combined.dispose();
+  });
+});
+
+describe("readWrappedImageWithRetry", () => {
+  const page: ReadPage = { ...EMPTY_READ_PAGE, isWrapped: true, cardKinds: ["summary"], topArtists: ["Kestane Ritim"] };
+  const ok: ImageReadResult = { ok: true, data: { page } };
+  const fail = (code: ImageReadErrorCode, retryAfterSeconds?: number): ImageReadResult => ({
+    ok: false,
+    error: { code, message: ERROR_MESSAGES[code], ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) },
+  });
+
+  function scripted(results: ImageReadResult[]) {
+    const readOnce = vi.fn(async () => results.shift() ?? ok);
+    const sleep = vi.fn(async () => undefined);
+    return { readOnce, sleep };
+  }
+
+  it("uses a 45 s per-image timeout", () => {
+    expect(READ_REQUEST_TIMEOUT_MS).toBe(45_000);
+  });
+
+  it("parses read_busy with its retry hint", () => {
+    expect(parseImageReadBody({ ok: false, error: { code: "read_busy", retryAfterSeconds: 5 } }))
+      .toEqual(fail("read_busy", 5));
+    expect(ERROR_MESSAGES.read_busy).toBe("Şu an çok yoğun. Birkaç saniye sonra tekrar dene.");
+  });
+
+  it("retries read_busy up to twice, honoring Retry-After", async () => {
+    const { readOnce, sleep } = scripted([fail("read_busy", 5), fail("read_busy", 3), ok]);
+    expect(await readWrappedImageWithRetry(BLOB, undefined, { readOnce, sleep })).toEqual(ok);
+    expect(readOnce).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls.map((call) => (call as unknown[])[0])).toEqual([5_000, 3_000]);
+  });
+
+  it("gives up after two busy or rate-limited retries and caps the wait at 10 s", async () => {
+    const { readOnce, sleep } = scripted([fail("rate_limited", 600), fail("read_busy", 5), fail("read_busy", 5)]);
+    expect(await readWrappedImageWithRetry(BLOB, undefined, { readOnce, sleep })).toEqual(fail("read_busy", 5));
+    expect(readOnce).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls.map((call) => (call as unknown[])[0])).toEqual([10_000, 5_000]);
+  });
+
+  it("retries read_failed once", async () => {
+    const twice = scripted([fail("read_failed"), fail("read_failed")]);
+    expect(await readWrappedImageWithRetry(BLOB, undefined, twice)).toEqual(fail("read_failed"));
+    expect(twice.readOnce).toHaveBeenCalledTimes(2);
+    const once = scripted([fail("read_failed"), ok]);
+    expect(await readWrappedImageWithRetry(BLOB, undefined, once)).toEqual(ok);
+  });
+
+  it.each(["invalid_image", "read_unavailable", "origin_rejected", "upload_closed", "server_misconfigured"] as const)(
+    "does not retry %s",
+    async (code) => {
+      const { readOnce, sleep } = scripted([fail(code)]);
+      expect(await readWrappedImageWithRetry(BLOB, undefined, { readOnce, sleep })).toEqual(fail(code));
+      expect(readOnce).toHaveBeenCalledTimes(1);
+      expect(sleep).not.toHaveBeenCalled();
+    },
+  );
+
+  it("stops waiting and throws AbortError when the caller aborts during the back-off", async () => {
+    const controller = new AbortController();
+    const readOnce = vi.fn(async () => fail("read_busy", 5));
+    const pending = readWrappedImageWithRetry(BLOB, controller.signal, { readOnce });
+    await vi.waitFor(() => expect(readOnce).toHaveBeenCalledTimes(1));
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(readOnce).toHaveBeenCalledTimes(1);
   });
 });

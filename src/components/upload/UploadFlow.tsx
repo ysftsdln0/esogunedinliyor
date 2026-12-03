@@ -31,7 +31,7 @@ import {
 import * as ui from "@/components/upload/ui";
 import { SITE } from "@/config/site";
 import { defaultDepartmentId } from "@/lib/departments";
-import { readWrappedImage } from "@/lib/wrapped-read/client";
+import { readWrappedImageWithRetry } from "@/lib/wrapped-read/client";
 import { hasAnyValue, mergeReadPages } from "@/lib/wrapped-read/merge";
 import { isUnsupportedHeicFile, prepareImageForRead, readFileHeaderBytes } from "@/lib/wrapped-read/prepare-image";
 import {
@@ -134,7 +134,9 @@ function buildMinimalCampus(faculties: FacultyOption[]): CampusStats {
 /** Aynı anda okunan en fazla görsel. */
 const READ_CONCURRENCY = 3;
 /** Tekrar denemenin anlamlı olduğu okuma hataları. */
-const RETRYABLE_READ_ERRORS: ReadonlySet<string> = new Set<ImageReadErrorCode>(["rate_limited", "read_failed"]);
+const RETRYABLE_READ_ERRORS: ReadonlySet<string> = new Set<ImageReadErrorCode>([
+  "rate_limited", "read_failed", "read_busy",
+]);
 
 function formatReadRetryWait(seconds: number): string {
   if (seconds >= 120) return `Yaklaşık ${Math.ceil(seconds / 60)} dakika sonra tekrar dene.`;
@@ -437,7 +439,7 @@ export function UploadFlow({
 
           let result: ImageReadResult;
           try {
-            result = await readWrappedImage(prepared, controller.signal);
+            result = await readWrappedImageWithRetry(prepared, controller.signal);
           } catch {
             // Yalnızca iptal fırlatır (öğrenci iptal etti ya da başka görselin hatası durdurdu).
             return;

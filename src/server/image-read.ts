@@ -1,7 +1,8 @@
 import "server-only";
 
 import {
-  MAX_READ_IMAGE_BYTES, READ_IMAGE_TYPES, actionError, type ImageReadResult, type ReadImageType,
+  IMAGE_READ_BUSY_RETRY_AFTER_SECONDS, MAX_READ_IMAGE_BYTES, READ_IMAGE_TYPES, actionError, type ImageReadResult,
+  type ReadImageType,
 } from "../lib/upload-contract";
 import { WaitingSemaphore } from "./bounded";
 import { getKvkkController } from "./config";
@@ -24,11 +25,15 @@ import { sanitizeWrappedRead } from "./wrapped-read-sanitize";
 
 /** Okuyucu çağrısının toplam süre sınırı (birincil + yedek model denemesi dahil). */
 export const IMAGE_READ_DEADLINE_MS = 30_000;
-/** Süreç başına aynı anda en fazla Gemini çağrısı. */
-export const IMAGE_READ_CONCURRENCY = 8;
-/** Yuva bekleyebilecek en fazla istek ve en uzun bekleme. */
-export const IMAGE_READ_MAX_WAITING = 64;
-export const IMAGE_READ_MAX_WAIT_MS = 20_000;
+/**
+ * Süreç başına aynı anda en fazla Gemini çağrısı. Lansman yükü: her öğrenci en fazla
+ * 5 görsel; ücretli katman bu eşzamanlılığı rahat taşır, bellek ise görsel başına
+ * ≤ 900 KB + base64 ile sınırlı kalır.
+ */
+export const IMAGE_READ_CONCURRENCY = 48;
+/** Yuva bekleyebilecek en fazla istek ve en uzun bekleme; aşılınca `read_busy`. */
+export const IMAGE_READ_MAX_WAITING = 200;
+export const IMAGE_READ_MAX_WAIT_MS = 15_000;
 /** Günlük bütçenin tek, sabit konusu (kişiye bağlı değil). */
 export const DAILY_BUDGET_SUBJECT = "all";
 
@@ -88,8 +93,9 @@ export function isReadImageType(value: string): value is ReadImageType {
 type FailureReason = ImageReaderFailure | "busy" | "daily_budget";
 
 /** Okuyucu ve kapasite hataları → kullanıcıya dönen kod. */
-export function resultCodeFor(reason: FailureReason): "read_unavailable" | "read_failed" {
-  return reason === "quota" || reason === "busy" || reason === "config" || reason === "daily_budget"
+export function resultCodeFor(reason: FailureReason): "read_unavailable" | "read_failed" | "read_busy" {
+  if (reason === "busy") return "read_busy";
+  return reason === "quota" || reason === "config" || reason === "daily_budget"
     ? "read_unavailable"
     : "read_failed";
 }
@@ -97,9 +103,11 @@ export function resultCodeFor(reason: FailureReason): "read_unavailable" | "read
 /**
  * Sıra: yükleme açık mı → okuyucu var mı → bayt sınırı + sihirli bayt (bildirilen
  * türle aynı olmalı) → IP ani yük sınırı (süreç içi) → IP saatlik sınırı
- * (`image_read`) → günlük site bütçesi (`image_read_daily`) → süreç eşzamanlılık
- * yuvası (en fazla ~20 sn bekler) → okuyucu (~45 sn; birincil + yedek model) →
- * temizleme (`sanitizeWrappedRead`) → olay.
+ * (`image_read`, istek başına) → süreç eşzamanlılık yuvası (en fazla ~15 sn bekler;
+ * dolarsa `read_busy`) → okuyucu (~30 sn; birincil + yedek model) → temizleme
+ * (`sanitizeWrappedRead`) → olay. Günlük site bütçesi (`image_read_daily`) her
+ * gerçek Gemini çağrısından hemen önce birer birer harcanır (yedek deneme ayrı
+ * sayılır); meşgul, iptal edilen ya da geçersiz istek bütçeden düşmez.
  */
 export async function readWrappedImageCore(context: ImageReadContext, input: ImageReadInput): Promise<ImageReadResult> {
   const { db, now } = context;
@@ -126,7 +134,10 @@ export async function readWrappedImageCore(context: ImageReadContext, input: Ima
 
   const fail = async (reason: FailureReason): Promise<ImageReadResult> => {
     await recordEvent(db, "parse_fail", { reason }, now);
-    return actionError(resultCodeFor(reason));
+    const code = resultCodeFor(reason);
+    return code === "read_busy"
+      ? actionError(code, { retryAfterSeconds: IMAGE_READ_BUSY_RETRY_AFTER_SECONDS })
+      : actionError(code);
   };
 
   const release = await (context.slots ?? imageReadSlots())

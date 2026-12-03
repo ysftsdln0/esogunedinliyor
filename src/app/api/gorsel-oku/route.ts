@@ -17,6 +17,7 @@ const STATUS_BY_CODE: Record<ImageReadErrorCode, number> = {
   rate_limited: 429,
   invalid_image: 400,
   read_failed: 502,
+  read_busy: 503,
 };
 
 function reply(body: ImageReadResult, status?: number): Response {

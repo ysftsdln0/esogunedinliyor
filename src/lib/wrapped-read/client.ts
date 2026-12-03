@@ -1,5 +1,6 @@
 import {
   ERROR_MESSAGES,
+  IMAGE_READ_BUSY_RETRY_AFTER_SECONDS,
   IMAGE_READ_PATH,
   type ImageReadErrorCode,
   type ImageReadResult,
@@ -11,10 +12,18 @@ import type { ReadPage, RecognizedCardKind } from "./types";
  * bekleme + 30 sn okuma bütçesi.
  */
 export const READ_REQUEST_TIMEOUT_MS = 45_000;
+/** `read_busy` ve `rate_limited` sonrası görsel başına en fazla otomatik yeniden deneme. */
+export const READ_BUSY_AUTO_RETRIES = 2;
+/** `read_failed` sonrası görsel başına en fazla otomatik yeniden deneme. */
+export const READ_FAILED_AUTO_RETRIES = 1;
+/** Otomatik yeniden denemeden önce en uzun bekleme (`retryAfterSeconds` bununla sınırlanır). */
+export const READ_RETRY_MAX_WAIT_SECONDS = 10;
+/** `read_failed` sonrası yeniden denemeden önceki kısa bekleme. */
+const READ_FAILED_RETRY_WAIT_SECONDS = 1;
 
 const ERROR_CODES: ReadonlySet<string> = new Set<ImageReadErrorCode>([
   "upload_closed", "origin_rejected", "server_misconfigured", "rate_limited",
-  "invalid_image", "read_unavailable", "read_failed",
+  "invalid_image", "read_unavailable", "read_failed", "read_busy",
 ]);
 const CARD_KINDS: ReadonlySet<string> = new Set<RecognizedCardKind>([
   "top_artists", "top_tracks", "minutes", "top_genre", "summary",
@@ -155,5 +164,66 @@ export async function readWrappedImage(
     return readFailed();
   } finally {
     combined.dispose();
+  }
+}
+
+/** İptal edilebilir bekleme; iptal edilirse `AbortError` fırlatır. */
+function waitFor(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export interface ReadRetryOptions {
+  /** Tek denemeyi yapan fonksiyon (testlerde sahte). Varsayılan `readWrappedImage`. */
+  readOnce?: (blob: Blob, signal?: AbortSignal) => Promise<ImageReadResult>;
+  /** Testlerde beklemeyi kısaltmak için. */
+  sleep?: (ms: number, signal: AbortSignal | undefined) => Promise<void>;
+}
+
+/**
+ * Görseli okur; geçici hatalarda kendiliğinden yeniden dener:
+ * - `read_busy` ve `rate_limited`: en fazla `READ_BUSY_AUTO_RETRIES` kez,
+ *   `retryAfterSeconds` kadar (en fazla `READ_RETRY_MAX_WAIT_SECONDS`) bekleyerek;
+ * - `read_failed`: en fazla `READ_FAILED_AUTO_RETRIES` kez.
+ * Diğer hatalar ve denemeler bittikten sonraki hata aynen döner. Çağıran iptal
+ * ederse (bekleme sırasında da) `AbortError` fırlatılır.
+ */
+export async function readWrappedImageWithRetry(
+  blob: Blob,
+  signal?: AbortSignal,
+  options: ReadRetryOptions = {},
+): Promise<ImageReadResult> {
+  const readOnce = options.readOnce ?? ((body: Blob, abort?: AbortSignal) => readWrappedImage(body, abort));
+  const sleep = options.sleep ?? waitFor;
+  let busyRetries = 0;
+  let failedRetries = 0;
+  for (;;) {
+    const result = await readOnce(blob, signal);
+    if (result.ok) return result;
+    const { code, retryAfterSeconds } = result.error;
+    let waitSeconds: number;
+    if ((code === "read_busy" || code === "rate_limited") && busyRetries < READ_BUSY_AUTO_RETRIES) {
+      busyRetries += 1;
+      waitSeconds = Math.min(retryAfterSeconds ?? IMAGE_READ_BUSY_RETRY_AFTER_SECONDS, READ_RETRY_MAX_WAIT_SECONDS);
+    } else if (code === "read_failed" && failedRetries < READ_FAILED_AUTO_RETRIES) {
+      failedRetries += 1;
+      waitSeconds = READ_FAILED_RETRY_WAIT_SECONDS;
+    } else {
+      return result;
+    }
+    await sleep(waitSeconds * 1000, signal);
   }
 }

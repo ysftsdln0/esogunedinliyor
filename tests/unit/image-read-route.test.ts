@@ -103,14 +103,17 @@ describe("POST /api/gorsel-oku", () => {
     ["invalid_image", 400],
     ["read_failed", 502],
     ["read_unavailable", 503],
+    ["read_busy", 503],
     ["upload_closed", 503],
   ])("maps %s to HTTP %i", async (code, status) => {
+    const retryAfter: Record<string, number> = { rate_limited: 7, read_busy: 5 };
     mocks.readWrappedImageCore.mockResolvedValue({
-      ok: false, error: { code, message: "x", ...(code === "rate_limited" ? { retryAfterSeconds: 7 } : {}) },
+      ok: false,
+      error: { code, message: "x", ...(retryAfter[code] !== undefined ? { retryAfterSeconds: retryAfter[code] } : {}) },
     });
     const response = await POST(request(JPEG));
     expect(response.status).toBe(status);
-    expect(response.headers.get("retry-after")).toBe(code === "rate_limited" ? "7" : null);
+    expect(response.headers.get("retry-after")).toBe(retryAfter[code] !== undefined ? String(retryAfter[code]) : null);
   });
 
   it("degrades to read_unavailable when the core throws", async () => {

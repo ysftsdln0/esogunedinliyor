@@ -143,6 +143,7 @@ export const ERROR_MESSAGES = {
   invalid_image: "Bu görsel okunamadı. JPEG, PNG veya WebP biçiminde bir ekran görüntüsü seç.",
   read_unavailable: "Görsel okuma şu an kullanılamıyor. Bilgilerini elle girebilirsin.",
   read_failed: "Görsel okunurken bir sorun oluştu. Tekrar dene ya da bilgilerini elle gir.",
+  read_busy: "Şu an çok yoğun. Birkaç saniye sonra tekrar dene.",
 } as const;
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
 
@@ -150,7 +151,7 @@ export interface ActionError<C extends ErrorCode = ErrorCode> {
   code: C;
   /** Kullanıcıya gösterilecek Türkçe metin. */
   message: string;
-  /** `rate_limited` için: tekrar denemeden önce beklenecek saniye. */
+  /** `rate_limited` ve `read_busy` için: tekrar denemeden önce beklenecek saniye. */
   retryAfterSeconds?: number;
   /** `invalid_input` için: alan yolu (ör. `topTracks.2.title`) → Türkçe hata. */
   fieldErrors?: Record<string, string>;
@@ -262,12 +263,17 @@ export interface CoverPreviewResult {
  * - `upload_closed`, `server_misconfigured`, `origin_rejected`: yükleme ve istek kapısı.
  * - `rate_limited`: IP (IPv6'da /64) başına ani yük ya da saatlik sınır; `retryAfterSeconds` döner.
  * - `invalid_image`: tür, boyut veya sihirli baytlar geçersiz (yalnızca o görsel).
- * - `read_unavailable`: okuma kapalı, günlük bütçe doldu, sunucu meşgul ya da kota.
+ * - `read_unavailable`: okuma kapalı, günlük bütçe doldu ya da kota.
  * - `read_failed`: okuma hizmeti hata verdi, zaman aşımı ya da geçersiz yanıt.
+ * - `read_busy`: sunucu sırası doldu ya da sırada beklerken süre bitti; geçicidir,
+ *   `retryAfterSeconds` (`IMAGE_READ_BUSY_RETRY_AFTER_SECONDS`) döner.
  */
 export type ImageReadErrorCode =
   | "upload_closed" | "origin_rejected" | "server_misconfigured" | "rate_limited"
-  | "invalid_image" | "read_unavailable" | "read_failed";
+  | "invalid_image" | "read_unavailable" | "read_failed" | "read_busy";
+
+/** `read_busy` yanıtındaki `Retry-After` (saniye). */
+export const IMAGE_READ_BUSY_RETRY_AFTER_SECONDS = 5;
 
 /** Tek görselin okuma sonucu. Kalıcı olarak hiçbir şey saklanmaz. */
 export type ImageReadResult = ActionResult<{ page: ReadPage }, ImageReadErrorCode>;

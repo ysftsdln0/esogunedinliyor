@@ -5,10 +5,14 @@ import {
   ImageReaderError, createMockReader, type GeminiWrappedRead, type ImageReaderFailure, type WrappedImageReader,
   type WrappedImageReaderBundle,
 } from "../../src/server/gemini";
-import { DAILY_BUDGET_SUBJECT, readWrappedImageCore, type ImageReadContext } from "../../src/server/image-read";
+import {
+  DAILY_BUDGET_SUBJECT, IMAGE_READ_CONCURRENCY, IMAGE_READ_DEADLINE_MS, IMAGE_READ_MAX_WAIT_MS, IMAGE_READ_MAX_WAITING,
+  readWrappedImageCore, type ImageReadContext,
+} from "../../src/server/image-read";
 import { IMAGE_READ_BURST, TokenBucketLimiter } from "../../src/server/memory-rate-limit";
 import { rateLimitKey, rateLimitSubject } from "../../src/server/rate-limit";
 import { events, rateLimits } from "../../src/server/schema";
+import { ERROR_MESSAGES } from "../../src/lib/upload-contract";
 import { connectTestDb } from "./database";
 import { BASE_NOW, resetUploadTables, stubUploadEnv } from "./upload-fixtures";
 
@@ -190,6 +194,14 @@ describe("readWrappedImageCore", () => {
     expect(row?.count).toBe(1);
   });
 
+  it("uses the launch capacity limits", () => {
+    expect(IMAGE_READ_CONCURRENCY).toBe(48);
+    expect(IMAGE_READ_MAX_WAITING).toBe(200);
+    expect(IMAGE_READ_MAX_WAIT_MS).toBe(15_000);
+    expect(IMAGE_READ_DEADLINE_MS).toBe(30_000);
+    expect(IMAGE_READ_BURST).toMatchObject({ capacity: 120, refillPerMinute: 120 });
+  });
+
   it("consumes the daily budget once per real Gemini call", async () => {
     const { bundle } = fakeReader(async () => READ);
     expect((await readWrappedImageCore(context(bundle), input())).ok).toBe(true);
@@ -294,14 +306,29 @@ describe("readWrappedImageCore", () => {
     expect(await dailyBudgetCount()).toBe(0);
   });
 
-  it("returns busy as read_unavailable when no slot frees up in time", async () => {
-    const { bundle } = fakeReader(async () => READ);
+  it("returns retryable read_busy with Retry-After when no slot frees up in time, consuming no budget", async () => {
+    const { bundle, read } = fakeReader(async () => READ);
     const full = new WaitingSemaphore(1, 1);
     const release = await full.acquire(1_000);
     const result = await readWrappedImageCore(context(bundle, { slots: full, maxWaitMs: 10 }), input());
     release?.();
-    expect(result).toMatchObject({ ok: false, error: { code: "read_unavailable" } });
+    expect(result).toEqual({
+      ok: false,
+      error: { code: "read_busy", message: ERROR_MESSAGES.read_busy, retryAfterSeconds: 5 },
+    });
+    expect(ERROR_MESSAGES.read_busy).toBe("Şu an çok yoğun. Birkaç saniye sonra tekrar dene.");
+    expect(read).not.toHaveBeenCalled();
+    expect(await dailyBudgetCount()).toBe(0);
     expect(await eventRows()).toEqual([{ type: "parse_fail", meta: { reason: "busy" } }]);
+  });
+
+  it("returns read_busy immediately when the waiting queue is full", async () => {
+    const { bundle } = fakeReader(async () => READ);
+    const full = new WaitingSemaphore(1, 0);
+    const release = await full.acquire(1_000);
+    const result = await readWrappedImageCore(context(bundle, { slots: full, maxWaitMs: 5_000 }), input());
+    release?.();
+    expect(result).toMatchObject({ ok: false, error: { code: "read_busy", retryAfterSeconds: 5 } });
   });
 
   it("works end to end with the mock reader used by e2e tests", async () => {
