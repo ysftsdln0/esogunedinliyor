@@ -13,9 +13,7 @@ import { PERSON_NAME_FIELDS, type PersonNameField } from "@/lib/person-name";
 import {
   CLASS_YEARS,
   EXPECTED_WRAPPED_YEAR,
-  MAX_GENRE_LENGTH,
   MAX_LIST_ITEMS,
-  MAX_MINUTES,
   MAX_NAME_LENGTH,
   type ActionError,
   type ClassYear,
@@ -23,6 +21,10 @@ import {
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
 import {
+  ARTISTS_UNREAD_ERROR,
+  GENRE_UNREAD_NOTE,
+  MINUTES_UNREAD_ERROR,
+  TRACKS_UNREAD_NOTE,
   canAddListRows,
   canRemoveTrackRow,
   isUnreadGapRow,
@@ -30,6 +32,8 @@ import {
   lockedGenreValue,
   lockedMinutesValue,
   lockedTrackFields,
+  readSections,
+  requiredUnreadMessages,
   type PersonNameErrors,
 } from "@/lib/upload-form";
 
@@ -81,13 +85,9 @@ interface ReviewStepProps {
   /** Seçilen fakülteye ait bölüm; fakülte değişince üst bileşen sıfırlar. */
   departmentId: string;
   classYear: ClassYear | "";
-  minutesInput: string;
-  minutesConfidence: FieldConfidence | null;
-  missingMinutesFromOcr: boolean;
-  topGenre: string;
-  topGenreConfidence: FieldConfidence | null;
+  /** Yalnızca okunan sanatçı bölümünün satırları; bölüm okunmadıysa boş. */
   artists: EditableArtist[];
-  missingArtistsFromOcr: boolean;
+  /** Yalnızca okunan şarkı bölümünün satırları; bölüm okunmadıysa boş. */
   tracks: EditableTrack[];
   kvkkConsent: boolean;
   /** ALTCHA çözüm yükü; boşken gönder düğmesi kapalıdır. */
@@ -102,8 +102,6 @@ interface ReviewStepProps {
   onDepartmentChange: (value: string) => void;
   onClassYearChange: (value: ClassYear | "") => void;
   onPersonNameChange: (field: PersonNameField, value: string) => void;
-  onMinutesChange: (value: string) => void;
-  onTopGenreChange: (value: string) => void;
   onArtistChange: (id: string, value: string) => void;
   onArtistAdd: () => void;
   onArtistRemove: (id: string) => void;
@@ -295,6 +293,37 @@ function LockedValue({
   );
 }
 
+/**
+ * Görselden okunamayan ve yazılamayan değer. Kilitli değer gibi `<output>`
+ * kullanılır (etiketlenebilir, düzenlenemez); yanındaki metin ne yapılacağını söyler.
+ */
+function UnreadValue({
+  id,
+  describedBy,
+  tone,
+}: {
+  id: string;
+  describedBy: string;
+  tone: "danger" | "muted";
+}) {
+  return (
+    <output
+      id={id}
+      aria-live="off"
+      aria-describedby={describedBy}
+      data-unread-section="true"
+      className={`flex min-h-10 min-w-0 items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-sm font-semibold ${
+        tone === "danger"
+          ? "border-danger/75 bg-danger/[0.06] text-danger"
+          : "border-cream/25 bg-night-deep/40 text-cream/70"
+      }`}
+    >
+      <span className="min-w-0 flex-1">Okunamadı</span>
+      <UnreadIcon />
+    </output>
+  );
+}
+
 function formatRetryWait(seconds: number): string {
   if (seconds >= 120) {
     return `Yaklaşık ${Math.ceil(seconds / 60)} dakika sonra tekrar dene.`;
@@ -313,13 +342,7 @@ export function ReviewStep({
   facultyId,
   departmentId,
   classYear,
-  minutesInput,
-  minutesConfidence,
-  missingMinutesFromOcr,
-  topGenre,
-  topGenreConfidence,
   artists,
-  missingArtistsFromOcr,
   tracks,
   kvkkConsent,
   botCheckPayload,
@@ -331,8 +354,6 @@ export function ReviewStep({
   onDepartmentChange,
   onClassYearChange,
   onPersonNameChange,
-  onMinutesChange,
-  onTopGenreChange,
   onArtistChange,
   onArtistAdd,
   onArtistRemove,
@@ -368,16 +389,12 @@ export function ReviewStep({
     firstInvalid.focus({ preventScroll: true });
   }, [errorFocusKey]);
 
-  const minutesMissing = missingMinutesFromOcr && !minutesInput.trim();
-  const minutesLow = minutesConfidence === "low" && Boolean(minutesInput.trim());
-  const genreLow = topGenreConfidence === "low" && Boolean(topGenre.trim());
-
-  const hasAnyNonBlankArtist = artists.some((item) => Boolean(item.value.trim()));
-  const artistsEmptyFromOcr = missingArtistsFromOcr && !hasAnyNonBlankArtist;
+  // Okunmayan bölüm kapalıdır: satırı, ekleme düğmesi ve yazılabilir alanı yoktur.
+  const sections = readSections(ocrDraft);
+  const blockingMessages = requiredUnreadMessages(sections);
+  const submitBlocked = blockingMessages.length > 0;
 
   const lowConfidenceCount =
-    (minutesLow ? 1 : 0) +
-    (genreLow ? 1 : 0) +
     artists.filter((a) => a.confidence === "low" && Boolean(a.value.trim())).length +
     tracks.filter((t) => t.confidence === "low" && !isUnreadTrackBlank(t)).length;
 
@@ -386,8 +403,6 @@ export function ReviewStep({
     tracks.filter(isUnreadTrackBlank).length;
 
   const missingRequiredCount =
-    (minutesMissing ? 1 : 0) +
-    (artistsEmptyFromOcr ? 1 : 0) +
     tracks.filter(
       (t) =>
         ((t.missingArtist || Boolean(t.title.trim())) && !t.artist.trim()) ||
@@ -400,8 +415,8 @@ export function ReviewStep({
   const lockDraft = ocrDraft;
   const minutesLock = lockedMinutesValue(lockDraft);
   const genreLock = lockedGenreValue(lockDraft);
-  const canAddArtists = canAddListRows(artists);
-  const canAddTracks = canAddListRows(tracks);
+  const canAddArtists = canAddListRows(artists, sections.artists);
+  const canAddTracks = canAddListRows(tracks, sections.tracks);
 
   const attentionParts = [
     lowConfidenceCount > 0 ? `${lowConfidenceCount} alanda okuma kesin değil` : null,
@@ -416,9 +431,7 @@ export function ReviewStep({
   const hasRemovableFlaggedRow =
     artists.some(
       (artist, index) =>
-        !artist.value.trim() &&
-        (artist.unread || !hasAnyNonBlankArtist) &&
-        canRemoveArtistRow(artist, index),
+        !artist.value.trim() && artist.unread && canRemoveArtistRow(artist, index),
     ) ||
     tracks.some(
       (t, index) =>
@@ -455,7 +468,7 @@ export function ReviewStep({
           </h1>
           <p className={ui.lead}>
             Ekran görüntülerinden okunan veriler aşağıda. Görselden okunan alanlar
-            kilitli; yalnızca okunamayan alanları tamamlaman gerekiyor.
+            kilitli; yalnızca okunan listelerdeki boş sıraları tamamlayabilirsin.
           </p>
         </div>
         <span className="shrink-0 rounded-full bg-lilac/15 px-3 py-1 text-xs font-semibold text-lilac ring-1 ring-lilac/50">
@@ -498,7 +511,8 @@ export function ReviewStep({
                   ))}
                 </ul>
                 <p className="text-xs text-cream/80">
-                  Eksik kalan alanları aşağıdan tamamlayabilirsin.
+                  Bu görsellerdeki bilgiler eksik kalmış olabilir. Daha net ekran
+                  görüntülerini “Görselleri değiştir” ile ekleyip yeniden okut.
                 </p>
               </div>
             )}
@@ -527,8 +541,9 @@ export function ReviewStep({
         <p className="flex items-start gap-2 text-xs leading-relaxed text-cream/85 sm:text-sm">
           <span className="mt-0.5"><LockIcon /></span>
           <span>
-            Görselden okunan alanlar değiştirilemez; yalnız okunamayan alanları
-            doldurabilirsin. Yanlışsa görselleri değiştirip yeniden okut.
+            Görselden okunan alanlar değiştirilemez; yalnız okunan listelerdeki boş
+            sıraları doldurabilirsin. Eksik ya da yanlışsa görselleri değiştirip
+            yeniden okut.
           </span>
         </p>
         <button
@@ -665,7 +680,7 @@ export function ReviewStep({
         </div>
       </div>
 
-      {/* Dakika + Top Tür */}
+      {/* Dakika + Top Tür: yalnızca görselden okunur, hiçbir koşulda yazılmaz */}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -675,11 +690,9 @@ export function ReviewStep({
             >
               Dinleme dakikası <span className={ui.requiredMark}>*</span>
             </label>
-            {minutesMissing ? (
+            {minutesLock === null && (
               <FieldBadge kind="missing" label="Okunamadı — zorunlu" />
-            ) : minutesLow ? (
-              <FieldBadge kind="low" label="Kontrol et" />
-            ) : null}
+            )}
           </div>
           {minutesLock !== null ? (
             <LockedValue
@@ -688,53 +701,28 @@ export function ReviewStep({
               className="tabular-nums"
             />
           ) : (
-          <input
-            id="review-minutes"
-            name="minutes"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={MAX_MINUTES}
-            step={1}
-            required
-            placeholder="Örn. 34500"
-            value={minutesInput}
-            data-confidence={minutesLow ? "low" : undefined}
-            aria-invalid={Boolean(fieldErrors.minutes) || undefined}
-            aria-describedby={
-              fieldErrors.minutes
-                ? "review-minutes-error"
-                : minutesMissing || minutesLow
-                  ? "review-minutes-hint"
-                  : undefined
-            }
-            onChange={(event) => onMinutesChange(event.target.value)}
-            className={`${ui.field(
-              fieldErrors.minutes || minutesMissing ? "error" : minutesLow ? "low" : "default",
-            )} font-semibold tabular-nums`}
-          />
+            <UnreadValue
+              id="review-minutes"
+              describedBy="review-minutes-unread"
+              tone="danger"
+            />
           )}
-          {fieldErrors.minutes ? (
+          {minutesLock === null ? (
+            <p
+              id="review-minutes-unread"
+              data-testid="minutes-unread"
+              className={ui.errorText}
+            >
+              <WarningTriangleIcon />
+              <span>{MINUTES_UNREAD_ERROR}</span>
+            </p>
+          ) : fieldErrors.minutes ? (
             <p
               id="review-minutes-error"
               className={ui.errorText}
             >
               <WarningTriangleIcon />
               <span>{fieldErrors.minutes}</span>
-            </p>
-          ) : minutesMissing ? (
-            <p
-              id="review-minutes-hint"
-              className={ui.hint}
-            >
-              Dakika görsellerden okunamadı; Wrapped kartından bakıp yaz.
-            </p>
-          ) : minutesLow ? (
-            <p
-              id="review-minutes-hint"
-              className={ui.hint}
-            >
-              Okuma kesin değil — görselle karşılaştır.
             </p>
           ) : null}
         </div>
@@ -748,45 +736,31 @@ export function ReviewStep({
               Top tür{" "}
               <span className={ui.optional}>(isteğe bağlı)</span>
             </label>
-            {genreLow && <FieldBadge kind="low" label="Kontrol et" />}
           </div>
           {genreLock !== null ? (
             <LockedValue id="review-genre" value={genreLock} />
           ) : (
-          <input
-            id="review-genre"
-            name="topGenre"
-            type="text"
-            maxLength={MAX_GENRE_LENGTH}
-            placeholder="Örn. Türkçe Pop, Rock…"
-            value={topGenre}
-            data-confidence={genreLow ? "low" : undefined}
-            aria-invalid={Boolean(fieldErrors.topGenre) || undefined}
-            aria-describedby={
-              fieldErrors.topGenre
-                ? "review-genre-error"
-                : genreLow
-                  ? "review-genre-hint"
-                  : undefined
-            }
-            onChange={(event) => onTopGenreChange(event.target.value)}
-            className={ui.field(fieldErrors.topGenre ? "error" : genreLow ? "low" : "default")}
-          />
+            <UnreadValue
+              id="review-genre"
+              describedBy="review-genre-unread"
+              tone="muted"
+            />
           )}
-          {fieldErrors.topGenre ? (
+          {genreLock === null ? (
+            <p
+              id="review-genre-unread"
+              data-testid="genre-unread"
+              className={ui.hint}
+            >
+              {GENRE_UNREAD_NOTE}
+            </p>
+          ) : fieldErrors.topGenre ? (
             <p
               id="review-genre-error"
               className={ui.errorText}
             >
               <WarningTriangleIcon />
               <span>{fieldErrors.topGenre}</span>
-            </p>
-          ) : genreLow ? (
-            <p
-              id="review-genre-hint"
-              className={ui.hint}
-            >
-              Okuma kesin değil — görselle karşılaştır.
             </p>
           ) : null}
         </div>
@@ -801,15 +775,17 @@ export function ReviewStep({
                 Top sanatçılar (1–{MAX_LIST_ITEMS}){" "}
                 <span className={ui.requiredMark}>*</span>
               </h2>
-              {artistsEmptyFromOcr && (
+              {!sections.artists && (
                 <FieldBadge kind="missing" label="Okunamadı — zorunlu" />
               )}
             </div>
-            <p className="mt-1 text-xs text-cream/75">
-              {canAddArtists
-                ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
-                : "Sıra, görselde okunan sıradır."}
-            </p>
+            {sections.artists && (
+              <p className="mt-1 text-xs text-cream/75">
+                {canAddArtists
+                  ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
+                  : "Sıra, görselde okunan sıradır."}
+              </p>
+            )}
           </div>
           {canAddArtists && (
             <button
@@ -822,6 +798,18 @@ export function ReviewStep({
           )}
         </div>
 
+        {!sections.artists ? (
+          <div
+            data-testid="artists-unread"
+            className={`${ui.noticeTone.danger} flex items-start gap-2.5 text-xs font-semibold sm:text-sm`}
+          >
+            <span className="mt-0.5 text-danger">
+              <WarningTriangleIcon />
+            </span>
+            <p>{ARTISTS_UNREAD_ERROR}</p>
+          </div>
+        ) : (
+          <>
         {fieldErrors.topArtists && (
           <p
             role="alert"
@@ -837,10 +825,6 @@ export function ReviewStep({
             const rowError = fieldErrors[`topArtists.${index}`];
             const isBlank = !artist.value.trim();
             const isUnread = isUnreadArtistBlank(artist);
-            const isRequiredBlank =
-              isBlank &&
-              !isUnread &&
-              (artists.length === 1 || !hasAnyNonBlankArtist);
             const isLow = artist.confidence === "low" && !isBlank;
             const lockedValue = lockedArtistValue(lockDraft, artist.ocrSlot);
             const mustFill = isUnreadGapRow(artists, index, artist.unread);
@@ -854,7 +838,7 @@ export function ReviewStep({
                 data-confidence={isLow ? "low" : undefined}
                 data-unread={isUnread || undefined}
                 className={`space-y-2 rounded-2xl p-2.5 sm:p-3 ${rowFrame({
-                  error: Boolean(rowError) || isRequiredBlank,
+                  error: Boolean(rowError),
                   unread: isUnread,
                   low: isLow,
                 })}`}
@@ -888,12 +872,12 @@ export function ReviewStep({
                       }
                       value={artist.value}
                       data-confidence={isLow ? "low" : undefined}
-                      aria-required={isRequiredBlank || isUnread || undefined}
+                      aria-required={isUnread || undefined}
                       aria-invalid={Boolean(rowError) || undefined}
                       aria-describedby={
                         rowError
                           ? errorId
-                          : isLow || isRequiredBlank || isUnread
+                          : isLow || isUnread
                             ? hintId
                             : undefined
                       }
@@ -901,7 +885,7 @@ export function ReviewStep({
                         onArtistChange(artist.id, event.target.value)
                       }
                       className={`${ui.field(
-                        rowError || isRequiredBlank
+                        rowError
                           ? "error"
                           : isUnread
                             ? "unread"
@@ -960,26 +944,13 @@ export function ReviewStep({
                     <FieldBadge kind="low" label="Kontrol et" />
                     <span>Okuma kesin değil — görselle karşılaştır.</span>
                   </div>
-                ) : isRequiredBlank ? (
-                  <div
-                    id={hintId}
-                    className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-21"
-                  >
-                    <FieldBadge
-                      kind="missing"
-                      label={artistsEmptyFromOcr ? "Okunamadı" : "Zorunlu"}
-                    />
-                    <span>
-                      {artistsEmptyFromOcr
-                        ? "Görsellerden sanatçı okunamadı; en az 1 sanatçı gir."
-                        : "En az 1 sanatçı girmelisin."}
-                    </span>
-                  </div>
                 ) : null}
               </li>
             );
           })}
         </ol>
+          </>
+        )}
       </div>
 
       {/* Top 5 Şarkılar */}
@@ -989,11 +960,13 @@ export function ReviewStep({
             <h2 className="headline-x text-base text-salmon">
               Top şarkılar (0–{MAX_LIST_ITEMS})
             </h2>
-            <p className="mt-1 text-xs text-cream/75">
-              {canAddTracks
-                ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
-                : "Sıra, görselde okunan sıradır."}
-            </p>
+            {sections.tracks && (
+              <p className="mt-1 text-xs text-cream/75">
+                {canAddTracks
+                  ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
+                  : "Sıra, görselde okunan sıradır."}
+              </p>
+            )}
           </div>
           {canAddTracks && (
             <button
@@ -1016,10 +989,12 @@ export function ReviewStep({
           </p>
         )}
 
-        {tracks.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-cream/30 px-4 py-3 text-xs text-cream/75">
-            Şarkı listesi boş. İstersen yukarıdan şarkı ekleyebilir veya bu
-            şekilde devam edebilirsin.
+        {!sections.tracks ? (
+          <p
+            data-testid="tracks-unread"
+            className="rounded-2xl border border-dashed border-cream/30 px-4 py-3 text-xs text-cream/75"
+          >
+            {TRACKS_UNREAD_NOTE}
           </p>
         ) : (
           <ol className="space-y-3">
@@ -1286,6 +1261,29 @@ export function ReviewStep({
         </div>
       )}
 
+      {/* Okunmayan zorunlu bölüm yazılarak tamamlanamaz: gönderim kapalı, nedeni burada.
+          Yol: üstteki “Görselleri değiştir” ya da “← Geri” (ikisi de 2. adıma döner). */}
+      {submitBlocked && (
+        <div
+          id="review-submit-blocked"
+          role="status"
+          data-testid="submit-blocked-notice"
+          className={`${ui.noticeTone.danger} space-y-2.5 p-4! text-sm`}
+        >
+          <p className="flex items-start gap-2 font-semibold">
+            <span className="mt-0.5 text-danger">
+              <WarningTriangleIcon />
+            </span>
+            <span>Gönderemezsin: zorunlu bilgiler görsellerden okunamadı.</span>
+          </p>
+          <ul className="list-disc space-y-1 pl-9 text-xs font-medium text-cream/85">
+            {blockingMessages.map((message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className={`flex flex-wrap items-center justify-between gap-3 ${ui.divider}`}>
         <button
           type="button"
@@ -1297,7 +1295,8 @@ export function ReviewStep({
         </button>
         <button
           type="submit"
-          disabled={submitting || !botCheckPayload || !kvkkConsent}
+          disabled={submitting || submitBlocked || !botCheckPayload || !kvkkConsent}
+          aria-describedby={submitBlocked ? "review-submit-blocked" : undefined}
           className={ui.primaryButton}
         >
           {submitting ? "Kaydediliyor…" : "Gönder ve kartımı oluştur"}

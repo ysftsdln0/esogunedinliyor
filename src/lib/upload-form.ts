@@ -50,12 +50,13 @@ export interface UploadFormValues {
   classYear: ClassYear | "";
   artists: UploadFormArtistValue[];
   tracks: UploadFormTrackValue[];
-  minutesInput: string;
-  topGenre: string;
   kvkkConsent: boolean;
   /** ALTCHA çözüm yükü; widget doğrulamayı bitirmeden boştur. */
   botCheckPayload: string;
-  /** Görselden okunan taslak. Elle giriş kapalı: 3. adım yalnızca okumadan sonra açılır. */
+  /**
+   * Görselden okunan taslak. Elle giriş kapalı: 3. adım yalnızca okumadan sonra açılır.
+   * Dakika ve top tür hiçbir koşulda yazılamaz; gönderilen değer doğrudan buradan gelir.
+   */
   ocrDraft: OcrDraft;
 }
 
@@ -178,13 +179,67 @@ export function lockedGenreValue(draft: OcrDraft | null): string | null {
 }
 
 /**
- * Listeye satır eklenebilir mi? Liste `MAX_LIST_ITEMS`'tan kısaysa evet: okuma
- * sondaki sıraları kaçırdıysa (ör. yalnız 1–3 okunduysa) öğrenci eksik sıraları
- * görselden okunan satırların ardına kendisi ekler.
- * Eklenen satır (`ocrSlot: null`) kilitsizdir; düzenlenir ve silinir.
+ * Kontrol ekranında hangi bölümler görselden okundu? Okunmayan bölüm kapalıdır:
+ * satırı, ekleme düğmesi ve yazılabilir alanı yoktur; öğrenci ilgili kartın ekran
+ * görüntüsünü ekleyip yeniden okutur.
+ * - `artists`: en az bir sanatçı adı okundu (zorunlu bölüm).
+ * - `tracks`: en az bir şarkı adı ya da şarkı sanatçısı okundu (isteğe bağlı bölüm).
+ * - `minutes`: dakika okundu (zorunlu; okunmadıysa gönderim engellenir).
+ * - `genre`: top tür okundu (isteğe bağlı; okunmadıysa boş gönderilir).
  */
-export function canAddListRows(rows: readonly { ocrSlot: OcrSlot }[]): boolean {
-  return rows.length < MAX_LIST_ITEMS;
+export interface ReadSections {
+  artists: boolean;
+  tracks: boolean;
+  minutes: boolean;
+  genre: boolean;
+}
+
+export function readSections(draft: OcrDraft | null): ReadSections {
+  if (draft === null) return { artists: false, tracks: false, minutes: false, genre: false };
+  return {
+    artists: draft.topArtists.some((_, slot) => lockedArtistValue(draft, slot) !== null),
+    tracks: draft.topTracks.some((_, slot) => trackRowHasReadValue(draft, slot)),
+    minutes: lockedMinutesValue(draft) !== null,
+    genre: lockedGenreValue(draft) !== null,
+  };
+}
+
+/** Sanatçı bölümü okunmadığında gösterilen ve gönderimi engelleyen mesaj. */
+export const ARTISTS_UNREAD_ERROR =
+  "Sanatçılar okunamadı. Özet ya da Top 5 sanatçı kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+/** Şarkı bölümü okunmadığında gösterilen not; gönderimi engellemez. */
+export const TRACKS_UNREAD_NOTE =
+  "Şarkılar okunamadı; şarkısız da gönderebilirsin. Eklemek için özet ya da Top 5 şarkı kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+/** Dakika okunmadığında gösterilen ve gönderimi engelleyen mesaj. */
+export const MINUTES_UNREAD_ERROR =
+  "Dakika okunamadı. Özet ya da dinleme dakikası kartının daha net bir ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+/** Top tür okunmadığında gösterilen not; gönderimi engellemez. */
+export const GENRE_UNREAD_NOTE =
+  "Tür okunamadı; türsüz de gönderebilirsin. Eklemek için özet kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+/** Zorunlu bir bölüm (sanatçı ya da dakika) okunmadığında form düzeyi hata. */
+export const REQUIRED_UNREAD_ERROR =
+  "Zorunlu bilgiler görsellerden okunamadı, bu yüzden gönderemezsin. Eksik kartın ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut.";
+
+/**
+ * Okunmayan zorunlu bölümlerin mesajları (sanatçı, dakika). Boş değilse gönderim
+ * engellenir; arayüz gönder düğmesini kapatır ve bu mesajları yanında gösterir.
+ */
+export function requiredUnreadMessages(sections: ReadSections): string[] {
+  return [
+    sections.artists ? null : ARTISTS_UNREAD_ERROR,
+    sections.minutes ? null : MINUTES_UNREAD_ERROR,
+  ].filter((message): message is string => message !== null);
+}
+
+/**
+ * Listeye satır eklenebilir mi? Yalnızca bölüm görselden okunduysa ve liste
+ * `MAX_LIST_ITEMS`'tan kısaysa: okuma sondaki sıraları kaçırdıysa (ör. yalnız 1–3
+ * okunduysa) öğrenci eksik sıraları okunan satırların ardına kendisi ekler.
+ * Okunmayan bölüme satır eklenmez. Eklenen satır (`ocrSlot: null`) kilitsizdir;
+ * düzenlenir ve silinir.
+ */
+export function canAddListRows(rows: readonly { ocrSlot: OcrSlot }[], sectionRead: boolean): boolean {
+  return sectionRead && rows.length < MAX_LIST_ITEMS;
 }
 
 /**
@@ -240,29 +295,32 @@ export function withLockedFieldErrorsAsFormError<C extends SubmitErrorCode>(
 }
 
 /**
- * Gönderimden önce kilitli alanları taslaktaki değere sabitler. Arayüz bu alanları
- * zaten düzenletmez; bu adım gönderim yükünün aynı kurala uymasını garanti eder.
+ * Gönderimden önce kilitli alanları taslaktaki değere sabitler ve okunmayan
+ * bölümlerin satırlarını atar. Arayüz bu alanları zaten düzenletmez ve okunmayan
+ * bölüme satır açmaz; bu adım gönderim yükünün aynı kurala uymasını garanti eder.
+ * Dakika ve top tür yükte her zaman taslaktan gelir (bkz. `validateUploadForm`).
  */
 export function applyOcrLocks(values: UploadFormValues): UploadFormValues {
   const draft = values.ocrDraft;
-  const minutes = lockedMinutesValue(draft);
-  const genre = lockedGenreValue(draft);
+  const sections = readSections(draft);
   return {
     ...values,
-    artists: values.artists.map((row) => {
-      const locked = lockedArtistValue(draft, row.ocrSlot);
-      return locked === null ? row : { ...row, value: locked };
-    }),
-    tracks: values.tracks.map((row) => {
-      const locks = lockedTrackFields(draft, row.ocrSlot);
-      return {
-        ...row,
-        title: locks.title ?? row.title,
-        artist: locks.artist ?? row.artist,
-      };
-    }),
-    minutesInput: minutes === null ? values.minutesInput : String(minutes),
-    topGenre: genre ?? values.topGenre,
+    artists: sections.artists
+      ? values.artists.map((row) => {
+          const locked = lockedArtistValue(draft, row.ocrSlot);
+          return locked === null ? row : { ...row, value: locked };
+        })
+      : [],
+    tracks: sections.tracks
+      ? values.tracks.map((row) => {
+          const locks = lockedTrackFields(draft, row.ocrSlot);
+          return {
+            ...row,
+            title: locks.title ?? row.title,
+            artist: locks.artist ?? row.artist,
+          };
+        })
+      : [],
   };
 }
 
@@ -485,26 +543,25 @@ export function validateUploadForm(
     }
   }
 
-  // Dinleme dakikası
-  const trimmedMinutes = values.minutesInput.trim();
-  let parsedMinutes = Number.NaN;
-  if (trimmedMinutes.length === 0) {
-    fieldErrors.minutes = "Dakikayı sayı olarak gir.";
-  } else {
-    parsedMinutes = Number(trimmedMinutes);
-    if (!Number.isFinite(parsedMinutes)) {
-      fieldErrors.minutes = "Dakikayı sayı olarak gir.";
-    } else if (!Number.isInteger(parsedMinutes)) {
-      fieldErrors.minutes = "Dakika tam sayı olmalı.";
-    } else if (parsedMinutes < 0) {
-      fieldErrors.minutes = "Dakika 0'dan küçük olamaz.";
-    } else if (parsedMinutes > MAX_MINUTES) {
-      fieldErrors.minutes = `Dakika en fazla ${MAX_MINUTES.toLocaleString("tr-TR")} olabilir.`;
-    }
+  const sections = readSections(values.ocrDraft);
+
+  // Dinleme dakikası: yalnızca görselden okunan değer gönderilir, hiçbir koşulda yazılmaz.
+  const lockedMinutes = lockedMinutesValue(values.ocrDraft);
+  const parsedMinutes = lockedMinutes ?? Number.NaN;
+  if (lockedMinutes === null) {
+    fieldErrors.minutes = MINUTES_UNREAD_ERROR;
+  } else if (!Number.isFinite(lockedMinutes)) {
+    fieldErrors.minutes = "Dakika sayı olmalı.";
+  } else if (!Number.isInteger(lockedMinutes)) {
+    fieldErrors.minutes = "Dakika tam sayı olmalı.";
+  } else if (lockedMinutes < 0) {
+    fieldErrors.minutes = "Dakika 0'dan küçük olamaz.";
+  } else if (lockedMinutes > MAX_MINUTES) {
+    fieldErrors.minutes = `Dakika en fazla ${MAX_MINUTES.toLocaleString("tr-TR")} olabilir.`;
   }
 
-  // Top tür (isteğe bağlı)
-  const normalizedGenre = normalizeGenre(values.topGenre);
+  // Top tür (isteğe bağlı): yalnızca görselden okunan değer; okunmadıysa boş gönderilir.
+  const normalizedGenre = normalizeGenre(lockedGenreValue(values.ocrDraft) ?? "");
   if (normalizedGenre.length > MAX_GENRE_LENGTH) {
     fieldErrors.topGenre = `En fazla ${MAX_GENRE_LENGTH} karakter olabilir.`;
   }
@@ -526,9 +583,7 @@ export function validateUploadForm(
           isUnreadGapRow(values.artists, uiIndex, true)
           ? UNREAD_GAP_ERROR
           : UNREAD_SLOT_ERROR
-        : !hasAnyArtist && uiIndex === 0
-          ? "Bu alan boş olamaz."
-          : EMPTY_ROW_ERROR;
+        : EMPTY_ROW_ERROR;
       return;
     }
 
@@ -558,9 +613,12 @@ export function validateUploadForm(
     }
   }
 
-  if (!hasAnyArtist) {
-    fieldErrors.topArtists = "En az bir sanatçı gir.";
-    fieldErrors["topArtists.0"] ??= "Bu alan boş olamaz.";
+  // Okunmayan sanatçı bölümü yazılamaz: satırı yoktur, öğrenci kartı ekleyip yeniden okutur.
+  // Okunan bölümde kilitli satır silinemediği için en az bir sanatçı her zaman kalır.
+  if (!sections.artists) {
+    fieldErrors.topArtists = ARTISTS_UNREAD_ERROR;
+  } else if (!hasAnyArtist) {
+    fieldErrors.topArtists = "En az bir sanatçı olmalı.";
   } else if (values.artists.length > MAX_LIST_ITEMS) {
     fieldErrors.topArtists = `En fazla ${MAX_LIST_ITEMS} sanatçı girebilirsin.`;
   }
@@ -627,7 +685,12 @@ export function validateUploadForm(
 
   if (Object.keys(fieldErrors).length > 0) {
     // Kilitli alana düşen hata (iki okunan değer çakışırsa) form düzeyine taşınır; kilit açılmaz.
-    return { ok: false, error: withLockedFieldErrorsAsFormError(values, actionError("invalid_input", { fieldErrors }).error) };
+    const error = withLockedFieldErrorsAsFormError(values, actionError("invalid_input", { fieldErrors }).error);
+    // Okunmayan zorunlu bölüm yazılarak düzeltilemez: form düzeyi mesaj yeniden okutmayı söyler.
+    return {
+      ok: false,
+      error: requiredUnreadMessages(sections).length > 0 ? { ...error, message: REQUIRED_UNREAD_ERROR } : error,
+    };
   }
 
   const ocrCorrections = computeOcrCorrections(

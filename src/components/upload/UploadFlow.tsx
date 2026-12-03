@@ -37,7 +37,6 @@ import { hasAnyValue, mergeReadPages } from "@/lib/wrapped-read/merge";
 import { isUnsupportedHeicFile, prepareImageForRead, readFileHeaderBytes } from "@/lib/wrapped-read/prepare-image";
 import {
   EMPTY_READ_PAGE,
-  type FieldConfidence,
   type OcrDraft,
   type ReadPage,
 } from "@/lib/wrapped-read/types";
@@ -60,9 +59,8 @@ import {
   isUnreadGapRow,
   isUnreadTrackSlot,
   lockedArtistValue,
-  lockedGenreValue,
-  lockedMinutesValue,
   lockedTrackFields,
+  readSections,
   remapServerFieldErrors,
   validatePersonNames,
   validateUploadForm,
@@ -187,18 +185,9 @@ export function UploadFlow({
   // Doğrulamadan geçemeyen kilitli OCR alanları kalıcı olarak açılır (yeni okumada sıfırlanır).
   const [unreadableNotices, setUnreadableNotices] = useState<string[]>([]);
   const [kvkkConsent, setKvkkConsent] = useState(false);
-  const [artists, setArtists] = useState<EditableArtist[]>([
-    { id: "artist-init", value: "", confidence: null, ocrSlot: null, unread: false },
-  ]);
-  const [missingArtistsFromOcr, setMissingArtistsFromOcr] = useState(false);
+  // Dakika ve top tür yazılamaz; kontrol ekranı ve gönderim onları doğrudan `ocrDraft`tan alır.
+  const [artists, setArtists] = useState<EditableArtist[]>([]);
   const [tracks, setTracks] = useState<EditableTrack[]>([]);
-  const [minutesInput, setMinutesInput] = useState("");
-  const [minutesConfidence, setMinutesConfidence] =
-    useState<FieldConfidence | null>(null);
-  const [missingMinutesFromOcr, setMissingMinutesFromOcr] = useState(false);
-  const [topGenre, setTopGenre] = useState("");
-  const [topGenreConfidence, setTopGenreConfidence] =
-    useState<FieldConfidence | null>(null);
   const [botCheckPayload, setBotCheckPayload] = useState("");
   const [botCheckResetKey, setBotCheckResetKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -533,11 +522,12 @@ export function UploadFlow({
         return;
       }
 
-      // Adım 3 alanlarını taslakla doldur
+      // Adım 3 alanlarını taslakla doldur. Okunmayan bölümün satırı açılmaz (yazılamaz).
+      const sections = readSections(draft);
       setOcrDraft(draft);
       setUnreadableNotices(unreadableList);
       setArtists(
-        draft.topArtists.length > 0
+        sections.artists
           ? draft.topArtists.map((artist, slot) => ({
               id: nextId("artist"),
               value: artist.value,
@@ -545,19 +535,10 @@ export function UploadFlow({
               ocrSlot: slot,
               unread: isUnreadArtistSlot(draft, slot),
             }))
-          : [
-              {
-                id: nextId("artist"),
-                value: "",
-                confidence: null,
-                ocrSlot: null,
-                unread: false,
-              },
-            ],
+          : [],
       );
-      setMissingArtistsFromOcr(draft.topArtists.length === 0);
       setTracks(
-        draft.topTracks.map((track, slot) => {
+        (sections.tracks ? draft.topTracks : []).map((track, slot) => {
           const unread = isUnreadTrackSlot(draft, slot);
           return {
             id: nextId("track"),
@@ -571,11 +552,6 @@ export function UploadFlow({
           };
         }),
       );
-      setMinutesInput(draft.minutes !== null ? String(draft.minutes.value) : "");
-      setMinutesConfidence(draft.minutes?.confidence ?? null);
-      setMissingMinutesFromOcr(draft.minutes === null);
-      setTopGenre(draft.topGenre?.value ?? "");
-      setTopGenreConfidence(draft.topGenre?.confidence ?? null);
       setSubmitError(null);
       setBotCheckPayload("");
       setBotCheckResetKey((k) => k + 1);
@@ -703,8 +679,6 @@ export function UploadFlow({
         artist: t.artist,
         ocrSlot: t.ocrSlot,
       })),
-      minutesInput,
-      topGenre,
       kvkkConsent,
       botCheckPayload,
       ocrDraft,
@@ -1101,13 +1075,7 @@ export function UploadFlow({
           facultyId={facultyId}
           departmentId={departmentId}
           classYear={classYear}
-          minutesInput={minutesInput}
-          minutesConfidence={minutesConfidence}
-          missingMinutesFromOcr={missingMinutesFromOcr}
-          topGenre={topGenre}
-          topGenreConfidence={topGenreConfidence}
           artists={artists}
-          missingArtistsFromOcr={missingArtistsFromOcr}
           tracks={tracks}
           kvkkConsent={kvkkConsent}
           botCheckPayload={botCheckPayload}
@@ -1128,18 +1096,6 @@ export function UploadFlow({
             clearFieldError(["classYear"]);
           }}
           onPersonNameChange={changePersonName}
-          onMinutesChange={(value) => {
-            if (lockedMinutesValue(ocrDraft) !== null) return;
-            setMinutesInput(value);
-            setMinutesConfidence("high");
-            clearFieldError(["minutes"]);
-          }}
-          onTopGenreChange={(value) => {
-            if (lockedGenreValue(ocrDraft) !== null) return;
-            setTopGenre(value);
-            setTopGenreConfidence("high");
-            clearFieldError(["topGenre"]);
-          }}
           onArtistChange={(id, value) => {
             const idx = artists.findIndex((item) => item.id === id);
             if (idx < 0 || lockedArtistValue(ocrDraft, artists[idx].ocrSlot) !== null) {
@@ -1155,7 +1111,7 @@ export function UploadFlow({
             clearFieldError(["topArtists", ...(idx >= 0 ? [`topArtists.${idx}`] : [])]);
           }}
           onArtistAdd={() => {
-            if (!canAddListRows(artists)) return;
+            if (!canAddListRows(artists, readSections(ocrDraft).artists)) return;
             setArtists((prev) => [
               ...prev,
               {
@@ -1222,7 +1178,7 @@ export function UploadFlow({
             ]);
           }}
           onTrackAdd={() => {
-            if (!canAddListRows(tracks)) return;
+            if (!canAddListRows(tracks, readSections(ocrDraft).tracks)) return;
             setTracks((prev) => [
               ...prev,
               {
