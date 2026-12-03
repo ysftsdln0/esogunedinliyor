@@ -63,11 +63,15 @@ export function HeroStage({ demoBadge, uploadCta }: HeroStageProps) {
               kapışma ve kimsenin bilmediği niş köşe.
             </p>
 
+            {/*
+              Mobilde iki eşit sütun (dar ekranda alt alta): yükleme düğmesi akışla
+              sonradan gelse de yuvası baştan aynı ölçüde, satır kaymaz ya da sarmaz.
+            */}
             <div
               style={{ animationDelay: "170ms" }}
-              className="mt-5 flex animate-hero-rise flex-wrap items-center gap-2.5 sm:mt-8 sm:gap-3"
+              className="mt-5 grid w-full animate-hero-rise grid-cols-1 gap-2.5 min-[390px]:grid-cols-2 sm:mt-8 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-3"
             >
-              <StartStoryButton className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-salmon px-5 text-[15px] font-semibold text-night transition-[background-color,transform] duration-150 ease-out hover:bg-[#f8b8ae] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98] sm:h-13 sm:px-7 sm:text-base" />
+              <StartStoryButton className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-salmon px-4 text-[15px] font-semibold text-night transition-[background-color,transform] duration-150 ease-out hover:bg-[#f8b8ae] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon active:scale-[0.98] sm:h-13 sm:w-auto sm:px-7 sm:text-base" />
 
               {uploadCta}
             </div>
@@ -131,7 +135,7 @@ export function ParticipationPanel({
       {participants > 0 ? (
         <>
           <p className="headline-x mt-3 text-[clamp(4rem,17vw,9rem)] leading-none! tabular-nums">
-            <CountUp value={participants} duration={1.1} delay={0.1} />
+            <CountUp value={participants} duration={1.1} delay={0.1} skipIfVisibleOnMount />
           </p>
           <p className="headline-x mt-2 text-[clamp(1.6rem,5vw,2.6rem)]">
             ESOGÜ’lü katıldı
@@ -157,6 +161,30 @@ export function ParticipationPanel({
           </p>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Katılım verisi akarken gösterilen iskelet. Gerçek panelle aynı satır yapısını ve
+ * yazı boyutlarını kullanır; veri gelince altındaki bölümler ve alt bilgi kaymaz.
+ */
+export function ParticipationSkeleton() {
+  const bar = "rounded-xl bg-salmon/10 text-transparent select-none";
+  return (
+    <div aria-hidden="true" data-testid="participation-skeleton" className="relative z-10">
+      <p className="text-base font-normal">Canlı kampüs nabzı</p>
+      <p className="headline-x mt-3 text-[clamp(4rem,17vw,9rem)] leading-none!">
+        <span className={bar}>000</span>
+      </p>
+      <p className="headline-x mt-2 text-[clamp(1.6rem,5vw,2.6rem)]">
+        <span className={bar}>ESOGÜ’lü katıldı</span>
+      </p>
+      <p className="mt-6 max-w-sm text-base font-normal leading-relaxed">
+        <span className={bar}>
+          Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak.
+        </span>
+      </p>
     </div>
   );
 }

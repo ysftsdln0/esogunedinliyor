@@ -1,65 +1,144 @@
-/** Hikâye kartlarıyla aynı zemin/vurgu çiftleri: hangi Wrapped kartının çekileceğini gösterir. */
-const EXAMPLE_CARDS = [
+/**
+ * Adım 2 yönergesi: önerilen yol tek özet kartıdır. Özet kartının nasıl çekileceği
+ * numaralı kısa adımlarla anlatılır; ayrı kartlar ikincil seçenek olarak katlanır.
+ * Spotify'ın düğme adları uydurulmaz, yalnızca yer ve hareket tarif edilir.
+ */
+
+const SUMMARY_STEPS = [
   {
-    title: "Özet kartı",
-    subtitle: "En iyisi: tek görselde her şey",
-    surface: "bg-night text-salmon",
-    rows: ["Top 5 Sanatçı", "Top 5 Şarkı", "Dakika · Top tür"],
+    title: "Spotify’da Wrapped’ını aç",
+    detail: "Wrapped 2026 hikâyeni başlat.",
   },
   {
-    title: "Top 5 sanatçı",
-    subtitle: "1’den 5’e sanatçılar",
-    surface: "bg-indigo text-lilac",
-    rows: ["1. Sanatçı", "2. Sanatçı", "3–5. Sanatçılar"],
+    title: "Özet kartına kadar ilerle",
+    detail:
+      "Wrapped sayfasında biraz aşağı kaydır ya da hikâyeyi sonuna kadar ilerlet; özet kartı en sondadır.",
   },
   {
-    title: "Top 5 şarkı",
-    subtitle: "En çok dinlediklerin",
-    surface: "bg-moss text-mint",
-    rows: ["1. Şarkı", "2. Şarkı", "3–5. Şarkılar"],
+    title: "Kart tam ekrandayken ekran görüntüsü al",
+    detail: "iPhone: yan tuş + sesi aç. Android: güç + sesi kıs.",
   },
   {
-    title: "Dinleme dakikası",
-    subtitle: "Yıllık toplam dakika",
-    surface: "bg-plum text-orchid",
-    rows: ["34.500 dk", "Yıllık toplam", "2026 Wrapped"],
+    title: "Görüntüyü buraya yükle",
+    detail: "Aşağıdan “Ekran görüntüsü seç”e dokun.",
   },
 ] as const;
 
-export function WrappedCardExamples() {
-  return (
-    <div className="rounded-2xl bg-night-deep/70 p-4 ring-1 ring-cream/12 sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="text-sm font-semibold text-cream">
-          Hangi ekran görüntüleri gerekiyor?
-        </p>
-        <span className="text-xs text-cream/75">
-          Tek özet kartı veya ayrı kartlar (1–5 görsel)
-        </span>
-      </div>
+/** Ayrı kartlar: özet kartı yoksa bunlar birlikte de olur. */
+const SEPARATE_CARDS = [
+  { title: "Top 5 sanatçı", surface: "bg-indigo text-lilac" },
+  { title: "Top 5 şarkı", surface: "bg-moss text-mint" },
+  { title: "Dinleme dakikası", surface: "bg-plum text-orchid" },
+] as const;
 
-      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {EXAMPLE_CARDS.map((card) => (
-          <div
-            key={card.title}
-            className={`grain relative isolate flex flex-col overflow-hidden rounded-xl p-3 ring-1 ring-cream/10 ${card.surface}`}
-          >
-            <p className="headline-x text-[13px] leading-tight">{card.title}</p>
-            <div className="mt-2 flex flex-1 flex-col justify-between gap-2">
-              <ul className="space-y-1 text-[11px] font-medium opacity-90">
-                {card.rows.map((row) => (
-                  <li key={row} className="truncate">
-                    · {row}
-                  </li>
-                ))}
-              </ul>
-              <p className="text-[11px] leading-snug text-cream/80">
-                {card.subtitle}
-              </p>
-            </div>
+/**
+ * Özet kartının kaba çizimi: üstte büyük görsel, altta iki sütunda Top 5 sanatçı ve
+ * şarkı, en altta dakika ve top tür. Gerçek kartın düzenini tanımaya yeter.
+ */
+function SummaryCardSketch() {
+  const row = "h-[3px] rounded-full bg-salmon/55";
+  return (
+    <div
+      aria-hidden="true"
+      className="grain relative isolate flex aspect-[9/16] w-full flex-col overflow-hidden rounded-xl bg-night p-1.5 ring-1 ring-salmon/40"
+    >
+      <div className="h-[44%] rounded-md bg-[linear-gradient(135deg,#ff7a52_0%,#c7303f_45%,#5c6cff_100%)] opacity-80" />
+      <div className="mt-1.5 grid flex-1 grid-cols-2 gap-1.5">
+        {[0, 1].map((column) => (
+          <div key={column} className="space-y-[3px]">
+            <div className="h-1 w-3/4 rounded-full bg-cream/70" />
+            {[0, 1, 2, 3, 4].map((line) => (
+              <div key={line} className={row} style={{ width: `${88 - line * 9}%` }} />
+            ))}
           </div>
         ))}
       </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <div className="h-2 rounded-sm bg-cream/70" />
+        <div className="h-2 rounded-sm bg-cream/45" />
+      </div>
     </div>
+  );
+}
+
+export function WrappedCardExamples() {
+  return (
+    <section
+      aria-labelledby="wrapped-card-guide-title"
+      data-testid="wrapped-card-guide"
+      className="space-y-4 rounded-2xl bg-night-deep/70 p-4 ring-1 ring-cream/12 sm:p-5"
+    >
+      <div className="space-y-1.5">
+        <span className="inline-flex rounded-full bg-salmon px-2.5 py-0.5 text-[11px] font-bold text-night">
+          Önerilen
+        </span>
+        <h2
+          id="wrapped-card-guide-title"
+          className="headline-x text-lg leading-tight text-salmon sm:text-xl"
+        >
+          Sadece özet kartını eklemen yeterli
+        </h2>
+        <p className="text-xs leading-relaxed text-cream/80 sm:text-sm">
+          Wrapped’ın sonundaki özet kartında Top 5 sanatçı, Top 5 şarkı, dinleme
+          dakikası ve top tür tek görselde yer alır.
+        </p>
+      </div>
+
+      <div className="grid gap-4 min-[360px]:grid-cols-[4.75rem_minmax(0,1fr)] sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-5">
+        <div className="hidden min-[360px]:block">
+          <SummaryCardSketch />
+        </div>
+
+        <ol className="space-y-3" aria-label="Özet kartının ekran görüntüsü nasıl alınır">
+          {SUMMARY_STEPS.map((step, index) => (
+            <li key={step.title} className="flex gap-3">
+              <span
+                aria-hidden="true"
+                className="grid size-6 shrink-0 place-items-center rounded-full bg-lilac text-xs font-bold text-night tabular-nums"
+              >
+                {index + 1}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold leading-snug text-cream">
+                  <span className="sr-only">{index + 1}. </span>
+                  {step.title}
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-cream/75">
+                  {step.detail}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <details className="group rounded-xl ring-1 ring-cream/12">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold text-cream focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon [&::-webkit-details-marker]:hidden">
+          <span>Özet kartı yok mu? Ayrı kartlar da olur</span>
+          <span
+            aria-hidden="true"
+            className="text-cream/70 transition-transform group-open:rotate-180"
+          >
+            ▾
+          </span>
+        </summary>
+        <div className="space-y-3 px-3.5 pb-3.5">
+          <p className="text-xs leading-relaxed text-cream/80">
+            Top 5 sanatçı, Top 5 şarkı ve dinleme dakikası kartlarının ekran
+            görüntülerini birlikte seç (en fazla 5 görsel).
+          </p>
+          <ul className="grid grid-cols-3 gap-2">
+            {SEPARATE_CARDS.map((card) => (
+              <li
+                key={card.title}
+                className={`grain relative isolate rounded-lg px-2 py-2.5 text-center text-[11px] font-semibold leading-tight ring-1 ring-cream/10 ${card.surface}`}
+              >
+                {card.title}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
+    </section>
   );
 }

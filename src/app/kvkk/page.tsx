@@ -319,7 +319,7 @@ export default function KvkkPage() {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-paper px-3.5 py-1.5 shadow-[3px_3px_0_#0b0b0b] transition-transform hover:-translate-y-0.5"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-ink bg-paper px-3.5 py-1.5 shadow-[3px_3px_0_#0b0b0b] transition-transform hover:-translate-y-0.5"
           >
             <EqualizerBars
               count={3}
@@ -335,7 +335,7 @@ export default function KvkkPage() {
 
           <Link
             href="/yukle"
-            className="rounded-lg border-2 border-ink bg-ink px-3.5 py-1.5 text-xs font-semibold text-lime transition-colors hover:bg-ink/90 min-[360px]:whitespace-nowrap sm:text-sm"
+            className="inline-flex min-h-11 items-center rounded-lg border-2 border-ink bg-ink px-3.5 py-1.5 text-xs font-semibold text-lime transition-colors hover:bg-ink/90 min-[360px]:whitespace-nowrap sm:text-sm"
           >
             Yüklemeye dön
           </Link>
@@ -363,7 +363,7 @@ export default function KvkkPage() {
 
         <footer className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t-2 border-ink/15 pt-6 text-xs text-ink/70">
           <span>{SITE.disclaimer}</span>
-          <Link href="/" className="font-semibold text-ink underline underline-offset-4">
+          <Link href="/" className="touch-target relative font-semibold text-ink underline underline-offset-4">
             Ana sayfaya dön
           </Link>
         </footer>

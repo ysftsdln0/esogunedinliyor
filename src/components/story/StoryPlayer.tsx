@@ -414,7 +414,7 @@ export function StoryPlayer({
                     onClick={onClose}
                     data-story-interactive
                     aria-label="Hikâyeyi kapat"
-                    className="pointer-events-auto grid size-[7.5cqw] min-h-6 min-w-6 max-h-9 max-w-9 shrink-0 place-items-center rounded-lg leading-none transition-colors duration-150 hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                    className="touch-target pointer-events-auto relative grid size-[7.5cqw] min-h-6 min-w-6 max-h-9 max-w-9 shrink-0 place-items-center rounded-lg leading-none transition-colors duration-150 hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
                   >
                     <svg
                       viewBox="0 0 24 24"
@@ -433,7 +433,7 @@ export function StoryPlayer({
                     href="/"
                     data-story-interactive
                     aria-label="Hikâyeden çık"
-                    className="pointer-events-auto grid size-[7.5cqw] max-h-9 max-w-9 shrink-0 place-items-center rounded-lg leading-none transition-colors duration-150 hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                    className="touch-target pointer-events-auto relative grid size-[7.5cqw] max-h-9 max-w-9 shrink-0 place-items-center rounded-lg leading-none transition-colors duration-150 hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
                   >
                     <svg
                       viewBox="0 0 24 24"

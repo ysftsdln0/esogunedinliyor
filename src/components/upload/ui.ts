@@ -56,17 +56,17 @@ export const secondaryButton = `${buttonBase} h-12 border border-cream/45 px-5 t
 
 export const accentButton = `${buttonBase} h-12 border border-lilac/70 px-5 text-sm text-lilac hover:bg-lilac/12 disabled:opacity-50`;
 
-export const smallPrimaryButton = `${buttonBase} h-10 bg-salmon px-4 text-xs text-night hover:bg-[#f8b8ae] disabled:opacity-50`;
+export const smallPrimaryButton = `${buttonBase} h-11 sm:h-10 bg-salmon px-4 text-xs text-night hover:bg-[#f8b8ae] disabled:opacity-50`;
 
-export const smallSecondaryButton = `${buttonBase} h-10 border border-cream/45 px-4 text-xs text-cream hover:border-cream/80 hover:bg-cream/8 disabled:opacity-50`;
+export const smallSecondaryButton = `${buttonBase} h-11 sm:h-10 border border-cream/45 px-4 text-xs text-cream hover:border-cream/80 hover:bg-cream/8 disabled:opacity-50`;
 
-export const smallAccentButton = `${buttonBase} h-10 border border-lilac/70 px-4 text-xs text-lilac hover:bg-lilac/12 disabled:opacity-50`;
+export const smallAccentButton = `${buttonBase} h-11 sm:h-10 border border-lilac/70 px-4 text-xs text-lilac hover:bg-lilac/12 disabled:opacity-50`;
 
-export const iconButton = `grid size-9 place-items-center rounded-full border border-cream/30 text-sm font-semibold text-cream/85 transition-colors hover:border-cream/70 hover:bg-cream/10 hover:text-cream disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent ${focusRing}`;
+export const iconButton = `grid size-11 place-items-center rounded-full border border-cream/30 text-sm font-semibold text-cream/85 transition-colors hover:border-cream/70 hover:bg-cream/10 hover:text-cream disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent ${focusRing}`;
 
 /** Seçilebilir hap (aria-pressed). */
 export function chip(selected: boolean): string {
-  return `rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${focusRing} ${
+  return `min-h-11 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${focusRing} ${
     selected
       ? "border-lilac bg-lilac text-night"
       : "border-cream/40 text-cream hover:border-cream/75 hover:bg-cream/8"

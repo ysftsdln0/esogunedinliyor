@@ -6,6 +6,8 @@ import {
   test,
   webkit,
   type Browser,
+  type BrowserContextOptions,
+  type Locator,
   type Page,
   type Request,
 } from "@playwright/test";
@@ -37,8 +39,21 @@ const WRAPPED = {
  * Sunucu e2e'de `TRUST_PROXY=1` ile çalışır; her bağlam kendi `X-Real-IP`'siyle
  * ayrı hız sınırı kovası kullanır (Nginx'in yazdığı başlığı taklit eder).
  */
-function uploadContext(browser: Browser, ip: string) {
-  return browser.newContext({ extraHTTPHeaders: { "x-real-ip": ip } });
+function uploadContext(browser: Browser, ip: string, options: BrowserContextOptions = {}) {
+  return browser.newContext({ ...options, extraHTTPHeaders: { "x-real-ip": ip } });
+}
+
+/**
+ * Elle girişle tek sanatçılık, benzersiz bir Wrapped doldurup gönderim düğmesini
+ * döner (kopya içerik reddine takılmamak için içerik her testte farklı olmalı).
+ */
+async function fillMinimalManualWrapped(page: Page, artist: string, minutes: string) {
+  await goToManualEntry(page, "fen", "kimya");
+  await page.getByLabel("1. sanatçı", { exact: true }).fill(artist);
+  await page.locator("#review-minutes").fill(minutes);
+  await page.locator("#kvkk-consent").check();
+  await expectBotCheckVerified(page);
+  return page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
 }
 
 /** Adım 1: fakülte ve bölüm seçer. Tek bölümlü fakültede bölüm kendiliğinden seçilmiş olmalı. */
@@ -70,6 +85,27 @@ async function fillWrapped(page: Page) {
   }
   await page.locator("#review-minutes").fill(WRAPPED.minutes);
   await page.locator("#kvkk-consent").check();
+}
+
+/**
+ * Kontrol ekranındaki bir alanın değeri: OCR'nin güvenle okuduğu alan salt okunur
+ * `<output>`, düzenlenebilir alan `<input>` olarak gelir.
+ */
+async function expectFieldValue(field: Locator, value: string) {
+  if ((await field.evaluate((el) => el.tagName)) === "OUTPUT") {
+    await expect(field).toHaveText(value);
+  } else {
+    await expect(field).toHaveValue(value);
+  }
+}
+
+/** Başarı geçişi: sayfa en üstte, kısa kutlama, ardından kişisel kart. */
+async function expectSuccessFromTop(page: Page) {
+  await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByTestId("submitted-card")).toBeVisible();
+  await expect(page.getByTestId("submit-success")).not.toHaveAttribute("data-celebrating", "true");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 }
 
 /** ALTCHA kutusu kendi sunucumuzdan meydan okumayı alıp tarayıcıda çözene kadar bekler. */
@@ -187,6 +223,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       "Adım 2 / 3: Wrapped’ın",
     );
     await expect(page.getByText(/Ekran görüntülerin cihazından çıkmaz/)).toBeVisible();
+    // Yönerge: önerilen yol tek özet kartı, nasıl çekileceği numaralı adımlarla.
+    const guide = page.getByTestId("wrapped-card-guide");
+    await expect(guide.getByRole("heading", { name: "Sadece özet kartını eklemen yeterli" })).toBeVisible();
+    await expect(
+      guide.getByRole("list", { name: "Özet kartının ekran görüntüsü nasıl alınır" }).getByRole("listitem"),
+    ).toHaveCount(4);
+    await expect(guide.getByText("iPhone: yan tuş + sesi aç. Android: güç + sesi kıs.")).toBeVisible();
+    await expect(guide.getByText("Özet kartı yok mu? Ayrı kartlar da olur")).toBeVisible();
     await page.getByRole("button", { name: "Elle gireceğim" }).click();
 
     const step3Heading = page.getByRole("heading", { name: "Kontrol et" });
@@ -215,6 +259,13 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
   test("/yukle KVKK onayı olmadan gönder düğmesi kapalı kalır", async ({ page }) => {
     await goToManualEntry(page, "muhendislik-mimarlik", "yazilim-muhendisligi");
     await expectBotCheckVerified(page);
+
+    // Elle girişte alanlar yazılabilir ve satır eklenebilir; sıralama düğmesi yoktur.
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toBeEditable();
+    await expect(page.locator("#review-minutes")).toBeEditable();
+    await expect(page.getByRole("button", { name: "+ Sanatçı ekle" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /taşı$/ })).toHaveCount(0);
+    await expect(page.getByTestId("ocr-locked-notice")).toHaveCount(0);
 
     const consentCheckbox = page.locator("#kvkk-consent");
     const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
@@ -250,10 +301,13 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await fillWrapped(page);
 
     await expectBotCheckVerified(page);
-    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
+    const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
+    await submitButton.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await submitButton.click();
 
-    // Başarı ekranı
-    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    // Başarı ekranı: kaydırılmış formdan sonra sayfa en üstten başlar, kart kutlamadan sonra gelir.
+    await expectSuccessFromTop(page);
     await expect(
       page.getByRole("status").getByText("Kampüs hikâyesi 12 Aralık 20:00'de açılıyor"),
     ).toBeVisible();
@@ -327,7 +381,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await freshContext.close();
   });
 
-  test("/yukle tarayıcıda OCR yolu: sentetik fixture okuma, düzenleme, ocrCorrections ve ağ gizliliği", async ({
+  test("/yukle tarayıcıda OCR yolu: sentetik fixture okuma, kilitli alanlar, başarı geçişi, ocrCorrections ve ağ gizliliği", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.71");
@@ -381,53 +435,78 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
       timeout: 45_000,
     });
-    await expect(page.getByText("Görselden okundu")).toBeVisible();
+    await expect(page.getByText("Görselden okundu", { exact: true })).toBeVisible();
 
     // OCR varlıkları aynı origin'den yüklendi.
     expect(networkUrls.some((url) => url.includes("/ocr/"))).toBe(true);
 
-    // Ön doldurulan alanları doğrula.
-    await expect(page.locator("#review-minutes")).toHaveValue("48275");
-    await expect(page.locator("#review-genre")).toHaveValue("Anadolu Rock");
-    const firstArtistInput = page.getByLabel("1. sanatçı", { exact: true });
-    const originalFirstArtist = await firstArtistInput.inputValue();
-    expect(originalFirstArtist).toBe("Kuzey Rüzgarı");
-    await expect(page.getByLabel("1. şarkı adı")).toHaveValue("Gece Feneri");
-    await expect(page.getByLabel("1. şarkının sanatçısı")).toHaveValue("Kuzey Rüzgarı");
+    // Net okunan alanlar salt okunur: düzenleme, silme, ekleme ve sıralama kontrolü yok.
+    await expect(page.locator("#review-minutes")).toHaveText("48.275 dakika");
+    await expect(page.locator("#review-genre")).toHaveText("Anadolu Rock");
+    // Kilit güvene bağlıdır: yüksek güvenli alan salt okunur, düşük güvenli alan (ör. Türkçe
+    // harf içeren ad; OCR bunları kesin saymaz) düzenlenebilir input olarak kalır.
+    for (const [label, text] of [
+      ["1. sanatçı", "Kuzey Rüzgarı"],
+      ["1. şarkı adı", "Gece Feneri"],
+      ["1. şarkının sanatçısı", "Kuzey Rüzgarı"],
+    ] as const) {
+      const field = page.getByLabel(label, { exact: true });
+      const isInput = await field.evaluate((el) => el.tagName === "INPUT");
+      if (isInput) {
+        await expect(field).toHaveAttribute("data-confidence", "low");
+        await expect(field).toBeEditable();
+        await expect(field).toHaveValue(text);
+      } else {
+        await expect(field).toHaveAttribute("data-locked", "true");
+        await expect(field).toHaveText(text);
+      }
+    }
+    // Düzenlenebilir her input düşük güvenlidir; net okunan hiçbir alan input değildir.
+    const editable = page.locator('input[type="text"], input[type="number"]');
+    await expect(editable).toHaveCount(await page.locator('input[data-confidence="low"]').count());
+    await expect(page.getByRole("button", { name: /taşı$/ })).toHaveCount(0);
+    // Silme düğmesi yalnız kilitsiz satırlarda: tamamen net okunan satır silinemez.
+    for (let rank = 1; rank <= 5; rank += 1) {
+      const artist = page.getByLabel(`${rank}. sanatçı`, { exact: true });
+      if ((await artist.count()) === 1 && (await artist.getAttribute("data-locked")) === "true") {
+        await expect(page.getByRole("button", { name: `${rank}. sanatçıyı sil` })).toHaveCount(0);
+      }
+      const title = page.getByLabel(`${rank}. şarkı adı`);
+      const trackArtist = page.getByLabel(`${rank}. şarkının sanatçısı`);
+      if (
+        (await title.count()) === 1 &&
+        (await title.getAttribute("data-locked")) === "true" &&
+        (await trackArtist.getAttribute("data-locked")) === "true"
+      ) {
+        await expect(page.getByRole("button", { name: `${rank}. şarkıyı sil` })).toHaveCount(0);
+      }
+    }
+    await expect(page.getByTestId("ocr-locked-notice")).toContainText("görselleri değiştir");
 
     // İki motorlu birleştirme tarayıcıda çalıştı: Paddle modeli ve ORT wasm'ı aynı kökenden
     // yüklendi, ORT oturumu kuruldu ve en az bir alan yüksek güvenli geldi. Paddle yüklenemezse
     // OCR yalnız Tesseract'la sürer ve hiçbir alan yüksek güvenli olmaz (birim testi:
-    // ocr-runner-paddle-fallback); bu yüzden yüksek güvenli bir alan ORT'nin çalıştığını gösterir.
+    // ocr-runner-paddle-fallback); yüksek güvenli alanlar salt okunur kilitlendiği için
+    // kilitli bir alan ORT'nin çalıştığını gösterir.
     expect(paddleResponses.get("rec.onnx")).toBe(200);
     expect(paddleResponses.get("dict.txt")).toBe(200);
     expect(paddleResponses.get("ort-wasm-simd-threaded.wasm")).toBe(200);
-    const highFields = await page
-      .locator(
-        '#review-minutes, #review-genre, input[aria-label$=". sanatçı"], input[aria-label$=". şarkı adı"], input[aria-label$=". şarkının sanatçısı"]',
-      )
-      .evaluateAll((inputs) =>
-        inputs
-          .filter((el) => (el as HTMLInputElement).value.trim() !== "" && !el.hasAttribute("data-confidence"))
-          .map((el) => el.getAttribute("aria-label") ?? el.id),
-      );
-    expect(highFields.length).toBeGreaterThan(0);
+    expect(await page.locator('[data-locked="true"]').count()).toBeGreaterThan(0);
 
-    // Tek bir alanı düzenle → ocrCorrections = 1 olmalı.
-    await firstArtistInput.fill(`${originalFirstArtist} Akustik`);
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
     await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
 
-    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    await expectSuccessFromTop(page);
     const cardPath = await page.getByLabel("Kişisel kart bağlantısı").inputValue();
     expect(cardPath).toMatch(/^\/sen\/[A-Za-z0-9_-]{32,}$/);
 
-    // Sunucu isteği entryMethod:"ocr" ve ocrCorrections:1 içermeli.
+    // Sunucu isteği entryMethod:"ocr" içermeli; kilitli taslak düzeltilmeden gönderildi.
     expect(actionBodies.length).toBeGreaterThan(0);
     const submitBody = actionBodies.find((body) => body.includes('"entryMethod":"ocr"'));
     expect(submitBody).toBeDefined();
-    expect(submitBody).toContain('"ocrCorrections":1');
+    expect(submitBody).toContain('"ocrCorrections":0');
+    expect(submitBody).toContain('"topArtists":["Kuzey Rüzgarı"');
 
     // Ağ gizliliği: tüm HTTP(S) istekleri aynı origin'e, PNG/JPEG imzası yok, < 20 KB.
     for (const url of networkUrls) {
@@ -507,12 +586,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(missingBadges.first()).toBeVisible();
     await expect(missingBadges.first()).toContainText("Sanatçı eksik");
 
-    // Satır sıralaması çalışmalı.
-    const artist1Before = await page.getByLabel("1. sanatçı", { exact: true }).inputValue();
-    const artist2Before = await page.getByLabel("2. sanatçı", { exact: true }).inputValue();
-    await page.getByRole("button", { name: "2. sanatçıyı yukarı taşı" }).click();
-    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveValue(artist2Before);
-    await expect(page.getByLabel("2. sanatçı", { exact: true })).toHaveValue(artist1Before);
+    // Sıra görselden okunduğu gibidir: taşıma düğmesi yok; düşük güvenli alan düzenlenebilir.
+    await expect(page.getByRole("button", { name: /taşı$/ })).toHaveCount(0);
+    await expect(lowInput).toBeEditable();
 
     // Eksik şarkı sanatçıları varken gönderime basılınca istemci doğrulaması durdurmalı (sunucuya istek yok).
     await page.locator("#kvkk-consent").check();
@@ -521,6 +597,13 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     await expect(page.getByText("Bu alan boş olamaz.").first()).toBeVisible();
     expect(submitActionCalls).toBe(0);
+
+    // Yanlış okuma için yol: görselleri değiştirmek üzere 2. adıma dönülür, sayfa başa kayar.
+    await page.getByRole("button", { name: "Görselleri değiştir" }).click();
+    const step2Heading = page.getByRole("heading", { name: "Wrapped’ın" });
+    await expect(step2Heading).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.getByTestId("ocr-thumb-0")).toBeVisible();
 
     await context.close();
   });
@@ -577,47 +660,250 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // Okunan sıralar yerinde, okunamayan 2. sıralar boş ve metin + ikon rozetiyle işaretli.
     const artist1 = page.getByLabel("1. sanatçı", { exact: true });
     const artist2 = page.getByLabel("2. sanatçı", { exact: true });
-    await expect(artist1).toHaveValue("Kuzey Rüzgarı");
+    await expectFieldValue(artist1, "Kuzey Rüzgarı");
     await expect(artist2).toHaveValue("");
-    await expect(page.getByLabel("3. sanatçı", { exact: true })).toHaveValue("Gölge Atölyesi");
+    await expectFieldValue(page.getByLabel("3. sanatçı", { exact: true }), "Gölge Atölyesi");
     await expect(page.getByLabel("2. şarkı adı")).toHaveValue("");
-    await expect(page.getByLabel("3. şarkı adı")).toHaveValue("Yağmur Şarkısı");
+    await expectFieldValue(page.getByLabel("3. şarkı adı"), "Yağmur Şarkısı");
 
+    // Ardından görselden okunan sıralar gelen okunamayan satır silinemez, doldurulur.
     const unreadBadges = page.getByTestId("unread-slot-badge");
     await expect(unreadBadges).toHaveCount(2);
-    await expect(unreadBadges.first()).toContainText("Okunamadı — doldur ya da sil");
+    for (const badge of await unreadBadges.all()) {
+      await expect(badge).toHaveText("Okunamadı — doldur");
+    }
     await expect(unreadBadges.first().locator("svg")).toHaveCount(1);
     await expect(page.getByTestId("ocr-attention-banner")).toContainText("2 sıra görsellerden okunamadı");
+    await expect(page.getByRole("button", { name: "2. sanatçıyı sil" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "2. şarkıyı sil" })).toHaveCount(0);
 
     await expect(artist2).toHaveAttribute("aria-required", "true");
     const hintId = await artist2.getAttribute("aria-describedby");
     expect(hintId).toBeTruthy();
-    await expect(page.locator(`[id="${hintId}"]`)).toContainText("Okunamadı — doldur ya da sil");
+    const hint = page.locator(`[id="${hintId}"]`);
+    await expect(hint).toContainText("Okunamadı — doldur");
+    await expect(hint).toContainText("bu satır silinemez");
 
     // Boş okunamayan sıralar varken gönderim istemcide durur, ilk hatalı alana odaklanılır.
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
     const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
     await submitButton.click();
-    await expect(page.getByText("Bu sıra okunamadı. Doldur ya da satırı sil.")).toHaveCount(2);
+    await expect(page.getByText("Bu sıra okunamadı. Wrapped kartından bakıp doldur.")).toHaveCount(2);
     await expect(artist2).toHaveAttribute("aria-invalid", "true");
     await expect(artist2).toBeFocused();
     expect(submitBodies).toHaveLength(0);
 
-    // 2. sanatçıyı doldur, okunamayan 2. şarkıyı sil → rozetler kalkar, gönderim geçer.
+    // Okunamayan 2. sıraları doldur → rozetler kalkar, gönderim geçer, sıralar kaymaz.
     await artist2.fill("E2E Boş Yuva");
-    await page.getByRole("button", { name: "2. şarkıyı sil" }).click();
+    await page.getByLabel("2. şarkı adı").fill("E2E Boş Şarkı");
+    await page.getByLabel("2. şarkının sanatçısı").fill("E2E Boş Sanatçı");
     await expect(unreadBadges).toHaveCount(0);
-    await expect(page.getByLabel("2. şarkı adı")).toHaveValue("Yağmur Şarkısı");
+    await expectFieldValue(page.getByLabel("3. şarkı adı"), "Yağmur Şarkısı");
     await submitButton.click();
 
-    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    await expectSuccessFromTop(page);
     expect(submitBodies).toHaveLength(1);
     const submitBody = submitBodies[0];
     // Sıralar korunur: doldurulan 2. sıra yerinde, 3. ve 4. sıra kaymadı.
     expect(submitBody).toContain('"topArtists":["Kuzey Rüzgarı","E2E Boş Yuva","Gölge Atölyesi","Mavi İstasyon"]');
-    // Düzeltme: doldurulan sanatçı yuvası (1) + silinen şarkı yuvası (ad + sanatçı = 2).
+    expect(submitBody).toContain(
+      '"topTracks":[{"title":"Gece Feneri","artist":"Kuzey Rüzgarı"},{"title":"E2E Boş Şarkı","artist":"E2E Boş Sanatçı"},{"title":"Yağmur Şarkısı","artist":"Mavi İstasyon"}]',
+    );
+    // Düzeltme: doldurulan sanatçı yuvası (1) + doldurulan şarkı yuvası (ad + sanatçı = 2).
     expect(submitBody).toContain('"ocrCorrections":3');
+
+    await context.close();
+  });
+
+  test("/yukle kilitli satır doğrulamadan geçemezse açılır; OCR'nin kaçırdığı son sıralar elle eklenir", async ({
+    browser,
+  }) => {
+    // Gerçek OCR ile: yalnız 1–3. sanatçı okunur (adlar ASCII; Türkçe harfli adlar
+    // düşük güvenli gelir ve kilitlenmez); 1. ve 2. şarkı "(feat. …)"
+    // eki dışında aynıdır, `normalizeName` ikisini aynı şarkı sayar.
+    const cardPage = await browser.newPage({ viewport: { width: 900, height: 1500 } });
+    await cardPage.setContent(`<!doctype html>
+      <html><body style="margin:0;background:#101418;color:#fff;font-family:Arial,sans-serif;padding:88px 72px;">
+        <div style="font-size:28px;font-weight:700;color:#1ED760;margin-bottom:18px;">2026 WRAPPED</div>
+        <h1 style="font-size:48px;font-weight:800;margin:0 0 36px;">En çok dinlediğin sanatçılar</h1>
+        <div style="font-size:42px;font-weight:700;line-height:1.65;">
+          <div>1. North Wind</div>
+          <div>2. Blue Station</div>
+          <div>3. Shadow Works</div>
+        </div>
+        <h2 style="font-size:44px;font-weight:800;margin:56px 0 28px;">En çok dinlediğin şarkılar</h2>
+        <div style="font-size:42px;font-weight:700;line-height:1.65;">
+          <div>1. Gece (feat. Ada) - North Wind</div>
+          <div>2. Gece - North Wind</div>
+        </div>
+        <div style="margin-top:64px;font-size:34px;font-weight:700;color:#B3B3B3;">Dinleme dakikası</div>
+        <div style="font-size:70px;font-weight:900;color:#1ED760;">27.182 dakika</div>
+      </body></html>`);
+    const duplicateCardPng = await cardPage.screenshot({ type: "png" });
+    await cardPage.close();
+
+    const context = await uploadContext(browser, "203.0.113.75");
+    const page = await context.newPage();
+
+    const submitBodies: string[] = [];
+    page.on("request", (request: Request) => {
+      const body = request.postData() ?? "";
+      if (request.method() === "POST" && request.headers()["next-action"] && body.includes("botCheckPayload")) {
+        submitBodies.push(body);
+      }
+    });
+
+    await page.goto("/yukle");
+    await chooseFacultyAndDepartment(page, "fen", "kimya");
+    await page.getByRole("button", { name: "Devam et" }).click();
+    await page.locator("#wrapped-images-input").setInputFiles({
+      name: "duplicate-card.png",
+      mimeType: "image/png",
+      buffer: duplicateCardPng,
+    });
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({
+      timeout: 45_000,
+    });
+
+    // OCR yalnız 1–3. sanatçıyı okudu: okunanlar kilitli, eksik son sıralar sona eklenir.
+    // Kilit güvene bağlı: net okunan sanatçı kilitli ve silinemez, düşük güvenli olan düzenlenebilir.
+    for (const rank of [1, 2, 3]) {
+      const artist = page.getByLabel(`${rank}. sanatçı`, { exact: true });
+      if ((await artist.getAttribute("data-locked")) === "true") {
+        await expect(page.getByRole("button", { name: `${rank}. sanatçıyı sil` })).toHaveCount(0);
+      } else {
+        await expect(artist).toHaveAttribute("data-confidence", "low");
+        await expect(artist).toBeEditable();
+      }
+    }
+    const addArtist = page.getByRole("button", { name: "+ Sanatçı ekle" });
+    await addArtist.click();
+    const artist4 = page.getByLabel("4. sanatçı", { exact: true });
+    await expect(artist4).toBeEditable();
+    await artist4.fill("E2E Ek Dördüncü");
+    await addArtist.click();
+    await page.getByLabel("5. sanatçı", { exact: true }).fill("E2E Ek Beşinci");
+    await expect(addArtist).toHaveCount(0);
+    // Eklenen satır kilitsizdir: silinebilir, liste dolunca ekleme düğmesi yeniden gelir.
+    await page.getByRole("button", { name: "5. sanatçıyı sil" }).click();
+    await expect(page.getByLabel("5. sanatçı", { exact: true })).toHaveCount(0);
+    await expect(addArtist).toBeVisible();
+    await expect(page.getByRole("button", { name: "4. sanatçıyı sil" })).toBeVisible();
+
+    // 1. ve 2. şarkı aynı şarkı sayılır. Net okunduysa 2. satır kilitlidir; doğrulama hatası
+    // kilitli satırı açar. Düşük güvenle okunduysa satır zaten düzenlenebilir.
+    const track2Title = page.getByLabel("2. şarkı adı");
+    const track2Locked = (await track2Title.getAttribute("data-locked")) === "true";
+    const lockedBefore = await page.locator('[data-locked="true"]').evaluateAll((els) =>
+      els.map((el) => el.getAttribute("aria-label")).filter((label) => label !== "2. şarkı adı" && label !== "2. şarkının sanatçısı"),
+    );
+    if (track2Locked) {
+      await expect(track2Title).toHaveText("Gece");
+      await expect(page.getByRole("button", { name: "2. şarkıyı sil" })).toHaveCount(0);
+    } else {
+      await expect(track2Title).toHaveValue("Gece");
+    }
+
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
+    await submitButton.click();
+
+    // Hatalı satır düzenlenebilir, hatalı alan odaklanır, satır silinebilir.
+    await expect(page.getByText("Bu şarkı listede zaten var.")).toBeVisible();
+    expect(submitBodies).toHaveLength(0);
+    await expect(track2Title).toBeEditable();
+    await expect(track2Title).toHaveValue("Gece");
+    await expect(track2Title).toHaveAttribute("aria-invalid", "true");
+    await expect(track2Title).toBeFocused();
+    await expect(page.getByLabel("2. şarkının sanatçısı")).toBeEditable();
+    await expect(page.getByRole("button", { name: "2. şarkıyı sil" })).toBeVisible();
+    // Hatayla ilgisiz kilitli alanlar kilitli kalır.
+    for (const label of lockedBefore) {
+      if (label) await expect(page.getByLabel(label, { exact: true })).toHaveAttribute("data-locked", "true");
+    }
+
+    await track2Title.fill("Gece Yarısı");
+    await expect(track2Title).not.toHaveAttribute("aria-invalid", "true");
+    await submitButton.click();
+
+    await expectSuccessFromTop(page);
+    expect(submitBodies).toHaveLength(1);
+    const submitBody = submitBodies[0];
+    expect(submitBody).toContain(
+      '"topArtists":["North Wind","Blue Station","Shadow Works","E2E Ek Dördüncü"]',
+    );
+    expect(submitBody).toContain(
+      '"topTracks":[{"title":"Gece (feat. Ada)","artist":"North Wind"},{"title":"Gece Yarısı","artist":"North Wind"}]',
+    );
+    // Düzeltme: eklenen sanatçı (1) + açılıp düzeltilen şarkı adı (1).
+    expect(submitBody).toContain('"ocrCorrections":2');
+
+    await context.close();
+  });
+
+  test("/yukle başarı kutlaması kartı bekletir; atlanınca kart hemen gelir ve odak başlıkta kalır", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.76");
+    const page = await context.newPage();
+    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Atla", "2718");
+    await submitButton.click();
+
+    const success = page.getByTestId("submit-success");
+    const card = page.getByTestId("submitted-card");
+    const heading = page.getByRole("heading", { name: "Wrapped’ın eklendi" });
+    await expect(success).toHaveAttribute("data-celebrating", "true");
+    await expect(card).toHaveCount(0);
+
+    // Atla: kutlama süresi (1,3 sn) dolmadan kart gelir; odak kalkan düğmeyle kaybolmaz.
+    const skip = page.getByRole("button", { name: "Kartımı hemen göster" });
+    await skip.click();
+    await expect(card).toBeVisible({ timeout: 500 });
+    await expect(success).not.toHaveAttribute("data-celebrating", "true");
+    await expect(skip).toHaveCount(0);
+    await expect(heading).toBeFocused();
+
+    await context.close();
+  });
+
+  test("/yukle kutlama süresi dolarken odak atla düğmesindeyse başlığa taşınır", async ({ browser }) => {
+    const context = await uploadContext(browser, "203.0.113.77");
+    const page = await context.newPage();
+    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Süre", "1618");
+    await submitButton.click();
+
+    await expect(page.getByTestId("submit-success")).toHaveAttribute("data-celebrating", "true");
+    await page.getByRole("button", { name: "Kartımı hemen göster" }).focus();
+    await expect(page.getByTestId("submitted-card")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
+
+    await context.close();
+  });
+
+  test("/yukle hareket azaltılmışsa kutlama oynamaz, kart hemen çizilir ve sayfa en üstte başlar", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.78", {
+      reducedMotion: "reduce",
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    const submitButton = await fillMinimalManualWrapped(page, "E2E Kutlama Yok", "1414");
+    await submitButton.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await submitButton.click();
+
+    await expect(page.getByRole("heading", { name: "Wrapped’ın eklendi" })).toBeVisible();
+    // Başlıkla aynı karede: kutlama yok, kart zaten çizili, sayfa en üstte.
+    expect(await page.getByTestId("submitted-card").count()).toBe(1);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.getByTestId("submit-success")).not.toHaveAttribute("data-celebrating", "true");
+    await expect(page.getByRole("button", { name: "Kartımı hemen göster" })).toHaveCount(0);
+    await expect(page.getByTestId("submitted-card")).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
     await context.close();
   });

@@ -5,7 +5,8 @@ import { useEffect, useRef, type FormEvent, type RefObject } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { BotCheckWidget } from "@/components/upload/BotCheckWidget";
 import * as ui from "@/components/upload/ui";
-import type { FieldConfidence } from "@/lib/ocr/types";
+import { formatNumber } from "@/lib/format";
+import type { FieldConfidence, OcrDraft } from "@/lib/ocr/types";
 import {
   CLASS_YEARS,
   EXPECTED_WRAPPED_YEAR,
@@ -19,6 +20,15 @@ import {
   type FacultyOption,
   type SubmitErrorCode,
 } from "@/lib/upload-contract";
+import {
+  canAddListRows,
+  isUnreadGapRow,
+  lockedArtistValue,
+  lockedGenreValue,
+  lockedMinutesValue,
+  lockedTrackFields,
+  type UnlockedFields,
+} from "@/lib/upload-form";
 
 export interface EditableArtist {
   id: string;
@@ -43,6 +53,8 @@ export interface EditableTrack {
 }
 
 const UNREAD_BADGE_LABEL = "Okunamadı — doldur ya da sil";
+/** Ardından görselden okunan sıralar gelen okunamayan satır silinemez, doldurulur. */
+const UNREAD_GAP_BADGE_LABEL = "Okunamadı — doldur";
 
 function isUnreadArtistBlank(artist: EditableArtist): boolean {
   return artist.unread && !artist.value.trim();
@@ -56,6 +68,10 @@ interface ReviewStepProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   faculties: FacultyOption[];
   entryMethod: EntryMethod;
+  /** OCR taslağı; güvenle okunan alanlar buna göre salt okunur gösterilir. Elle girişte `null`. */
+  ocrDraft: OcrDraft | null;
+  /** Doğrulama hatası yüzünden kilidi açılan OCR alanları; bunlar düzenlenebilir. */
+  unlockedFields: UnlockedFields;
   ocrYear: number | null;
   unreadableNotices: string[];
   facultyId: string;
@@ -87,12 +103,10 @@ interface ReviewStepProps {
   onArtistChange: (id: string, value: string) => void;
   onArtistAdd: () => void;
   onArtistRemove: (id: string) => void;
-  onArtistMove: (fromIndex: number, toIndex: number) => void;
   onTrackTitleChange: (id: string, value: string) => void;
   onTrackArtistChange: (id: string, value: string) => void;
   onTrackAdd: () => void;
   onTrackRemove: (id: string) => void;
-  onTrackMove: (fromIndex: number, toIndex: number) => void;
   onKvkkChange: (checked: boolean) => void;
   onBotCheckPayload: (payload: string) => void;
   onBack: () => void;
@@ -189,6 +203,49 @@ function rowFrame({
   return "border border-cream/12 bg-night-deep/40";
 }
 
+function LockIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      className="size-3.5 shrink-0 text-cream/55"
+    >
+      <rect x="4" y="9" width="12" height="8.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M7 9V6.6a3 3 0 0 1 6 0V9" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+/**
+ * Görselden güvenle okunan, düzenlenemeyen değer. `<output>` etiketlenebilir bir
+ * öğedir: adı görünür `<label htmlFor>` ya da `aria-label` ile verilir.
+ */
+function LockedValue({
+  id,
+  label,
+  value,
+  className = "",
+}: {
+  id?: string;
+  label?: string;
+  value: string;
+  className?: string;
+}) {
+  return (
+    <output
+      id={id}
+      aria-label={label}
+      aria-live="off"
+      data-locked="true"
+      className={`flex min-h-10 min-w-0 items-center gap-2 rounded-xl border border-cream/12 bg-night-deep/60 px-3 py-2 text-sm font-semibold text-cream ${className}`}
+    >
+      <span className="min-w-0 flex-1 break-words">{value}</span>
+      <LockIcon />
+    </output>
+  );
+}
+
 function formatRetryWait(seconds: number): string {
   if (seconds >= 120) {
     return `Yaklaşık ${Math.ceil(seconds / 60)} dakika sonra tekrar dene.`;
@@ -200,6 +257,8 @@ export function ReviewStep({
   headingRef,
   faculties,
   entryMethod,
+  ocrDraft,
+  unlockedFields,
   ocrYear,
   unreadableNotices,
   facultyId,
@@ -227,12 +286,10 @@ export function ReviewStep({
   onArtistChange,
   onArtistAdd,
   onArtistRemove,
-  onArtistMove,
   onTrackTitleChange,
   onTrackArtistChange,
   onTrackAdd,
   onTrackRemove,
-  onTrackMove,
   onKvkkChange,
   onBotCheckPayload,
   onBack,
@@ -282,6 +339,13 @@ export function ReviewStep({
 
   const hasWrongYear = ocrYear !== null && ocrYear !== EXPECTED_WRAPPED_YEAR;
 
+  // OCR girişinde güvenle okunan alanlar salt okunurdur (bkz. `applyOcrLocks`).
+  const lockDraft = entryMethod === "ocr" ? ocrDraft : null;
+  const minutesLock = lockedMinutesValue(lockDraft, unlockedFields);
+  const genreLock = lockedGenreValue(lockDraft, unlockedFields);
+  const canAddArtists = canAddListRows(artists);
+  const canAddTracks = canAddListRows(tracks);
+
   const attentionParts = [
     lowConfidenceCount > 0 ? `${lowConfidenceCount} alanda okuma kesin değil` : null,
     unreadCount > 0 ? `${unreadCount} sıra görsellerden okunamadı` : null,
@@ -313,7 +377,7 @@ export function ReviewStep({
           </h1>
           <p className={ui.lead}>
             {entryMethod === "ocr"
-              ? "Ekran görüntülerinden okunan veriler aşağıda. İşaretli alanları dikkatle kontrol et; yanlış veya eksik gördüğün her yeri düzeltebilirsin."
+              ? "Ekran görüntülerinden okunan veriler aşağıda. Net okunanlar kilitli; yalnızca okunamayan ya da emin olunamayan alanları tamamlaman gerekiyor."
               : "Wrapped kartlarındaki bilgileri aşağıya gir. Göndermeden önce her alanı kontrol et; yalnızca burada onayladığın bilgiler kaydedilir."}
           </p>
         </div>
@@ -379,6 +443,29 @@ export function ReviewStep({
             )}
           </div>
         )}
+
+      {entryMethod === "ocr" && (
+        <div
+          data-testid="ocr-locked-notice"
+          className={`${ui.subPanel} flex flex-col gap-3 py-3! sm:flex-row sm:items-center sm:justify-between`}
+        >
+          <p className="flex items-start gap-2 text-xs leading-relaxed text-cream/85 sm:text-sm">
+            <span className="mt-0.5"><LockIcon /></span>
+            <span>
+              Kilitli alanlar görselden okunduğu gibi gönderilir. Bir şey yanlış
+              okunduysa görselleri değiştir.
+            </span>
+          </p>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onBack}
+            className={`${ui.smallSecondaryButton} h-11! shrink-0`}
+          >
+            Görselleri değiştir
+          </button>
+        </div>
+      )}
 
       {/* Fakülte, bölüm & sınıf hızlı düzenleme: fakülte + bölüm yan yana, sınıf tam satır */}
       <div className={`${ui.subPanel} grid gap-4 sm:grid-cols-2`}>
@@ -509,6 +596,13 @@ export function ReviewStep({
               <FieldBadge kind="low" label="Kontrol et" />
             ) : null}
           </div>
+          {minutesLock !== null ? (
+            <LockedValue
+              id="review-minutes"
+              value={`${formatNumber(minutesLock)} dakika`}
+              className="tabular-nums"
+            />
+          ) : (
           <input
             id="review-minutes"
             name="minutes"
@@ -534,6 +628,7 @@ export function ReviewStep({
               fieldErrors.minutes || minutesMissing ? "error" : minutesLow ? "low" : "default",
             )} font-semibold tabular-nums`}
           />
+          )}
           {fieldErrors.minutes ? (
             <p
               id="review-minutes-error"
@@ -570,6 +665,9 @@ export function ReviewStep({
             </label>
             {genreLow && <FieldBadge kind="low" label="Kontrol et" />}
           </div>
+          {genreLock !== null ? (
+            <LockedValue id="review-genre" value={genreLock} />
+          ) : (
           <input
             id="review-genre"
             name="topGenre"
@@ -589,6 +687,7 @@ export function ReviewStep({
             onChange={(event) => onTopGenreChange(event.target.value)}
             className={ui.field(fieldErrors.topGenre ? "error" : genreLow ? "low" : "default")}
           />
+          )}
           {fieldErrors.topGenre ? (
             <p
               id="review-genre-error"
@@ -622,11 +721,14 @@ export function ReviewStep({
               )}
             </div>
             <p className="mt-1 text-xs text-cream/75">
-              1. sıra en çok dinlediğin sanatçı olmalı; oklarla sırayı
-              değiştirebilirsin.
+              {entryMethod === "ocr"
+                ? canAddArtists
+                  ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
+                  : "Sıra, görselde okunan sıradır."
+                : "1. sıra en çok dinlediğin sanatçı olmalı; sanatçıları bu sırayla gir."}
             </p>
           </div>
-          {artists.length < MAX_LIST_ITEMS && (
+          {canAddArtists && (
             <button
               type="button"
               onClick={onArtistAdd}
@@ -657,6 +759,8 @@ export function ReviewStep({
               !isUnread &&
               (artists.length === 1 || !hasAnyNonBlankArtist);
             const isLow = artist.confidence === "low" && !isBlank;
+            const lockedValue = lockedArtistValue(lockDraft, artist.ocrSlot, unlockedFields);
+            const mustFill = isUnreadGapRow(entryMethod, artists, index, artist.unread);
             const hintId = `artist-hint-${artist.id}`;
             const errorId = `artist-error-${artist.id}`;
 
@@ -680,6 +784,13 @@ export function ReviewStep({
                       name={artist.value || `Sanatçı ${index + 1}`}
                       className="size-8 shrink-0 rounded-lg ring-1 ring-cream/20 sm:size-9"
                     />
+                    {lockedValue !== null ? (
+                      <LockedValue
+                        label={`${index + 1}. sanatçı`}
+                        value={lockedValue}
+                        className="flex-1"
+                      />
+                    ) : (
                     <input
                       type="text"
                       aria-label={`${index + 1}. sanatçı`}
@@ -714,34 +825,14 @@ export function ReviewStep({
                         "h-10",
                       )} w-auto! min-w-0 flex-1 px-3!`}
                     />
-                  </div>
-
-                  <div className="flex items-center justify-end gap-1 pl-7 sm:pl-0">
-                    <button
-                      type="button"
-                      disabled={index === 0 || submitting}
-                      aria-label={`${index + 1}. sanatçıyı yukarı taşı`}
-                      onClick={() => onArtistMove(index, index - 1)}
-                      className={ui.iconButton}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      disabled={index === artists.length - 1 || submitting}
-                      aria-label={`${index + 1}. sanatçıyı aşağı taşı`}
-                      onClick={() => onArtistMove(index, index + 1)}
-                      className={ui.iconButton}
-                    >
-                      ↓
-                    </button>
-                    {artists.length > 1 && (
+                    )}
+                    {lockedValue === null && artists.length > 1 && !mustFill && (
                       <button
                         type="button"
                         disabled={submitting}
                         aria-label={`${index + 1}. sanatçıyı sil`}
                         onClick={() => onArtistRemove(artist.id)}
-                        className={ui.iconButton}
+                        className={`${ui.iconButton} shrink-0`}
                       >
                         ✕
                       </button>
@@ -754,10 +845,15 @@ export function ReviewStep({
                     id={rowError ? errorId : hintId}
                     className="flex flex-wrap items-center gap-2 pl-7 text-xs font-medium text-cream/85 sm:pl-16"
                   >
-                    <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
+                    <FieldBadge
+                      kind="unread"
+                      label={mustFill ? UNREAD_GAP_BADGE_LABEL : UNREAD_BADGE_LABEL}
+                    />
                     <span className={rowError ? "font-semibold text-danger" : undefined}>
                       {rowError ??
-                        "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz ya da satırı sil."}
+                        (mustFill
+                          ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz. Sonraki sıralar kaymasın diye bu satır silinemez."
+                          : "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp yaz ya da satırı sil.")}
                     </span>
                   </div>
                 ) : rowError ? (
@@ -806,10 +902,14 @@ export function ReviewStep({
               Top şarkılar (0–{MAX_LIST_ITEMS})
             </h2>
             <p className="mt-1 text-xs text-cream/75">
-              Her şarkı için şarkı adı ve sanatçı adı gerekir.
+              {entryMethod === "ocr"
+                ? canAddTracks
+                  ? "Sıra, görselde okunan sıradır. Okunamayan son sıraları sona ekleyebilirsin."
+                  : "Sıra, görselde okunan sıradır."
+                : "Her şarkı için şarkı adı ve sanatçı adı gerekir."}
             </p>
           </div>
-          {tracks.length < MAX_LIST_ITEMS && (
+          {canAddTracks && (
             <button
               type="button"
               onClick={onTrackAdd}
@@ -847,6 +947,9 @@ export function ReviewStep({
                 Boolean(track.artist.trim()) && !track.title.trim();
               const isUnread = isUnreadTrackBlank(track);
               const isLow = track.confidence === "low" && !isUnread;
+              const locks = lockedTrackFields(lockDraft, track.ocrSlot, unlockedFields);
+              const rowLocked = locks.title !== null && locks.artist !== null;
+              const mustFill = isUnreadGapRow(entryMethod, tracks, index, track.unread);
               const titleErrorId = `track-title-err-${track.id}`;
               const artistErrorId = `track-artist-err-${track.id}`;
               const trackHintId = `track-hint-${track.id}`;
@@ -868,7 +971,10 @@ export function ReviewStep({
                         #{index + 1} şarkı
                       </span>
                       {isUnread && (
-                        <FieldBadge kind="unread" label={UNREAD_BADGE_LABEL} />
+                        <FieldBadge
+                          kind="unread"
+                          label={mustFill ? UNREAD_GAP_BADGE_LABEL : UNREAD_BADGE_LABEL}
+                        />
                       )}
                       {isLow && <FieldBadge kind="low" label="Kontrol et" />}
                       {needsArtist && (
@@ -879,39 +985,24 @@ export function ReviewStep({
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={index === 0 || submitting}
-                        aria-label={`${index + 1}. şarkıyı yukarı taşı`}
-                        onClick={() => onTrackMove(index, index - 1)}
-                        className={ui.iconButton}
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={index === tracks.length - 1 || submitting}
-                        aria-label={`${index + 1}. şarkıyı aşağı taşı`}
-                        onClick={() => onTrackMove(index, index + 1)}
-                        className={ui.iconButton}
-                      >
-                        ↓
-                      </button>
+                    {!rowLocked && !mustFill && (
                       <button
                         type="button"
                         disabled={submitting}
                         aria-label={`${index + 1}. şarkıyı sil`}
                         onClick={() => onTrackRemove(track.id)}
-                        className={ui.iconButton}
+                        className={`${ui.iconButton} shrink-0`}
                       >
                         ✕
                       </button>
-                    </div>
+                    )}
                   </div>
 
                   <div className="grid min-w-0 gap-2 sm:grid-cols-2">
                     <div>
+                      {locks.title !== null ? (
+                        <LockedValue label={`${index + 1}. şarkı adı`} value={locks.title} />
+                      ) : (
                       <input
                         type="text"
                         aria-label={`${index + 1}. şarkı adı`}
@@ -944,6 +1035,7 @@ export function ReviewStep({
                           "h-10",
                         )} px-3!`}
                       />
+                      )}
                       {titleErr && (
                         <p
                           id={titleErrorId}
@@ -956,6 +1048,12 @@ export function ReviewStep({
                     </div>
 
                     <div>
+                      {locks.artist !== null ? (
+                        <LockedValue
+                          label={`${index + 1}. şarkının sanatçısı`}
+                          value={locks.artist}
+                        />
+                      ) : (
                       <input
                         type="text"
                         aria-label={`${index + 1}. şarkının sanatçısı`}
@@ -989,6 +1087,7 @@ export function ReviewStep({
                           "h-10",
                         )} px-3!`}
                       />
+                      )}
                       {artistErr && (
                         <p
                           id={artistErrorId}
@@ -1007,7 +1106,9 @@ export function ReviewStep({
                       className={ui.hint}
                     >
                       {isUnread
-                        ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz ya da satırı sil."
+                        ? mustFill
+                          ? "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz. Sonraki sıralar kaymasın diye bu satır silinemez."
+                          : "Bu sıra görsellerden okunamadı; Wrapped kartından bakıp şarkı adını ve sanatçısını yaz ya da satırı sil."
                         : needsArtist
                           ? "Sanatçı okunamadı; doldur veya bu şarkıyı sil."
                           : "Okuma kesin değil — görselle karşılaştır."}
