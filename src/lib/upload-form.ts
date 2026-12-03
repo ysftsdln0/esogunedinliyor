@@ -245,7 +245,7 @@ export const REQUIRED_UNREAD_ERROR =
  * birden çok sıraya düştü) gösterilen ve gönderimi engelleyen mesaj.
  */
 export const ARTISTS_CONFLICT_ERROR =
-  "Görsellerdeki sanatçı listeleri birbirini tutmuyor. Hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
+  "Görsellerdeki sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu. Hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
 
 /**
  * Görseller şarkı okuduğu hâlde bölüm boş kaldıysa gösterilen not; gönderimi engellemez.
@@ -351,7 +351,7 @@ export function requiredUnreadReasons(
     sections.artists
       ? null
       : conflicts.artistsRead
-        ? "Sanatçı listeleri görsellerde birbirini tutmuyor"
+        ? "Sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu"
         : "Sanatçılar okunamadı",
     sections.minutes
       ? null

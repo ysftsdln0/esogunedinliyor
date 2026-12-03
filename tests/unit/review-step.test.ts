@@ -265,7 +265,7 @@ describe("ReviewStep — required sections unread because the images disagree", 
     });
     expect(markup).toContain(html(ARTISTS_CONFLICT_ERROR));
     expect(markup).not.toContain(html(ARTISTS_UNREAD_ERROR));
-    expect(blockedNotice(markup)).toContain("<li>Sanatçı listeleri görsellerde birbirini tutmuyor</li>");
+    expect(blockedNotice(markup)).toContain("<li>Sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu</li>");
     expect(occurrences(markup, ARTISTS_CONFLICT_ERROR)).toBe(1);
     expectBlockedSubmit(markup);
   });

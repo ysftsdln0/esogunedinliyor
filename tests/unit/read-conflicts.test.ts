@@ -23,6 +23,18 @@ function page(overrides: Partial<ReadPage>): ReadPage {
 }
 
 describe("detectReadConflicts", () => {
+  it("covers a single image whose only artist names repeat", () => {
+    const pages = [page({ cardKinds: ["top_artists"], topArtists: ["Kuzey Rüzgarı", "kuzey rüzgarı"] })];
+    const draft = mergeReadPages(pages);
+    expect(readSections(draft).artists).toBe(false);
+    const conflicts = detectReadConflicts(pages);
+    expect(conflicts.artistsRead).toBe(true);
+    // Tek görselde "listeler birbirini tutmuyor" yetmez: tekrar eden ad da söylenir.
+    expect(requiredUnreadMessages(readSections(draft), conflicts)[0]).toBe(
+      "Görsellerdeki sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu. Hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.",
+    );
+  });
+
   it("lists every image that read minutes, with its #N number, when the values differ", () => {
     const pages = [
       page({ cardKinds: ["top_artists"], topArtists: ["Kuzey Rüzgarı"] }),
@@ -166,7 +178,7 @@ describe("requiredUnreadReasons", () => {
         tracksRead: false,
         genreRead: false,
       }),
-    ).toEqual(["Sanatçı listeleri görsellerde birbirini tutmuyor", "Dakika görsellerde farklı okundu"]);
+    ).toEqual(["Sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu", "Dakika görsellerde farklı okundu"]);
     expect(requiredUnreadReasons({ ...unread, artists: true })).toEqual(["Dakika okunamadı"]);
     expect(requiredUnreadReasons({ artists: true, tracks: false, minutes: true, genre: false })).toEqual([]);
   });
