@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
-import { ADMIN_FORM_FIELDS, type LoginResult } from "@/lib/upload-contract";
-import { loginAdmin } from "@/server/actions/admin";
+import { useActionState, useEffect, useRef } from "react";
+import { StaleDeployNotice } from "@/components/StaleDeployNotice";
+import { ADMIN_FORM_FIELDS } from "@/lib/upload-contract";
+import { submitAdminLogin, type LoginFormState } from "./stale-guarded-actions";
 
 function formatRetryWait(seconds: number): string {
   if (seconds >= 120) {
@@ -12,10 +13,16 @@ function formatRetryWait(seconds: number): string {
 }
 
 export function AdminLoginForm() {
-  const [state, formAction, pending] = useActionState<LoginResult, FormData>(
-    loginAdmin,
+  const [state, formAction, pending] = useActionState<LoginFormState, FormData>(
+    submitAdminLogin,
     null,
   );
+  const staleButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Başarısız giriş eski sekmeyi gösterince odak "Sayfayı yenile"ye taşınır.
+  useEffect(() => {
+    if (state === "stale_deploy") staleButtonRef.current?.focus();
+  }, [state]);
 
   return (
     <form
@@ -52,7 +59,16 @@ export function AdminLoginForm() {
         />
       </div>
 
-      {state && !state.ok && (
+      {state === "stale_deploy" && (
+        <StaleDeployNotice
+          buttonRef={staleButtonRef}
+          className="space-y-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"
+          messageClassName="font-medium"
+          buttonClassName="rounded-md bg-red-800 px-3 py-1 text-xs font-medium text-white"
+        />
+      )}
+
+      {state !== null && state !== "stale_deploy" && !state.ok && (
         <div
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800"

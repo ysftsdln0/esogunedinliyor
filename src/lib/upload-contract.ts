@@ -8,8 +8,10 @@
  * sunucumuza gönderilir ve sunucu onları yalnızca okumak için Google Gemini API'ye
  * iletir. Görsel diske, veritabanına veya günlüğe yazılmaz; okuma bitince bellekten
  * düşer. Kalıcı olarak yalnızca kontrol ekranında onaylanan metin kaydedilir.
- * Elle giriş kapalıdır: veri yalnızca görsel okumasıyla forma gelir; öğrenci
- * yalnızca okunamayan (boş) alanları tamamlar.
+ * Elle giriş kapalıdır: veri yalnızca görsel okumasıyla forma gelir. Görselden okunan
+ * değer kilitlidir; öğrenci yalnızca okunan listelerdeki boş sıraları, eksik şarkı
+ * sanatçılarını ve sondaki eksik sıraları (en fazla `MAX_LIST_ITEMS`) tamamlar.
+ * Hiç okunmayan bölüm (sanatçı, şarkı, dakika, tür) yazılamaz.
  *
  * Server Action'lar:
  * - `requestBotChallenge()`       → `BotChallengeResult` (`src/server/actions/bot-check.ts`)

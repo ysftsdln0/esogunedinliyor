@@ -152,8 +152,9 @@ async function KvkkBody() {
             kaydedilir.
           </li>
           <li>
-            Wrapped bilgileri yalnızca ekran görüntülerinden okunur; görsellerden
-            okunamayan alanları kontrol ekranında sen tamamlarsın.
+            Wrapped bilgileri yalnızca ekran görüntülerinden okunur; kontrol
+            ekranında yalnızca okunan listelerdeki boş sıraları ve eksik şarkı
+            sanatçılarını sen tamamlarsın.
           </li>
         </ul>
       </section>

@@ -67,7 +67,7 @@ Faz 1, tipli veri sözleşmesi (`src/lib/types.ts`) ve örnek veri seti (`src/da
 
 ## Faz 2 Yol Haritası (Planlanan)
 
-- **Görselden okuma:** Wrapped ekran görüntüleri sunucumuzda Google Gemini API ile okunur (görsel saklanmaz); öğrenci yalnızca okunamayan alanları tamamlar. Elle giriş kapalıdır (eski `manual` kayıtlar panel istatistiğinde görünmeye devam eder). Kalıcı olarak yalnızca onaylanan metin kaydedilir.
+- **Görselden okuma:** Wrapped ekran görüntüleri sunucumuzda Google Gemini API ile okunur (görsel saklanmaz); öğrenci yalnızca okunan listelerdeki boş sıraları ve eksik şarkı sanatçılarını tamamlar; okunmayan bölüm (sanatçı, şarkı, dakika, tür) yazılamaz, kartı eklenip yeniden okutulur. Elle giriş kapalıdır (eski `manual` kayıtlar panel istatistiğinde görünmeye devam eder). Kalıcı olarak yalnızca onaylanan metin kaydedilir.
 - **ESOGÜ öğrenci e-posta doğrulama:** Katılımı kampüs öğrencileriyle sınırlayan doğrulama akışı.
 - **Veritabanı ve kampüs agregasyonu:** Gerçek katılımların saklanması, anonimleştirilmiş toplu istatistiklerin hesaplanması ve canlı API entegrasyonu.
 - **Açılış kilidi (reveal gating):** Belirlenen açılış tarihine kadar hikâyeyi kilitleme ve açılışta herkese yayınlama.

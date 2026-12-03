@@ -1,6 +1,6 @@
 import { normalizeName } from "@/lib/normalize";
 import { MAX_LIST_ITEMS } from "@/lib/upload-contract";
-import type { OcrDraft, ReadPage, RecognizedCardKind } from "./types";
+import type { OcrDraft, ReadConflicts, ReadPage, RecognizedCardKind } from "./types";
 
 /**
  * Görsel başına okumaları (`ReadPage`) tek taslağa birleştirir. Saf fonksiyondur.
@@ -88,6 +88,34 @@ export function mergeReadPages(pages: readonly ReadPage[]): OcrDraft {
   const year = byPriority("summary").find((page) => page.year !== null)?.year ?? null;
 
   return { topArtists, topTracks, minutes, topGenre, year, recognizedCards, unreadableImages };
+}
+
+/**
+ * Görseller arasındaki çelişkiyi bulur; `mergeReadPages`'in kurallarıyla aynı adayları
+ * kullanır (yalnızca Wrapped sayfaları). Saf fonksiyondur, birleştirmeyi değiştirmez.
+ * `imageNumbers[i]`, `pages[i]`'nin 2. adımdaki `#N` numarasıdır (varsayılan `i + 1`).
+ */
+export function detectReadConflicts(
+  pages: readonly ReadPage[],
+  imageNumbers: readonly number[] = pages.map((_, index) => index + 1),
+): ReadConflicts {
+  const wrapped = pages
+    .map((page, index) => ({ page, image: imageNumbers[index] ?? index + 1 }))
+    .filter(({ page }) => page.isWrapped);
+  const minuteReads = wrapped.flatMap(({ page, image }) => (page.minutes === null ? [] : [{ image, value: page.minutes }]));
+  const minutesDisagree = minuteReads.some(({ value }) => value !== minuteReads[0].value);
+  return {
+    minutes: minutesDisagree ? minuteReads : [],
+    artistsRead: wrapped.some(({ page }) => page.topArtists.some(readsName)),
+    tracksRead: wrapped.some(({ page }) =>
+      page.topTracks.some((track) => readsName(track.title) || readsName(track.artist ?? ""))),
+    genreRead: wrapped.some(({ page }) => collapse(page.topGenre ?? "") !== ""),
+  };
+}
+
+/** `agreeingName` ile aynı ölçüt: anahtarı boş olmayan ad okunmuş sayılır. */
+function readsName(value: string): boolean {
+  return normalizeName(collapse(value)) !== "";
 }
 
 /** Birden çok kez geçen anahtarlar (`null` sayılmaz). */

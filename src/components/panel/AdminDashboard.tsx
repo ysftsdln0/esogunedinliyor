@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import type { DepartmentVisibility } from "@/lib/departments";
 import { formatNumber } from "@/lib/format";
+import { isStaleDeployError } from "@/lib/stale-deploy";
+import { submitAdminLogout } from "./stale-guarded-actions";
 import {
   CLASS_YEARS,
   type Dashboard,
@@ -13,7 +16,6 @@ import {
 import {
   deleteSubmission,
   fetchDashboard,
-  logoutAdmin,
   setFlagged,
 } from "@/server/actions/admin";
 import { DeleteSubmissionDialog, type DeleteTarget } from "./DeleteSubmissionDialog";
@@ -173,8 +175,27 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
   const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(new Set());
   const [listVersion, setListVersion] = useState(0);
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+  // Panel action'ları sunucuda tanınmadı (sekme eski sürümden): yalnız sayfayı yenilemek
+  // düzeltir. Tek durum: hem bu panel hem gönderim listesi buraya bildirir; tek uyarı
+  // başlığın altında yapışık durur ve otomatik yenileme ilk bildirimde durur.
+  const [staleDeploy, setStaleDeploy] = useState(false);
+  // Yöneticinin bir işlemi eski sekme yüzünden başarısız olunca artar; odak "Sayfayı yenile"ye taşınır.
+  const [staleFocusKey, setStaleFocusKey] = useState(0);
+  const staleButtonRef = useRef<HTMLButtonElement>(null);
 
-  const refresh = useCallback(async () => {
+  /** Eski sekme bildirimi; `fromAction` yöneticinin bir işleminden geliyorsa odak uyarıya taşınır. */
+  const markStale = useCallback((fromAction: boolean) => {
+    setStaleDeploy(true);
+    if (fromAction) setStaleFocusKey((key) => key + 1);
+  }, []);
+
+  // Diyalog kapanıp odağı açan öğeye geri verdikten sonra çalışır (çocuk efektleri önce).
+  useEffect(() => {
+    if (staleFocusKey > 0) staleButtonRef.current?.focus();
+  }, [staleFocusKey]);
+
+  /** `fromAction`: yönetici başlattı (otomatik yenileme değil). */
+  const refresh = useCallback(async (fromAction = true) => {
     setRefreshing(true);
     setRefreshError(null);
     try {
@@ -188,19 +209,25 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
         return;
       }
       setData(result.data);
-    } catch {
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        markStale(fromAction);
+        return;
+      }
       setRefreshError("Panel verisi yenilenemedi. Bağlantıyı kontrol edin.");
     } finally {
       setRefreshing(false);
     }
-  }, [router]);
+  }, [router, markStale]);
 
   useEffect(() => {
+    // Eski sekmede otomatik yenileme her seferinde aynı hatayı verir; durur.
+    if (staleDeploy) return;
     const id = window.setInterval(() => {
-      void refresh();
+      void refresh(false);
     }, REFRESH_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [refresh]);
+  }, [refresh, staleDeploy]);
 
   async function handleToggleFlag(submissionId: string, nextFlagged: boolean) {
     setFlagError(null);
@@ -223,7 +250,11 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
       }));
       setListVersion((value) => value + 1);
       await refresh();
-    } catch {
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        markStale(true);
+        return;
+      }
       setFlagError("İşaretleme güncellenemedi. Tekrar deneyin.");
     } finally {
       setFlaggingIds((prev) => {
@@ -269,12 +300,20 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
       setDeleteNotice("Gönderim kalıcı olarak silindi.");
       setListVersion((value) => value + 1);
       await refresh();
-    } catch {
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        // Diyalog kapanır; başlığın altındaki uyarı sayfayı yenilemeyi söyler.
+        setDeleteTarget(null);
+        markStale(true);
+        return;
+      }
       setDeleteError("Gönderim silinemedi. Bağlantıyı kontrol edip tekrar dene.");
     } finally {
       setDeleting(false);
     }
   }
+
+  const handleLogout = useCallback(() => submitAdminLogout(() => markStale(true)), [markStale]);
 
   const totalClassCount = data.classYears.reduce((sum, item) => sum + item.count, 0);
 
@@ -306,7 +345,7 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
             >
               {refreshing ? "Yenileniyor…" : "Yenile"}
             </button>
-            <form action={logoutAdmin}>
+            <form action={handleLogout}>
               <button
                 type="submit"
                 className="inline-flex h-9 items-center rounded-lg bg-neutral-900 px-3 text-xs font-medium text-white hover:bg-neutral-800"
@@ -316,10 +355,21 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
             </form>
           </div>
         </div>
+        {/* Başlıkla birlikte yapışık: yönetici sayfanın neresindeyse görünür. */}
+        {staleDeploy && (
+          <div className="mx-auto max-w-7xl px-4 pb-3 sm:px-6">
+            <StaleDeployNotice
+              buttonRef={staleButtonRef}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+              buttonClassName="rounded-md bg-red-800 px-3 py-1 text-xs font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800"
+            />
+          </div>
+        )}
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {refreshError && (
+
+        {refreshError && !staleDeploy && (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
@@ -724,6 +774,7 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
           deletedIds={deletedIds}
           version={listVersion}
           onUnauthorized={goToLogin}
+          onStaleDeploy={markStale}
           onRequestDelete={requestDelete}
         />
 

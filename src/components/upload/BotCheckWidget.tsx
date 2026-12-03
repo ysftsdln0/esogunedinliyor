@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { StaleDeployNotice } from "@/components/StaleDeployNotice";
+import { BOT_CHECK_OUTDATED_MESSAGE, settleBotCheckStart } from "@/components/upload/bot-check-start";
+import { cachedLoader } from "@/lib/cached-import";
+import { STALE_DEPLOY_MESSAGE, UPLOAD_RELOAD_NOTE } from "@/lib/stale-deploy";
 import type { BotChallenge } from "@/lib/upload-contract";
 import { requestBotChallenge } from "@/server/actions/bot-check";
 
@@ -31,13 +35,14 @@ function workerCount(): number {
   return Math.max(1, Math.min(4, cores));
 }
 
-let altchaModule: Promise<unknown> | null = null;
+/**
+ * Web Component'i yalnızca tarayıcıda, bir kez kaydeder (SSR'da `customElements` yok).
+ * Yükleme başarısızsa unutulur: "Tekrar dene" ya da yeni meydan okuma yeniden dener.
+ */
+const loadAltcha = cachedLoader(() => import("altcha").then(() => import("altcha/i18n/tr")));
 
-/** Web Component'i yalnızca tarayıcıda, bir kez kaydeder (SSR'da `customElements` yok). */
-function loadAltcha(): Promise<unknown> {
-  altchaModule ??= import("altcha").then(() => import("altcha/i18n/tr"));
-  return altchaModule;
-}
+/** Yenileme gerektiren hata: tanınmayan action ya da yüklenemeyen widget modülü. */
+type ReloadReason = "stale" | "outdated";
 
 type BotCheckWidgetProps = {
   /** Değiştiğinde yeni meydan okuma alınır (ör. başarısız gönderimden sonra; çözümler tek kullanımlıktır). */
@@ -54,6 +59,9 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
   const [retryKey, setRetryKey] = useState(0);
   /** Sunucu `rate_limited` döndürdüyse onun metni; diğer hatalarda genel metin gösterilir. */
   const [errorText, setErrorText] = useState<string | null>(null);
+  /** Yeniden deneme yerine yenileme gerekiyor (site güncellendi ya da modül yüklenemedi). */
+  const [reloadReason, setReloadReason] = useState<ReloadReason | null>(null);
+  const reloadButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     onPayloadRef.current = onPayload;
@@ -104,20 +112,20 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
       runRef.current = run;
       onPayloadRef.current("");
       setErrorText(null);
+      setReloadReason(null);
       setState("loading");
-      void Promise.all([loadAltcha(), requestBotChallenge()])
-        .then(([, result]) => {
-          if (cancelled || runRef.current !== run) return;
-          if (!result.ok) {
-            if (result.error.code === "rate_limited") setErrorText(result.error.message);
-            setState("error");
-            return;
-          }
-          mountWidget(result.data, run, start);
-        })
-        .catch(() => {
-          if (!cancelled && runRef.current === run) setState("error");
-        });
+      // `allSettled`: eski sekmede parça önce reddedilse de tanınmayan action bilgisi kaybolmaz.
+      void Promise.allSettled([loadAltcha(), requestBotChallenge()]).then(([moduleLoad, challenge]) => {
+        if (cancelled || runRef.current !== run) return;
+        const outcome = settleBotCheckStart(moduleLoad, challenge);
+        if (outcome.kind === "ready") {
+          mountWidget(outcome.challenge, run, start);
+          return;
+        }
+        if (outcome.kind === "error") setErrorText(outcome.message);
+        else setReloadReason(outcome.kind);
+        setState("error");
+      });
     };
     start();
     return () => {
@@ -127,16 +135,36 @@ export function BotCheckWidget({ resetKey, onPayload }: BotCheckWidgetProps) {
     };
   }, [resetKey, retryKey, mountWidget]);
 
+  // "Tekrar dene"ye basıldıktan sonra yenileme uyarısı çıktıysa odak onun düğmesine gider
+  // (ilk açılışta odak adım başlığında kalır).
+  const showReload = state === "error" && reloadReason !== null;
+  useEffect(() => {
+    if (showReload && retryKey > 0) reloadButtonRef.current?.focus();
+  }, [showReload, retryKey]);
+
+  // Yenileme uyarısı kendi `role="alert"` kutusunda okunur; burada ikinci kez okunmaz.
+  const liveText = state !== "error" ? STATE_TEXT[state] : reloadReason !== null ? "" : (errorText ?? STATE_TEXT.error);
+
   return (
     <div data-testid="bot-check" data-state={state} className="bot-check-dark w-full min-w-0 max-w-full space-y-2">
       <div ref={mountRef} className="min-h-[56px] w-full min-w-0 max-w-full overflow-hidden" />
       <p aria-live="polite" className="sr-only">
-        {state === "error" && errorText ? errorText : STATE_TEXT[state]}
+        {liveText}
       </p>
       {state === "loading" && (
         <p className="text-xs font-medium text-cream/75">{STATE_TEXT.loading}</p>
       )}
-      {state === "error" && (
+      {showReload && (
+        <StaleDeployNotice
+          buttonRef={reloadButtonRef}
+          message={reloadReason === "stale" ? STALE_DEPLOY_MESSAGE : BOT_CHECK_OUTDATED_MESSAGE}
+          detail={UPLOAD_RELOAD_NOTE}
+          detailClassName="w-full text-cream/80"
+          className="flex flex-wrap items-center gap-2 text-xs font-medium text-danger"
+          buttonClassName="rounded-full border border-cream/45 px-3 py-1 font-semibold text-cream transition-colors hover:bg-cream/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-salmon"
+        />
+      )}
+      {state === "error" && reloadReason === null && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs font-medium text-danger">
           <span>{errorText ?? "Doğrulama yüklenemedi. Bağlantını kontrol edip tekrar dene."}</span>
           <button

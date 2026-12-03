@@ -6,10 +6,11 @@ import {
   parsePreviewScenario,
   type StoryData,
 } from "@/lib/story-data";
+import { isStaleDeployError } from "@/lib/stale-deploy";
 
 export type StoryDataState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; message: string; staleDeploy: boolean }
   | ({ status: "ready" } & StoryData);
 
 /** Hikâye verisini yükler; hata durumunda `retry` ile tekrar dener. */
@@ -30,6 +31,7 @@ export function useStoryData() {
           status: "error",
           message:
             error instanceof Error ? error.message : "Beklenmeyen bir hata oluştu.",
+          staleDeploy: isStaleDeployError(error),
         });
       },
     );

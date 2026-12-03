@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { formatNumber } from "@/lib/format";
+import { isStaleDeployError } from "@/lib/stale-deploy";
 import {
   CLASS_YEARS,
   MAX_SUBMISSION_QUERY_LENGTH,
@@ -81,6 +82,11 @@ export function toDeleteTarget(item: SubmissionListItem): DeleteTarget {
 type ListState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
+  /**
+   * Action sunucuda tanınmadı (site güncellendi); yalnız sayfayı yenilemek düzeltir.
+   * Uyarı panelin başlığında tektir (`onStaleDeploy`); burada yalnız kısa not durur.
+   */
+  | { kind: "stale" }
   | { kind: "ready"; page: SubmissionListPage };
 
 interface SubmissionsPanelProps {
@@ -91,6 +97,11 @@ interface SubmissionsPanelProps {
   /** Değiştiğinde (ör. silme sonrası) geçerli sayfa yeniden yüklenir. */
   version: number;
   onUnauthorized: () => void;
+  /**
+   * Liste action'ı sunucuda tanınmadı. `fromAction`: istek yöneticinin bir işleminden
+   * (filtre, sayfa, tekrar deneme, silme/işaretleme sonrası yenileme) geldi.
+   */
+  onStaleDeploy: (fromAction: boolean) => void;
   onRequestDelete: (target: DeleteTarget) => void;
 }
 
@@ -99,7 +110,7 @@ interface SubmissionsPanelProps {
  * ve şarkı. Arama kutusu bir `/sen/<token>` linkini de kabul eder (KVKK talebi).
  */
 export function SubmissionsPanel({
-  faculties, departments, deletedIds, version, onUnauthorized, onRequestDelete,
+  faculties, departments, deletedIds, version, onUnauthorized, onStaleDeploy, onRequestDelete,
 }: SubmissionsPanelProps) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   /** Uygulanan filtre ve sayfa; `nonce` aynı isteği yeniden göndermek içindir ("Tekrar dene"). */
@@ -109,7 +120,7 @@ export function SubmissionsPanel({
   const requestSeq = useRef(0);
 
   /** Sonuç yalnızca en son isteğe aitse yazılır (yarış koşulu yok). */
-  const fetchPage = useCallback(async (filters: Filters, targetPage: number) => {
+  const fetchPage = useCallback(async (filters: Filters, targetPage: number, fromAction: boolean) => {
     const seq = ++requestSeq.current;
     let next: ListState;
     try {
@@ -123,15 +134,21 @@ export function SubmissionsPanel({
       } else {
         next = { kind: "ready", page: result.data };
       }
-    } catch {
-      next = { kind: "error", message: "Gönderimler yüklenemedi. Bağlantıyı kontrol edip tekrar dene." };
+    } catch (error) {
+      if (isStaleDeployError(error)) {
+        onStaleDeploy(fromAction);
+        next = { kind: "stale" };
+      } else {
+        next = { kind: "error", message: "Gönderimler yüklenemedi. Bağlantıyı kontrol edip tekrar dene." };
+      }
     }
     if (seq === requestSeq.current) setState(next);
-  }, [onUnauthorized]);
+  }, [onUnauthorized, onStaleDeploy]);
 
   // İlk yükleme, filtre/sayfa değişimi ve silme sonrası yeniden yükleme (`version`).
+  // İlk yükleme dışındakiler yöneticinin bir işleminden gelir.
   useEffect(() => {
-    void fetchPage(request.filters, request.page);
+    void fetchPage(request.filters, request.page, request.nonce > 0 || version > 0);
   }, [fetchPage, request, version]);
 
   function load(filters: Filters, targetPage: number) {
@@ -291,6 +308,12 @@ export function SubmissionsPanel({
               <div key={index} className="h-9 animate-pulse rounded-lg bg-neutral-100" />
             ))}
           </div>
+        )}
+
+        {state.kind === "stale" && (
+          <p data-testid="submissions-stale" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-sm text-red-800">
+            Gönderimler yüklenemedi: site güncellendi. Üstteki uyarıdan sayfayı yenile.
+          </p>
         )}
 
         {state.kind === "error" && (

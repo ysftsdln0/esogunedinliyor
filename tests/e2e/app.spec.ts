@@ -71,15 +71,29 @@ async function goToImageStep(page: Page, facultyId: string, departmentId: string
 }
 
 /**
- * Görselden yalnızca türün okunduğu kontrol ekranına gelir (okuma yanıtı taklit edilir):
- * sanatçı, şarkı ve dakika okunamadığı için düzenlenebilir ve satır eklenebilir. Elle
- * giriş kapalı olduğundan düzenlenebilir alan gerektiren testler bu yoldan gelir.
+ * Görselden 1 sanatçının, 1 şarkı adının (sanatçısı okunamadı), dakikanın ve türün
+ * okunduğu kontrol ekranına gelir (okuma yanıtı taklit edilir). Okunmayan bölüm
+ * yazılamaz; okunan listelerde boş alan doldurulur ve eksik son sıralar eklenir.
+ * Düzenlenebilir alan gerektiren testler bu yoldan gelir.
  */
-async function goToGenreOnlyRead(page: Page, facultyId: string, departmentId: string) {
-  await routeImageReads(page, () => ({ page: { cardKinds: ["top_genre"], topGenre: "E2E Tür" } }));
-  await selectWrappedImages(page, facultyId, departmentId, ["tr-minutes-genre.png"]);
+async function goToPartialListRead(
+  page: Page,
+  facultyId: string,
+  departmentId: string,
+  read: Partial<ReadPageJson> = {},
+) {
+  await routeImageReads(page, () => ({
+    page: {
+      topArtists: ["E2E Okunan Sanatçı"],
+      topTracks: [{ title: "E2E Okunan Şarkı", artist: null }],
+      minutes: 27_182,
+      topGenre: "E2E Tür",
+      ...read,
+    },
+  }));
+  await selectWrappedImages(page, facultyId, departmentId, ["tr-top-artists.png"]);
   await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator("#review-genre")).toHaveText("E2E Tür");
+  await expect(page.locator("#review-genre")).toHaveText(read.topGenre ?? "E2E Tür");
 }
 
 /**
@@ -245,9 +259,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     // Açılış öncesi katılım panelinde 0 dk / 0 yıl yerine bekleme metni görünmeli.
     // Hero telefonunun vitrin modu da aynı kartı gösterebildiği için panele odaklan.
-    await expect(page.getByTestId("campus-pulse").getByText("ESOGÜ’lü katıldı")).toBeVisible();
+    // Panel akış (Suspense) ile gelir: iskelet aynı metni taşır (`aria-hidden`, ekran okuyucu
+    // okumaz) ve akış bitene kadar gerçek panel gizli kopyasıyla yan yana durur. Önce iskeletin
+    // kalkmasını bekle, sonra gerçek paragrafa bak; yoksa metin iki öğeyle eşleşir.
+    const pulse = page.getByTestId("campus-pulse");
+    await expect(pulse.getByTestId("participation-skeleton")).toHaveCount(0);
+    await expect(pulse.getByText("ESOGÜ’lü katıldı")).toBeVisible();
     await expect(
-      page.getByText("Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak."),
+      pulse.getByText("Toplam dinleme süresi ve kampüs sıralaması açılışta açıklanacak."),
     ).toBeVisible();
     await expect(page.getByText("Toplam 0 dakika")).toHaveCount(0);
 
@@ -279,9 +298,10 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(imageRead).toContainText("konum (EXIF)");
     await expect(imageRead).toContainText("Gemini API");
     await expect(imageRead).toContainText("diske veya veritabanına yazılmaz");
-    // Elle giriş kapalı: görselsiz giriş vaadi yok; okunamayan alanlar kontrol ekranında tamamlanır.
+    // Elle giriş kapalı: görselsiz giriş vaadi yok; yalnız okunan listelerdeki boş sıralar tamamlanır.
     await expect(imageRead).not.toContainText("hiç görsel seçmeden");
-    await expect(imageRead).toContainText("okunamayan alanları kontrol ekranında sen tamamlarsın");
+    await expect(imageRead).not.toContainText("okunamayan alanları");
+    await expect(imageRead).toContainText("yalnızca okunan listelerdeki boş sıraları ve eksik şarkı sanatçılarını sen tamamlarsın");
     await expect(page.getByText(/elle girebilirsin/)).toHaveCount(0);
     await expect(page.getByTestId("kvkk-gemini")).toContainText("Google Gemini API (sunucudan, yurt dışı)");
     await expect(page.getByTestId("kvkk-gemini")).toContainText("yurt dışına aktarılmış olur");
@@ -434,20 +454,21 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       if (url.pathname === "/api/kapak-onizleme") previewRequests.push(request.postData() ?? "");
     });
 
-    await goToGenreOnlyRead(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
+    await goToPartialListRead(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
     const artistCovers = page.getByTestId("review-artist-cover");
     const trackCovers = page.getByTestId("review-track-cover");
 
     // Ad yokken desenli kapak; ad yazılınca (debounce sonrası) gerçek kapak.
-    await expect(artistCovers.first()).toHaveAttribute("data-cover", "pattern");
-    await page.getByLabel("1. sanatçı", { exact: true }).fill("E2E Kapak Bir");
     await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
-    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Kapak İki");
+    await expect(artistCovers.nth(1)).toHaveAttribute("data-cover", "pattern");
+    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Kapak Bir");
+    await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
+    await page.getByLabel("3. sanatçı", { exact: true }).fill("E2E Kapak İki");
     await page.getByRole("button", { name: "+ Şarkı ekle" }).click();
-    await page.getByLabel("1. şarkı adı").fill("E2E Kapak Şarkısı");
-    await page.getByLabel("1. şarkının sanatçısı").fill("E2E Kapak Bir");
+    await page.getByLabel("2. şarkı adı").fill("E2E Kapak Şarkısı");
+    await page.getByLabel("2. şarkının sanatçısı").fill("E2E Kapak Bir");
 
-    for (const cover of [artistCovers.nth(0), artistCovers.nth(1), trackCovers.nth(0)]) {
+    for (const cover of [artistCovers.nth(1), artistCovers.nth(2), trackCovers.nth(1)]) {
       await expect(cover).toHaveAttribute("data-cover", "real");
       await expect(cover).toHaveAttribute("aria-hidden", "true");
       const image = cover.locator("img");
@@ -455,16 +476,16 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       await expect(image).toHaveAttribute("alt", "");
       expect(await image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
     }
-    const firstArtistSrc = await artistCovers.nth(0).locator("img").getAttribute("src");
-    const secondArtistSrc = await artistCovers.nth(1).locator("img").getAttribute("src");
+    const firstArtistSrc = await artistCovers.nth(1).locator("img").getAttribute("src");
+    const secondArtistSrc = await artistCovers.nth(2).locator("img").getAttribute("src");
     expect(firstArtistSrc).not.toBe(secondArtistSrc);
     // Gövde yalnızca ad taşır; adres yok.
     for (const body of previewRequests) expect(body).not.toMatch(/https?:|scdn/);
 
     // 390 px: şarkı kapağı alanların solunda kalır, alanlar alt alta dizilir.
-    const trackCoverBox = await trackCovers.nth(0).boundingBox();
-    const titleBox = await page.getByLabel("1. şarkı adı").boundingBox();
-    const artistBox = await page.getByLabel("1. şarkının sanatçısı").boundingBox();
+    const trackCoverBox = await trackCovers.nth(1).boundingBox();
+    const titleBox = await page.getByLabel("2. şarkı adı").boundingBox();
+    const artistBox = await page.getByLabel("2. şarkının sanatçısı").boundingBox();
     if (!trackCoverBox || !titleBox || !artistBox) throw new Error("kapak veya alan görünmüyor");
     expect(trackCoverBox.x + trackCoverBox.width).toBeLessThanOrEqual(titleBox.x);
     expect(artistBox.y).toBeGreaterThan(titleBox.y);
@@ -483,12 +504,13 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     });
     const page = await context.newPage();
     const calls: { at: number; artists: string[] }[] = [];
-    // İlk istek sunucu meşgul/hız sınırı gibi başarısız; "E2E Yeniden" ikinci denemede bulunur,
-    // "E2E Hiç Yok" her seferinde `null` döner.
+    // "E2E Yeniden"in ilk isteği sunucu meşgul/hız sınırı gibi başarısız; ikinci denemede
+    // bulunur. "E2E Hiç Yok" her seferinde `null` döner. Okunan (kilitli) sanatçının
+    // isteği etkilenmez.
     await page.route("**/api/kapak-onizleme", async (route) => {
       const body = JSON.parse(route.request().postData() ?? "{}") as { artists?: string[] };
       calls.push({ at: Date.now(), artists: body.artists ?? [] });
-      if (calls.length === 1) {
+      if (calls.filter(({ artists }) => artists.includes("E2E Yeniden")).length === 1 && body.artists?.includes("E2E Yeniden")) {
         await route.fulfill({ status: 503, json: { artists: [], tracks: [] } });
         return;
       }
@@ -498,14 +520,15 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
       await route.fulfill({ response, json: { ...json, artists } });
     });
 
-    await goToGenreOnlyRead(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
+    await goToPartialListRead(page, "muhendislik-mimarlik", "bilgisayar-muhendisligi");
     const artistCovers = page.getByTestId("review-artist-cover");
-    await page.getByLabel("1. sanatçı", { exact: true }).fill("E2E Yeniden");
     await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
-    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Hiç Yok");
+    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Yeniden");
+    await page.getByRole("button", { name: "+ Sanatçı ekle" }).click();
+    await page.getByLabel("3. sanatçı", { exact: true }).fill("E2E Hiç Yok");
 
-    await expect(artistCovers.nth(0)).toHaveAttribute("data-cover", "real", { timeout: 10_000 });
-    await expect(artistCovers.nth(0).locator("img")).toHaveAttribute("src", /^\/kapak\/onizleme\//);
+    await expect(artistCovers.nth(1)).toHaveAttribute("data-cover", "real", { timeout: 10_000 });
+    await expect(artistCovers.nth(1).locator("img")).toHaveAttribute("src", /^\/kapak\/onizleme\//);
     // İlk deneme 503 aldı; yeniden deneme ~3 sn geri çekilmeyle gelir.
     const retried = calls.filter(({ artists }) => artists.includes("E2E Yeniden"));
     expect(retried).toHaveLength(2);
@@ -515,11 +538,11 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect.poll(() => calls.filter(({ artists }) => artists.includes("E2E Hiç Yok")).length, { timeout: 10_000 }).toBe(2);
     await page.waitForTimeout(4_500);
     expect(calls.filter(({ artists }) => artists.includes("E2E Hiç Yok"))).toHaveLength(2);
-    await expect(artistCovers.nth(1)).toHaveAttribute("data-cover", "pattern");
+    await expect(artistCovers.nth(2)).toHaveAttribute("data-cover", "pattern");
 
     // Ad değişince yeni ad yeniden sorulur.
-    await page.getByLabel("2. sanatçı", { exact: true }).fill("E2E Artık Var");
-    await expect(artistCovers.nth(1)).toHaveAttribute("data-cover", "real", { timeout: 10_000 });
+    await page.getByLabel("3. sanatçı", { exact: true }).fill("E2E Artık Var");
+    await expect(artistCovers.nth(2)).toHaveAttribute("data-cover", "real", { timeout: 10_000 });
     await context.close();
   });
 
@@ -747,7 +770,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
-  test("/yukle okunamayan zorunlu alanlar işaretlenir, istemci doğrulaması geçersiz formu engeller", async ({
+  test("/yukle okunamayan dakika yazılamaz, gönderim nedeniyle birlikte kapalı kalır", async ({
     browser,
   }) => {
     const context = await uploadContext(browser, "203.0.113.72");
@@ -771,19 +794,38 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByTestId("missing-required-badge").filter({ hasText: "Sanatçı eksik" })).toHaveCount(1);
     await expect(page.getByTestId("low-confidence-badge")).toHaveCount(0);
 
-    // Okunan değerler kilitli; okunmayan şarkı sanatçısı ve dakika düzenlenebilir.
+    // Okunan değerler kilitli; okunan listedeki boş şarkı sanatçısı yazılabilir.
     await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveAttribute("data-locked", "true");
     await expect(page.getByLabel("1. şarkı adı")).toHaveAttribute("data-locked", "true");
     await expect(page.getByLabel("1. şarkının sanatçısı")).toBeEditable();
-    await expect(page.locator("#review-minutes")).toBeEditable();
-    await expect(page.locator("#review-minutes")).toHaveValue("");
     await expect(page.getByRole("button", { name: /taşı$/ })).toHaveCount(0);
 
-    // Eksik alanlar varken gönderim istemcide durur (sunucuya istek yok).
+    // Okunamayan dakika hiçbir koşulda yazılamaz: alan yok, yeniden okutma mesajı var.
+    const minutes = page.locator("#review-minutes");
+    await expect(minutes).toHaveAttribute("data-unread-section", "true");
+    await expect(minutes).toHaveJSProperty("tagName", "OUTPUT");
+    await expect(page.locator('input[name="minutes"]')).toHaveCount(0);
+    await expect(page.getByTestId("minutes-unread")).toContainText("“Görselleri değiştir” ile ekleyip yeniden okut");
+
+    // Gönderim istemcide kapalı kalır; nedeni düğmenin yanında yazar (sunucuya istek yok).
+    await page.getByLabel("1. şarkının sanatçısı").fill("E2E Doldurulan");
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
-    await page.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();
-    await expect(page.getByText("Bu alan boş olamaz.").first()).toBeVisible();
+    const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
+    // Düğme `aria-disabled`: klavye ve ekran okuyucu kullanıcısı odaklanıp nedeni duyar.
+    await expect(submitButton).toHaveAttribute("aria-disabled", "true");
+    await expect(submitButton).not.toHaveAttribute("disabled");
+    const blocked = page.getByTestId("submit-blocked-notice");
+    await expect(blocked).toContainText("Gönderemezsin");
+    await expect(blocked).toContainText("Dakika okunamadı");
+    await expect(submitButton).toHaveAttribute("aria-describedby", "review-submit-blocked");
+    // Basmak ya da formda Enter göndermez; odak nedeni yazan uyarıya taşınır.
+    await submitButton.focus();
+    await expect(submitButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(blocked).toBeFocused();
+    await page.getByLabel("1. şarkının sanatçısı").press("Enter");
+    await expect(blocked).toBeFocused();
     expect(submitBodies).toHaveLength(0);
 
     // Yanlış okuma için yol: görselleri değiştirmek üzere 2. adıma dönülür, sayfa başa kayar.
@@ -792,6 +834,66 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(step2Heading).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expect(page.getByTestId("ocr-thumb-0")).toBeVisible();
+
+    await context.close();
+  });
+
+  test("/yukle okunmayan bölüm yazılamaz: sanatçı kartı eklenip yeniden okutulunca gönderim açılır, şarkısız ve türsüz gider", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.83");
+    const page = await context.newPage();
+    // Görseller JPEG yüksekliğinden tanınır: 839 → yalnız dakika kartı, 1920 → sanatçı kartı.
+    await routeImageReads(page, (height) =>
+      height === 839
+        ? { page: { cardKinds: ["minutes"], minutes: 41_017 } }
+        : { page: { cardKinds: ["top_artists"], topArtists: ["E2E Bölüm Bir", "E2E Bölüm İki"] } },
+    );
+    const submitBodies = recordSubmitBodies(page);
+
+    await selectWrappedImages(page, "fen", "kimya", ["en-agreed-pixel-lines.png"]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#review-minutes")).toHaveText("41.017 dakika");
+
+    // Sanatçı okunmadı: satır, ekleme düğmesi ve yazılabilir alan yok; yeniden okutma mesajı var.
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "+ Sanatçı ekle" })).toHaveCount(0);
+    await expect(page.getByTestId("artists-unread")).toContainText("Top 5 sanatçı kartının ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okut");
+    // Şarkı ve tür okunmadı: yazılamaz, gönderimi engellemez.
+    await expect(page.getByLabel("1. şarkı adı")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "+ Şarkı ekle" })).toHaveCount(0);
+    await expect(page.getByTestId("tracks-unread")).toContainText("şarkısız da gönderebilirsin");
+    await expect(page.locator("#review-genre")).toHaveAttribute("data-unread-section", "true");
+    await expect(page.locator("#review-genre")).toHaveJSProperty("tagName", "OUTPUT");
+    await expect(page.locator('main input[type="text"]:not([id^="review-"])')).toHaveCount(0);
+
+    // Gönderim kapalı ve nedeni yazılı; KVKK ve bot doğrulaması bunu açmaz.
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    const submitButton = page.getByRole("button", { name: "Gönder ve kartımı oluştur" });
+    await expect(submitButton).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("submit-blocked-notice")).toContainText("Sanatçılar okunamadı");
+    expect(submitBodies).toHaveLength(0);
+
+    // Yol: sanatçı kartını ekleyip yeniden okut → bölüm açılır, gönderim geçer.
+    await page.getByRole("button", { name: "Görselleri değiştir" }).click();
+    await page.locator("#wrapped-images-input").setInputFiles([ocrFixture("tr-top-artists.png")]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("E2E Bölüm Bir");
+    await expect(page.getByRole("button", { name: "+ Sanatçı ekle" })).toBeVisible();
+    await expect(page.getByTestId("artists-unread")).toHaveCount(0);
+    await expect(page.getByTestId("submit-blocked-notice")).toHaveCount(0);
+    await expect(page.getByTestId("tracks-unread")).toBeVisible();
+
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    await submitButton.click();
+    await expectSuccessFromTop(page);
+    expect(submitBodies).toHaveLength(1);
+    expect(submitBodies[0]).toContain('"topArtists":["E2E Bölüm Bir","E2E Bölüm İki"]');
+    expect(submitBodies[0]).toContain('"topTracks":[]');
+    expect(submitBodies[0]).toContain('"minutes":41017');
+    expect(submitBodies[0]).toContain('"topGenre":null');
 
     await context.close();
   });
@@ -884,12 +986,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
   }) => {
     const context = await uploadContext(browser, "203.0.113.75");
     const page = await context.newPage();
-    // 1. ve 2. şarkı "(feat. …)" eki dışında aynı: `normalizeName` ikisini aynı şarkı sayar.
+    // 2. ve 3. şarkı "(feat. …)" eki dışında aynı: `normalizeName` ikisini aynı şarkı sayar.
     // Hangisinin doğru olduğu bilinemez; ikisi de kilitlenmez, okunamadı olarak boş gelir.
+    // 1. şarkı okunduğu için şarkı bölümü açıktır (okunmayan bölüm yazılamaz).
     await routeImageReads(page, () => ({
       page: {
         topArtists: ["North Wind", "Blue Station", "Shadow Works"],
         topTracks: [
+          { title: "Sis", artist: "Shadow Works" },
           { title: "Gece (feat. Ada)", artist: "North Wind" },
           { title: "Gece", artist: "North Wind" },
         ],
@@ -924,14 +1028,15 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page.getByTestId("unread-slot-badge")).toHaveCount(2);
     // Sondaki okunamayan satırlar silinebilir: uyarı bandı silmeyi de önerir.
     await expect(page.getByTestId("ocr-attention-banner")).toContainText("ya da gereksiz satırı sil");
-    for (const rank of [1, 2]) {
+    await expect(page.getByLabel("1. şarkı adı")).toHaveAttribute("data-locked", "true");
+    for (const rank of [2, 3]) {
       await expect(page.getByLabel(`${rank}. şarkı adı`)).toBeEditable();
       await expect(page.getByLabel(`${rank}. şarkı adı`)).toHaveValue("");
     }
-    await page.getByLabel("1. şarkı adı").fill("Gece (feat. Ada)");
-    await page.getByLabel("1. şarkının sanatçısı").fill("North Wind");
-    await page.getByLabel("2. şarkı adı").fill("Gece Yarısı");
+    await page.getByLabel("2. şarkı adı").fill("Gece (feat. Ada)");
     await page.getByLabel("2. şarkının sanatçısı").fill("North Wind");
+    await page.getByLabel("3. şarkı adı").fill("Gece Yarısı");
+    await page.getByLabel("3. şarkının sanatçısı").fill("North Wind");
 
     await page.locator("#kvkk-consent").check();
     await expectBotCheckVerified(page);
@@ -942,7 +1047,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     const submitBody = submitBodies[0];
     expect(submitBody).toContain('"topArtists":["North Wind","Blue Station","Shadow Works","E2E Ek Dördüncü"]');
     expect(submitBody).toContain(
-      '"topTracks":[{"title":"Gece (feat. Ada)","artist":"North Wind"},{"title":"Gece Yarısı","artist":"North Wind"}]',
+      '"topTracks":[{"title":"Sis","artist":"Shadow Works"},{"title":"Gece (feat. Ada)","artist":"North Wind"},{"title":"Gece Yarısı","artist":"North Wind"}]',
     );
     // Düzeltme: eklenen sanatçı (1) + doldurulan iki şarkı yuvası (2 × 2).
     expect(submitBody).toContain('"ocrCorrections":5');
@@ -1063,6 +1168,143 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await page.getByRole("button", { name: "Görselleri oku" }).click();
     await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
     expect(requests).toHaveLength(2);
+
+    await context.close();
+  });
+
+  test("/yukle kart tanınıp hiçbir değer okunmazsa 2. adımda kalır; “Tekrar dene” görseli yeniden okutur", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.84");
+    const page = await context.newPage();
+    // İlk okuma: kart tanındı (bulanık görsel) ama hiçbir değer okunamadı. İkincisi okunur.
+    const replies: ReadReply[] = [
+      { page: { topArtists: ["", ""], topTracks: [{ title: "", artist: null }] } },
+      { page: { topArtists: ["Kuzey Rüzgarı"], minutes: 23_456 } },
+    ];
+    const requests = await routeImageReads(page, () => replies.shift() ?? { error: "read_failed", status: 502 });
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
+    const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Farklı görsel seç" }) });
+    await expect(alert).toContainText("Seçilen görsellerde Spotify Wrapped kartı okunamadı.");
+    await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toHaveCount(0);
+    expect(requests).toHaveLength(1);
+
+    // Boş okuma önbelleğe girmez: "Tekrar dene" aynı görseli sunucuya yeniden gönderir.
+    await alert.getByRole("button", { name: "Tekrar dene" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    expect(requests.map((request) => request.height)).toEqual([1920, 1920]);
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
+
+    await context.close();
+  });
+
+  test("/yukle okunan değerlerin hepsi çelişkiyle düşerse 2. adımda çelişkiyi söyler; yanlış görsel kaldırılınca yeni istek olmadan 3. adım açılır", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.85");
+    const page = await context.newPage();
+    // Görseller JPEG yüksekliğinden tanınır: 1920 → #1, 839 → #2. İkisi yalnız farklı dakika okur.
+    const requests = await routeImageReads(page, (height) => ({
+      page: { cardKinds: ["minutes"], minutes: height === 839 ? 12_346 : 12_345 },
+    }));
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png", "en-agreed-pixel-lines.png"]);
+    const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Farklı görsel seç" }) });
+    await expect(alert).toContainText("Görseller birbirini tutmadığı için hiçbir bilgi alınamadı.");
+    await expect(alert).toContainText("Görsellerde farklı dakika okundu: #1’de 12.345, #2’de 12.346.");
+    await expect(alert).toContainText("yanlış görseli ✕ ile kaldırıp “Görselleri oku”ya bas");
+    await expect(alert).not.toContainText("Spotify Wrapped kartı okunamadı");
+    // Yeniden denemek aynı sayfaları birleştirirdi: düğme yok.
+    await expect(alert.getByRole("button", { name: "Tekrar dene" })).toHaveCount(0);
+    await expect(page.getByTestId("ocr-thumb-0")).toHaveAttribute("data-status", "done");
+    await expect(page.getByTestId("ocr-thumb-1")).toHaveAttribute("data-status", "done");
+    await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toHaveCount(0);
+    expect(requests).toHaveLength(2);
+
+    // Yanlış görseli kaldırıp yeniden okut: kalan sayfa önbellekte, Gemini'ye yeni istek gitmez.
+    await page.getByRole("button", { name: "2. görseli kaldır" }).click();
+    await page.getByRole("button", { name: "Görselleri oku" }).click();
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#review-minutes")).toHaveText("12.345 dakika");
+    expect(requests).toHaveLength(2);
+
+    await context.close();
+  });
+
+  test("/yukle görseller farklı dakika okursa kontrol ekranı iki görseli de değeriyle sayar, gönderim kapalı kalır", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.86");
+    const page = await context.newPage();
+    // Görseller JPEG yüksekliğinden tanınır: 1920 → #1, 839 → #2. Sanatçılar uzlaşır, dakika çelişir.
+    await routeImageReads(page, (height) => ({
+      page: { topArtists: ["Kuzey Rüzgarı"], minutes: height === 839 ? 12_346 : 12_345 },
+    }));
+    const submitBodies = recordSubmitBodies(page);
+
+    await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png", "en-agreed-pixel-lines.png"]);
+    await expect(page.getByRole("heading", { name: "Kontrol et" })).toBeVisible({ timeout: 30_000 });
+
+    const conflict =
+      "Görsellerde farklı dakika okundu: #1’de 12.345, #2’de 12.346. Yanlış olan görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
+    await expect(page.getByTestId("minutes-unread")).toHaveText(conflict);
+    await expect(page.getByTestId("minutes-unread")).not.toContainText("Dakika okunamadı");
+    await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
+
+    await page.locator("#kvkk-consent").check();
+    await expectBotCheckVerified(page);
+    await expect(page.getByRole("button", { name: "Gönder ve kartımı oluştur" })).toHaveAttribute("aria-disabled", "true");
+    // Uzun mesaj dakika alanında; düğmenin yanında yalnız kısa neden.
+    await expect(page.getByTestId("submit-blocked-notice")).toContainText("Dakika görsellerde farklı okundu");
+    await expect(page.getByTestId("submit-blocked-notice")).not.toContainText(conflict);
+    expect(submitBodies).toHaveLength(0);
+
+    await context.close();
+  });
+
+  test("/yukle site güncellendikten sonra eski sekmenin gönderimi yenileme ister", async ({ browser }) => {
+    const context = await uploadContext(browser, "203.0.113.87");
+    const page = await context.newPage();
+    // Yayından sonra sunucu eski action kimliğini tanımaz: Next `409` + `x-nextjs-action-not-found: 1`
+    // döndürür (`action-handler.js` → `handleUnrecognizedAction`). Yalnız gönderim action'ı taklit edilir.
+    let staleSubmits = 0;
+    await page.route("**/yukle", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.headers()["next-action"] || !(request.postData() ?? "").includes("botCheckPayload")) {
+        await route.fallback();
+        return;
+      }
+      staleSubmits += 1;
+      await route.fulfill({
+        status: 409,
+        headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" },
+        body: "Server Action unavailable.",
+      });
+    });
+
+    const submitButton = await fillMinimalReadWrapped(page, "E2E Eski Sekme");
+    await submitButton.click();
+
+    const notice = page.getByTestId("stale-deploy-notice");
+    await expect(notice).toHaveText(/Site güncellendi\. Devam etmek için sayfayı yenile\./);
+    await expect(notice).toContainText("Yenileyince seçtiğin görselleri yeniden eklemen gerekecek.");
+    // Başarısız gönderimden sonra odak yenileme düğmesine taşınır.
+    await expect(notice.getByRole("button", { name: "Sayfayı yenile" })).toBeFocused();
+    await expect(page.getByText("Gönderim sırasında bağlantı koptu")).toHaveCount(0);
+    await expect(submitButton).toHaveAttribute("aria-disabled", "true");
+    await expect(submitButton).toHaveAttribute("aria-describedby", "review-stale-deploy");
+    await submitButton.focus();
+    await page.keyboard.press("Enter");
+    await expect(notice).toBeFocused();
+    expect(staleSubmits).toBe(1);
+
+    // "Sayfayı yenile" sayfayı yeniden yükler: akış baştan, yeni sürümle başlar.
+    await notice.getByRole("button", { name: "Sayfayı yenile" }).click();
+    await expect(page.getByRole("heading", { name: "Seni tanıyalım" })).toBeVisible();
+    await expect(page.getByTestId("stale-deploy-notice")).toHaveCount(0);
 
     await context.close();
   });
@@ -1305,6 +1547,70 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page).toHaveURL(/\/panel\/giris$/);
   });
 
+  test("/panel eski sekmede işaretleme yapılırsa tek yenileme uyarısı görünür kalır ve odağı alır", async ({
+    page,
+  }) => {
+    await page.goto("/panel/giris");
+    await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Giriş yap" }).click();
+    await expect(page).toHaveURL(/\/panel$/);
+    // İlk liste yüklemesi taklitten önce biter (yalnız yöneticinin işlemleri eski sekmeye düşer).
+    await expect(page.locator('section[aria-labelledby="submissions-heading"] [aria-busy="false"]')).toBeVisible();
+
+    // Yayından sonra sunucu eski action kimliğini tanımaz: Next `409` + `x-nextjs-action-not-found: 1`
+    // döndürür. İşaretleme (`setFlagged`: submissionId + flagged) ve gönderim listesi
+    // (`listSubmissions`: pageSize) action'ları taklit edilir.
+    let staleFlags = 0;
+    let staleLists = 0;
+    await page.route("**/panel", async (route) => {
+      const request = route.request();
+      const body = request.postData() ?? "";
+      const isFlag = body.includes('"submissionId"') && body.includes('"flagged"');
+      const isList = body.includes('"pageSize"');
+      if (request.method() !== "POST" || !request.headers()["next-action"] || !(isFlag || isList)) {
+        await route.fallback();
+        return;
+      }
+      if (isFlag) staleFlags += 1;
+      else staleLists += 1;
+      await route.fulfill({
+        status: 409,
+        headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" },
+        body: "Server Action unavailable.",
+      });
+    });
+
+    // "Son 50 gönderim" sayfanın altında; uyarı yine de görünür olmalı.
+    const row = page.locator("tbody tr[data-submission-id]").filter({ hasText: "Normal" }).first();
+    await row.scrollIntoViewIfNeeded();
+    await row.getByRole("button", { name: "İşaretle" }).click();
+
+    const notice = page.getByTestId("stale-deploy-notice");
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toHaveText(/Site güncellendi\. Devam etmek için sayfayı yenile\./);
+    await expect(notice).toBeInViewport();
+    await expect(notice.getByRole("button", { name: "Sayfayı yenile" })).toBeFocused();
+    await expect(row.getByText("Normal")).toBeVisible();
+    expect(staleFlags).toBe(1);
+
+    // Uyarı başlıkla birlikte yapışık: sayfanın en altında da görünür.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(notice).toBeInViewport();
+
+    // Gönderim listesi de eski sekmeyi bildirir: ikinci uyarı çıkmaz, liste kısa not gösterir.
+    await page.getByRole("search", { name: "Gönderim ara" }).getByRole("button", { name: "Ara" }).click();
+    await expect(page.getByTestId("submissions-stale")).toBeVisible();
+    await expect(page.getByTestId("stale-deploy-notice")).toHaveCount(1);
+    await expect(notice.getByRole("button", { name: "Sayfayı yenile" })).toBeFocused();
+    expect(staleLists).toBe(1);
+
+    // "Sayfayı yenile" sayfayı yeniden yükler; uyarı kalkar.
+    await page.unroute("**/panel");
+    await notice.getByRole("button", { name: "Sayfayı yenile" }).click();
+    await expect(page.getByText("Toplam gönderim")).toBeVisible();
+    await expect(page.getByTestId("stale-deploy-notice")).toHaveCount(0);
+  });
+
   test("/panel gönderimi /sen linkiyle bulur, onay diyaloğuyla kalıcı siler ve kart 404 olur", async ({
     browser,
     page,
@@ -1313,12 +1619,10 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // Bu teste özel gönderim: diğer testlerin kartlarına dokunmaz.
     const uploader = await uploadContext(browser, "203.0.113.71");
     const uploadPage = await uploader.newPage();
-    await goToGenreOnlyRead(uploadPage, "hukuk", "hukuk");
-    await uploadPage.getByLabel("1. sanatçı", { exact: true }).fill("E2E Silinecek Grup");
-    await uploadPage.getByRole("button", { name: "+ Şarkı ekle" }).click();
-    await uploadPage.getByLabel("1. şarkı adı").fill("E2E Silinecek Şarkı");
-    await uploadPage.getByLabel("1. şarkının sanatçısı").fill("E2E Silinecek Grup");
-    await uploadPage.locator("#review-minutes").fill("27182");
+    await goToPartialListRead(uploadPage, "hukuk", "hukuk", {
+      topArtists: ["E2E Silinecek Grup"],
+      topTracks: [{ title: "E2E Silinecek Şarkı", artist: "E2E Silinecek Grup" }],
+    });
     await uploadPage.locator("#kvkk-consent").check();
     await expectBotCheckVerified(uploadPage);
     await uploadPage.getByRole("button", { name: "Gönder ve kartımı oluştur" }).click();

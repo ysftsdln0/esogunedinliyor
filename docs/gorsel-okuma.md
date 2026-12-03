@@ -18,11 +18,30 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
    tüm uçuştaki istekleri durdurur. Geçici hatalar görsel başına kendiliğinden yeniden denenir
    (`readWrappedImageWithRetry`): `read_busy` ve `rate_limited` en fazla 2 kez, `retryAfterSeconds` kadar
    (yoksa 5 sn) beklenerek; `retryAfterSeconds` 10 sn'den uzunsa (ör. saatlik IP sınırı) yeniden
-   denenmez, hata 2. adımda hemen gösterilir. `read_failed` 1 kez. Başarıyla okunan her görselin sayfası görsel
-   kimliğiyle önbelleğe alınır (`UploadFlow`): görsel eklemek, 3. adımdan dönmek ya da hata sonrası
-   "Tekrar dene" yalnızca önbellekte olmayan görselleri gönderir, yani aynı görsel için ikinci ücretli
-   çağrı yapılmaz. Görsel kaldırılınca kaydı silinir; "Temizle" ya da tüm görselleri değiştirmek önbelleği
-   boşaltır. Başarısız görsel önbelleğe girmez.
+   denenmez, hata 2. adımda hemen gösterilir. `read_failed` 1 kez. Okuma önbelleği görsel kimliğine
+   göre sayfa tutar (`src/lib/wrapped-read/read-cache.ts`, akış `src/components/upload/read-run.ts`).
+   Görsel eklemek, 3. adımdan dönmek ya da hata sonrası "Tekrar dene" yalnızca önbellekte olmayan
+   görselleri gönderir. Kurallar:
+   - Yalnız **değer taşıyan Wrapped sayfası** önbelleğe girer. Boş (kart tanındı ama değer yok) ya da
+     Wrapped olmayan sayfa, `invalid_image` ve hata alan görsel önbelleğe girmez; bu görseller her yeni
+     okumada yeniden gönderilir ve yeniden ücretlendirilir.
+   - **Okunabilir sayfa önbellekte kalır**: aynı görsel için ikinci ücretli çağrı yapılmaz.
+   - **Kapı**: birleşik taslakta hiçbir değer yoksa 3. adım açılmaz. Görsellerin hiçbirinde değer
+     okunmadıysa (`nothing_read`) bu okumanın bütün görselleri önbellekten atılır; "Tekrar dene" hepsini
+     yeniden okutur.
+   - **Çelişki durağı**: görseller değer okuduğu hâlde birleştirmede çelişip (`detectReadConflicts`:
+     dakika, sanatçı, şarkı, tür) hepsi boşaldıysa öğrenci 2. adımda kalır ve `nothing_read` yerine
+     çelişki mesajını görür (istemci kodu `read_conflict`). Dakikada 3. adımdaki gibi görsel numarası
+     (`#N`, HEIC görseller de sayılır) ve okunan değer yazılır; sanatçı, şarkı ve türde çelişki metni.
+     Görseller önbellekten atılmaz ve "Tekrar dene" gösterilmez (aynı sayfalar yeniden birleşirdi);
+     yanlış görsel ✕ ile kaldırılıp “Görselleri oku”ya basılınca kalan sayfalar önbellekten birleşir ve
+     Gemini'ye yeni istek gitmeden 3. adım açılır.
+   - Görsel kaldırılınca kaydı silinir; "Temizle" ya da tüm görselleri değiştirmek önbelleği boşaltır.
+
+   Kabul edilen uç durum: öğrenci 3. adımdan dönüp yeniden okuttuğunda önbelleğe girmemiş boş görsel
+   yeniden gönderilir. O görselde ölümcül bir hata (günlük bütçe, `rate_limited` vb.) çıkarsa, diğer
+   bütün sayfalar önbellekte olsa da okuma durur ve 3. adım açılmaz. Çözüm: o boş görseli kaldırıp
+   yeniden okutmak.
 3. **Rota** (`src/app/api/gorsel-oku/route.ts`): Origin ve IP kapısı (`guardRequest`), sıkı
    `Content-Type` (JPEG/PNG/WebP), `Content-Length` ve okurken bayt sınırı.
 4. **Çekirdek** (`src/server/image-read.ts`): yükleme açık mı → okuyucu var mı → sihirli bayt
@@ -46,8 +65,25 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
 
 - Görselden okunan **her** değer kontrol ekranında kilitlidir: düzenlenemez, silinemez. Taslakta
   boş olmayan her değer `confidence: "high"` taşır; `"low"` hiç üretilmez.
-- Öğrenci yalnızca okunamayanı doldurabilir: listenin içindeki okunamayan yuva, eksik dakika ya da
-  tür, eksik şarkı sanatçısı ve listenin sonundaki eksik sıralar (`canAddListRows`).
+- Öğrenci yalnızca **okunan bölümün** boşluklarını doldurabilir: listenin içindeki okunamayan yuva,
+  eksik şarkı sanatçısı ve listenin sonundaki eksik sıralar (`canAddListRows`).
+- Okunmayan bölüm kapalıdır (`readSections`): satırı, ekleme düğmesi ve yazılabilir alanı yoktur;
+  öğrenci ilgili kartın ekran görüntüsünü “Görselleri değiştir” ile ekleyip yeniden okutur.
+  - Sanatçı (zorunlu): en az bir ad okunmadıysa gönderim kapalıdır.
+  - Şarkı (isteğe bağlı): ne ad ne sanatçı okunduysa şarkısız gönderilir.
+  - Dakika (zorunlu): hiçbir koşulda yazılamaz; okunmadıysa gönderim kapalıdır.
+  - Tür (isteğe bağlı): hiçbir koşulda yazılamaz; okunmadıysa boş gönderilir.
+- Bölüm notları kart eklemenin yetmediği durumu da söyler: birleştirme görsellerin uzlaşmasını ister
+  ve okunan sayfa önbellekte kalır, bu yüzden bulanık ya da yanlış görsel (5 görsel seçiliyse
+  gereksiz biri) çıkarılmalıdır. Görseller bölüm için değer okuduğu hâlde birleştirme attıysa
+  (`detectReadConflicts`: dakika, sanatçı, şarkı, tür) not "okunamadı" yerine çelişkiyi söyler.
+- Zorunlu bölüm okunmadıysa uzun mesaj bölümün notunda, gönder düğmesinin yanında yalnız kısa
+  neden durur. Düğme `aria-disabled` olur (odaklanabilir, nedeni `aria-describedby` ile okunur);
+  basınca ya da formda Enter'a basınca gönderilmez, odak uyarıya taşınır. Site güncellendiğinde
+  (eski sekme) yenileme uyarısı aynı şekilde çalışır.
+- Okunmayan bölüm düzeltme sayısında (`ocrCorrections`) dokunulmamış sayılır (0); taslaktaki boş
+  yuvaları silinmiş sayılmaz.
+- Bu kural yalnız istemcidedir; sunucu neyin okunduğunu bilmez (elle giriş yöntemi yine reddedilir).
 - Belirsiz okuma kilitli tahmin değil, **boş yuva** olur: okunaksız, kısmen gizli, görsel kenarında
   kesik ya da "…"/"..." ile biten metin. Model bunu `legible: false` ile bildirir; temizleme ayrıca
   üç noktayla biten değeri boşaltır.
@@ -103,7 +139,7 @@ medya arayüz yazıları (saat, "Takip et", "Spotify ile çal", hikâye gezinmes
 | Görsel boyutu | en fazla 900 KB, JPEG/PNG/WebP, sihirli bayt türle aynı | `invalid_image` (400/413/415) |
 | IP (IPv6'da /64) ani yük | dakikada 120, 120'lik ani yük (süreç içi) | `rate_limited` (429) |
 | IP saatlik | 1000 istek (`image_read`, veritabanı) | `rate_limited` (429) + `rate_limited` olayı |
-| Günlük site bütçesi | `GEMINI_DAILY_IMAGE_LIMIT` = günde en fazla Gemini çağrısı (varsayılan 10 000, `image_read_daily`) | `read_unavailable` (503) + `parse_fail { reason: "daily_budget" }` |
+| Günlük site bütçesi | `GEMINI_DAILY_IMAGE_LIMIT` = günde en fazla Gemini çağrısı (varsayılan 10 000, `image_read_daily`) | `read_unavailable` (503) + `parse_fail { reason: "daily_budget" }`; sayaç her gün 00:00 UTC'de (TSİ 03:00) sıfırlanır, o zamana kadar yeni yükleme yapılamaz |
 | Eşzamanlılık | süreç başına 48 çağrı (`IMAGE_READ_CONCURRENCY`), en fazla 200 bekleyen, en fazla 15 sn bekleme | `read_busy` (503, `Retry-After: 5`) + `parse_fail { reason: "busy" }` |
 | Okuma süresi | 30 sn (birincil en fazla 12 sn + yedek kalan süre) | `read_failed` (502) |
 
@@ -119,8 +155,9 @@ kez `gemini_free_tier_key` kodu günlüğe yazılır (gövde ve anahtar yazılma
 `busy` → `read_busy`; `quota`, `config`, `daily_budget` → `read_unavailable`; `timeout`, `upstream`,
 `blocked`, `invalid_response` → `read_failed`. İstemci tarafında `invalid_image` ya da çözülemeyen görsel
 yalnız o görseli "Okunamadı" yapar; otomatik yeniden denemeler bittikten sonraki diğer hatalar tüm
-okumayı durdurur ve 2. adımda hata paneli gösterilir. `read_busy`, `read_failed`, `rate_limited` ve
-`read_unavailable` için panelde "Tekrar dene" vardır; her hatada "Farklı görsel seç" de vardır.
+okumayı durdurur ve 2. adımda hata paneli gösterilir. `read_busy`, `read_failed`, `rate_limited`,
+`read_unavailable` ve `nothing_read` için panelde "Tekrar dene" vardır; çelişki durağında
+(`read_conflict`) yoktur. Her hatada "Farklı görsel seç" de vardır.
 `read_unavailable` panelinde ayrıca "Ana sayfaya dön" bağlantısı bulunur.
 
 Okuma kapalıysa (`GEMINI_API_KEY` boş ya da yapılandırma hatalı; hata günlüğe yazılır) 2. adımda
@@ -188,6 +225,7 @@ Tek kilitli-yanlış değer, adı yandaki sütuna taşan kasıtlı zor bir uydur
 | `tests/unit/wrapped-read-prepare.test.ts` | Boyut hesabı ve kodlama denemeleri |
 | `tests/unit/wrapped-read-client.test.ts` | İstemci hata eşlemesi, zaman aşımı, iptal, otomatik yeniden deneme |
 | `tests/unit/image-read-route.test.ts` | Rota: tür, bildirilen ve akan bayt sınırı (gövde okunmadan 413), durum kodları, `Retry-After` |
+| `tests/unit/read-run.test.ts` | Okuma akışı: boş sayfa önbelleğe girmez, `nothing_read` görselleri atar, çelişki durağı (dakika, sanatçı, şarkı, tür) önbelleği korur ve görsel kaldırılınca yeni istek olmadan 3. adıma geçer, HEIC'li `#N` numarası |
 | `tests/unit/upload-form.test.ts` | Kilit kuralı: tekrar hatası düzenlenebilir satırda, kilitli alana düşen hata form düzeyinde |
 | `tests/integration/image-read.test.ts` | Çekirdek: sınırlar, `read_busy`, çağrı başına bütçe (yedek 2, meşgul/iptal 0), olaylar (içerik yok), hata eşleme |
 | `tests/e2e/app.spec.ts` | Görsel okuma akışı (`page.route` ile hazır yanıtlar), kilitli satırın okunamayan yuvaya yazılan aynı adla açılmaması, önbellek (ikinci görsel tek yeni istek) ve sahte okuyucuyla gerçek rota |
