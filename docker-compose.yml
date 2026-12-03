@@ -15,6 +15,11 @@ services:
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      # Tanımsızsa varsayılan yedek; .env'de boş değer (GEMINI_FALLBACK_MODEL=) yedeği kapatır.
+      GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL-gemini-3.5-flash-lite}
+      GEMINI_DAILY_IMAGE_LIMIT: ${GEMINI_DAILY_IMAGE_LIMIT:-}
     ports:
       - "127.0.0.1:3000:3000"
     networks: [default, database]

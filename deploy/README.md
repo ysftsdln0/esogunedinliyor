@@ -34,9 +34,28 @@ openssl rand -hex 32
 | `KVKK_CONTROLLER_NAME`, `KVKK_CONTACT` | Aydınlatma metnindeki veri sorumlusu adı ve iletişim bilgisi. Her ikisi de dolduğunda yükleme açılabilir. |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify uygulamasının Client Credentials bilgileri. Yalnızca sunucu kullanır. Bunlar boşsa katalog eşleştirmesi ve kapak görselleri atlanır; sonradan eklenirse eski satırlar için `covers-backfill` aracını çalıştır (bkz. “Eski satırların kapakları”). |
 | `ADMIN_PASSWORD_HASH` | Aşağıdaki komutun ürettiği scrypt özeti. Boşsa panel girişi kapalıdır. |
+| `GEMINI_API_KEY` | Görsel okuma için Google Gemini API anahtarı (yalnızca sunucu kullanır). Boşsa görsel okuma kapalıdır ve öğrenci bilgilerini elle girer. Kurulum için aşağıdaki “Görsel okuma (Google Gemini)” listesine bak. |
+| `GEMINI_MODEL` | Boş bırak (`gemini-3.8-flash`) ya da başka bir model adı; yalnızca `a-z 0-9 . -` karakterleri kabul edilir. |
+| `GEMINI_FALLBACK_MODEL` | Birincil model 503, 429, süre aşımı ya da ağ hatası verince hemen denenen yedek model. Tanımsızsa `gemini-3.5-flash-lite`; `.env`'de boş değer (`GEMINI_FALLBACK_MODEL=`) yedeği kapatır. Birincil modelle aynıysa yok sayılır. |
+| `GEMINI_DAILY_IMAGE_LIMIT` | Tüm sitenin günlük görsel okuma bütçesi. Boşsa `10000`. Dolunca okuma kapanır, öğrenci elle girer. |
 | `MOCK_EXTERNAL`, `NOW_OVERRIDE` | Üretimde satırları kaldır veya boş bırak. Sahte dış servisler, kolay ALTCHA zorluğu ve sabit saat geliştirme ve E2E içindir. |
 
 Eski kurulumdan geliyorsan `.env` içindeki `TURNSTILE_SITE_KEY` ve `TURNSTILE_SECRET_KEY` satırlarını sil; artık okunmazlar.
+
+## Görsel okuma (Google Gemini)
+
+Öğrencinin seçtiği ekran görüntüsünü tarayıcı küçültüp JPEG'e çevirir (EXIF ve konum bilgisi atılır) ve `POST /api/gorsel-oku` ile bu sunucuya gönderir. Sunucu görseli Google Gemini API'nin durumsuz `generateContent` uç noktasına iletir, yanıtı şemayla doğrular, temizler ve yalnızca metni döner. Görsel diske, veritabanına veya günlüğe yazılmaz. Ayrıntılar: [`docs/gorsel-okuma.md`](../docs/gorsel-okuma.md).
+
+Sahip kontrol listesi:
+
+1. Faturalandırması açık bir Google Cloud projesi kullan. Ücretsiz katman koşulları kişisel veri gönderilmesini yasaklar; kod ücretsiz katmanı varsaymaz.
+2. Bir API anahtarı oluştur ve yalnızca Generative Language API ile sınırla; istersen sunucunun çıkış IP'siyle de sınırla.
+3. AI Studio → Logs: proje için günlük kaydını **kapat**. 2026-10-26 ve sonrasında oluşturulan projelerde varsayılan olarak açıktır ve kayıtlar 55 güne kadar tutulur. Günlükleri veya veri kümelerini Google ile paylaşma, Contributor Tier'a katılma.
+4. `.env` içine `GEMINI_API_KEY` (gerekirse `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_DAILY_IMAGE_LIMIT`) yaz ve `docker compose up -d --build` ile yeniden derle.
+   Sunucu günlüğünde `gemini_free_tier_key` görürsen anahtar faturalandırılmamış (ücretsiz katman) bir projeye aittir: anahtarı ücretli projeninkiyle değiştir.
+5. İsteğe bağlı: Google Cloud'da bütçe uyarısı kur.
+
+Sınırlar: görsel başına en fazla 900 KB (Nginx `client_max_body_size 1m` altında kaldığı için Nginx ayarı değişmez); IP (IPv6'da /64) başına dakikada 20 ve saatte 1000 görsel; süreç başına aynı anda 8 Gemini çağrısı (en fazla 20 sn sırada bekleme); görsel başına 45 sn süre (birincil model en fazla 20 sn, kalan süre yedek modelin; model başına tek deneme); sitenin günlük bütçesi `GEMINI_DAILY_IMAGE_LIMIT`. Her görsel bir POST'tur; beş görsellik okuma Nginx'in IP başına dakikada 120 POST sınırına rahatça sığar. Panel “Görsel okuma (Gemini)” satırında son 24 saatin başarılı okuma (`parse_ok`) ve hata (`parse_fail`) sayılarını gösterir; olaylarda yalnızca yanıtı veren model, yedeğin kullanılıp kullanılmadığı, süre ve neden kodu durur.
 
 ## Tarayıcı yalnızca bu sunucuyla konuşur
 
@@ -66,7 +85,7 @@ Ziyaretçinin tarayıcısı hiçbir üçüncü tarafa istek göndermez. CSP bunu
 - **Kapak indirme kuyruğu.** Kapak indirmeleri süreç genelinde tek bir kuyruktan geçer: tüm gönderimler toplamında aynı anda en fazla 4 indirme, sırada en fazla 500 kapak. Aynı sanatçı/şarkı için çalışan veya sırada bekleyen indirme varsa ikinci gönderim yenisini başlatmaz, onu bekler; sırası gelen kapak bu arada saklandıysa indirilmez. Sıra doluysa yeni kapak sıraya alınmaz, `cover_fetch_fail` olayı `reason: queue_full` ile yazılır ve kart kapaksız görünür; `covers-backfill` aracı bu eksikleri sonradan tamamlar. Sınır süreç başınadır ve üretim modeli tek `app` kopyasıdır (Compose’ta `replicas` veya `--scale app=N` kullanma). Kopya sayısı artırılırsa eşzamanlı indirme sınırı kopya sayısıyla çarpılır ve kopyalar arasında tekilleştirme olmaz; aynı kapağın ikinci yazımı veritabanında yok sayılır, kaçanları backfill tamamlar.
 - **POST hız sınırları.** İki katman vardır:
   - *Dış katman, Nginx.* Örnekteki ayar IP başına dakikada `120` POST (`burst=120 nodelay`) ve aynı anda `30` POST bağlantısıdır. Kampüs Wi-Fi’ı ve operatör CGNAT’ında yüzlerce öğrenci tek IP’yi paylaşır. Her gönderim iki POST kullanır (doğrulama kutusunun meydan okuması + gönderim), yani bu ayar bir IP’nin arkasından dakikada yaklaşık 60 gönderime izin verir. Eski `10r/m` (burst 10) ayarı aynı IP’nin arkasından aynı anda beşten fazla gönderim yapılınca `429` verirdi. Bu katman yalnızca kaba taşkın korumasıdır.
-  - *İç katman, uygulama.* Başarılı gönderim IP başına günde 1000; reddedilen deneme saatte 60; başarısız bot doğrulaması saatte 10 (bunlar veritabanında sayılır). Meydan okuma isteği IP başına dakikada 60’tır; bu sayaç süreç belleğinde tutulur, veritabanına yazmaz, süreç yeniden başlayınca sıfırlanır. Uygulama sınırları HTTP `429` değil, formda gösterilen `rate_limited` hatası döner. Veritabanı sayaçlı sınırlar panelde `rate_limited` olayı yazar, meydan okuma sınırı olay yazmaz.
+  - *İç katman, uygulama.* Başarılı gönderim IP başına günde 1000; reddedilen deneme saatte 60; başarısız bot doğrulaması saatte 10; görsel okuma saatte 1000 (bunlar veritabanında sayılır). Meydan okuma isteği IP başına dakikada 60’tır; bu sayaç süreç belleğinde tutulur, veritabanına yazmaz, süreç yeniden başlayınca sıfırlanır. Uygulama sınırları HTTP `429` değil, formda gösterilen `rate_limited` hatası döner. Veritabanı sayaçlı sınırlar panelde `rate_limited` olayı yazar, meydan okuma sınırı olay yazmaz.
   - *İzleme.* Nginx `429`’larını açılış günü düzenli kontrol et. Erişim günlüğünde dördüncü alan durum kodudur: `awk '$4 == 429' /var/log/nginx/wrapped.access.log | wc -l`. Kampüs saatlerinde gerçek kullanıcılar `429` alıyorsa `rate` ve `burst` değerini artır, `sudo nginx -t && sudo systemctl reload nginx` ile yeniden yükle.
 
 Panel parolasını gizli istemde iki kez yaz. Docker seçeneği, araç imajındaki aynı `admin:hash` betiğini çalıştırır. Komutu kullanmadan önce tablodaki zorunlu `.env` değerlerini doldur.
@@ -94,7 +113,7 @@ curl -fsS http://127.0.0.1:3000/api/health
 3. `deploy/nginx.conf.example` dosyasını HTTP bağlamında bir kez yüklenen bir konuma kopyala. Örneğin `/etc/nginx/conf.d/wrapped.conf` veya Debian’da `sites-enabled` üzerinden `/etc/nginx/sites-available/wrapped`. Örnek hostname ve sertifika yollarını değiştir. Geçici HTTP bloğunu kaldır. `sudo nginx -t && sudo systemctl reload nginx` çalıştır.
 4. `sudo certbot renew --dry-run` ile yenilemeyi dene. Sertifika yenilendiğinde Nginx’i yeniden yükleyen bir Certbot deploy hook’u kullan. Siteyi HTTPS üzerinden aç. Yönetim paneli `https://<alan-adı>/panel` adresindedir.
 
-Nginx, HTTP’yi HTTPS’ye yönlendirir ve sertifika yenilemesi için ACME yolunu HTTP üzerinden sunar. Ekran görüntüleri sunucuya hiç gelmez: tarayıcıda okunur (OCR dosyaları `public/ocr/` altından aynı origin’den sunulur, CDN kullanılmaz) ve sunucuya yalnızca formda onaylanan metin gönderilir. Bu yüzden Nginx’in gövde sınırı `1m`, uygulamanın Server Action gövde sınırı `100kb`’dır; `/yukle` için ayrı zaman aşımı veya tamponlama ayarı gerekmez. Yanıtlar akış halinde iletilir. `/_next/static/` dosyaları Next’in bir yıllık `immutable` başlığını taşır. POST istekleri IP başına hız ve eşzamanlı bağlantı sınırına tabidir.
+Nginx, HTTP’yi HTTPS’ye yönlendirir ve sertifika yenilemesi için ACME yolunu HTTP üzerinden sunar. Ekran görüntüleri tarayıcıda en fazla 900 KB'lık JPEG'e küçültülüp `/api/gorsel-oku` yoluna gönderilir; Server Action gövdeleri yalnızca form metnidir. Bu yüzden Nginx’in gövde sınırı `1m`, uygulamanın Server Action gövde sınırı `100kb`’dır; Nginx'te değişiklik gerekmez. Görsel okuması en fazla ~45 sn sürer (sıra beklemesiyle ~65 sn) ve örnekteki `proxy_read_timeout 90s` değerinin altında kalır. Yanıtlar akış halinde iletilir. `/_next/static/` dosyaları Next’in bir yıllık `immutable` başlığını taşır. POST istekleri IP başına hız ve eşzamanlı bağlantı sınırına tabidir.
 
 Site erişim günlüğü yalnızca metot, sorgusuz URL yolu, zaman, durum, boyut ve süreyi kaydeder. `/sen/<token>` yolu `/sen/[redacted]` olarak yazılır. Erişim günlüğü IP kaydetmez. Hata günlüğü `crit` düzeyindedir ve Nginx’in standart hata biçimini kullanır. Bu siteye ait erişim ve hata günlüklerini logrotate ile günde bir döndürüp 7 gün tutmak uygun bir başlangıç ayarıdır.
 
