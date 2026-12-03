@@ -41,7 +41,8 @@ Görselden okuma akışı (sunucuda Google Gemini), kilit kuralı, sınırlar ve
    bkz. `deploy/README.md`.
 6. İsteğe bağlı: Google Cloud'da bütçe uyarısı kur.
 
-Anahtar boşsa görsel okuma kapalıdır ve öğrenci bilgilerini elle girer.
+Anahtar boşsa görsel okuma kapalıdır: 2. adım "Görsel okuma şu an kullanılamıyor" der ve gönderim yapılamaz.
+Elle giriş yoktur; yeni bir `entryMethod: "manual"` gönderimi sunucuda `manual_entry_closed` ile reddedilir.
 
 ## Faz 1 Kapsamı (Mevcut Sürüm)
 
@@ -66,7 +67,7 @@ Faz 1, tipli veri sözleşmesi (`src/lib/types.ts`) ve örnek veri seti (`src/da
 
 ## Faz 2 Yol Haritası (Planlanan)
 
-- **Görselden okuma ve elle giriş:** Wrapped ekran görüntüleri sunucumuzda Google Gemini API ile okunur (görsel saklanmaz) ya da öğrenci bilgileri elle girer; kalıcı olarak yalnızca onaylanan metin kaydedilir.
+- **Görselden okuma:** Wrapped ekran görüntüleri sunucumuzda Google Gemini API ile okunur (görsel saklanmaz); öğrenci yalnızca okunamayan alanları tamamlar. Elle giriş kapalıdır (eski `manual` kayıtlar panel istatistiğinde görünmeye devam eder). Kalıcı olarak yalnızca onaylanan metin kaydedilir.
 - **ESOGÜ öğrenci e-posta doğrulama:** Katılımı kampüs öğrencileriyle sınırlayan doğrulama akışı.
 - **Veritabanı ve kampüs agregasyonu:** Gerçek katılımların saklanması, anonimleştirilmiş toplu istatistiklerin hesaplanması ve canlı API entegrasyonu.
 - **Açılış kilidi (reveal gating):** Belirlenen açılış tarihine kadar hikâyeyi kilitleme ve açılışta herkese yayınlama.

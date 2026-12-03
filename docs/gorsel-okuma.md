@@ -1,7 +1,9 @@
 # Görselden okuma (sunucuda Google Gemini)
 
-Öğrencinin seçtiği Wrapped ekran görüntüleri sunucumuzda Google Gemini API ile okunur. Okuma
-kullanılamazsa ya da başarısız olursa öğrenci bilgilerini elle girer ("Elle gireceğim").
+Öğrencinin seçtiği Wrapped ekran görüntüleri sunucumuzda Google Gemini API ile okunur. Elle giriş
+kapalıdır: okuma kullanılamazsa ya da başarısız olursa öğrenci yeniden dener ya da farklı görsel seçer.
+Eski istemciden gelen `entryMethod: "manual"` gönderimi `manual_entry_closed` ile reddedilir; `manual`
+değeri yalnızca eski kayıtlar ve panel istatistiği için şemada kalır.
 Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kaldırıldı.
 
 ## Akış
@@ -46,14 +48,13 @@ Tarayıcıdaki eski OCR (Tesseract + Paddle, `src/lib/ocr/`, `public/ocr/`) kald
   boş olmayan her değer `confidence: "high"` taşır; `"low"` hiç üretilmez.
 - Öğrenci yalnızca okunamayanı doldurabilir: listenin içindeki okunamayan yuva, eksik dakika ya da
   tür, eksik şarkı sanatçısı ve listenin sonundaki eksik sıralar (`canAddListRows`).
-- Elle giriş tamamen düzenlenebilir kalır.
 - Belirsiz okuma kilitli tahmin değil, **boş yuva** olur: okunaksız, kısmen gizli, görsel kenarında
   kesik ya da "…"/"..." ile biten metin. Model bunu `legible: false` ile bildirir; temizleme ayrıca
   üç noktayla biten değeri boşaltır.
 - Kilit **hiçbir koşulda** açılmaz. Görselden okunan iki değer çakışırsa tekrar hatası düzenlenebilir
-  satıra (okunamayan yuva ya da elle eklenen satır; şarkıda düzenlenebilir alan) düşer, kilitli satıra
-  asla. Hata yine de kilitli alana düşerse (istemci ya da sunucu doğrulaması) form düzeyinde "Görselleri
-  değiştir ya da 2. adımda “Elle gireceğim”" mesajı gösterilir (`withLockedFieldErrorsAsFormError`). Temizleme
+  satıra (okunamayan yuva ya da öğrencinin sonradan eklediği satır; şarkıda düzenlenebilir alan) düşer, kilitli satıra
+  asla. Hata yine de kilitli alana düşerse (istemci ya da sunucu doğrulaması) form düzeyinde "“Görselleri
+  değiştir” ile farklı ekran görüntüleri seçip yeniden okut" mesajı gösterilir (`withLockedFieldErrorsAsFormError`). Temizleme
   gönderimin reddedeceği değerleri (çok uzun, anahtarı boş, tekrar eden) zaten boşalttığı için bu
   emniyet ağı pratikte devreye girmez.
 
@@ -118,10 +119,13 @@ kez `gemini_free_tier_key` kodu günlüğe yazılır (gövde ve anahtar yazılma
 `busy` → `read_busy`; `quota`, `config`, `daily_budget` → `read_unavailable`; `timeout`, `upstream`,
 `blocked`, `invalid_response` → `read_failed`. İstemci tarafında `invalid_image` ya da çözülemeyen görsel
 yalnız o görseli "Okunamadı" yapar; otomatik yeniden denemeler bittikten sonraki diğer hatalar tüm
-okumayı durdurur ve 2. adımda hata paneli gösterilir. `read_busy`, `read_failed` ve `rate_limited`
-için panelde "Tekrar dene" vardır.
+okumayı durdurur ve 2. adımda hata paneli gösterilir. `read_busy`, `read_failed`, `rate_limited` ve
+`read_unavailable` için panelde "Tekrar dene" vardır; her hatada "Farklı görsel seç" de vardır.
+`read_unavailable` panelinde ayrıca "Ana sayfaya dön" bağlantısı bulunur.
 
-Okuma kapalıysa (`GEMINI_API_KEY` boş) 2. adımda görsel seçici yoktur; yalnızca elle giriş vardır.
+Okuma kapalıysa (`GEMINI_API_KEY` boş ya da yapılandırma hatalı; hata günlüğe yazılır) 2. adımda
+görsel seçici yoktur: "Görsel okuma şu an kullanılamıyor. Biraz sonra tekrar dene." mesajı, "Tekrar
+dene" (sayfa verisini sunucudan yeniden ister) ve "Ana sayfaya dön" gösterilir. Elle giriş yoktur.
 
 ## Gizlilik
 
