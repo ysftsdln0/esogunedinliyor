@@ -223,6 +223,11 @@ describe("2026 card layouts", () => {
 });
 
 describe("guards that keep wrong values out", () => {
+  it("does not take a unit number without an explicit listening context", () => {
+    expect(parseWrappedOcr([{ lines: [line("Podcastlerde 12.345 dakika", 300)] }]).minutes).toBeNull();
+    expect(parseWrappedOcr([{ lines: [line("12.345 dakika", 300)] }]).minutes).toBeNull();
+  });
+
   it("drops artist-specific minutes even when the line has an explicit listening context", () => {
     expect(
       parseWrappedOcr([{ lines: [line("Bu sanatçıyla birlikte 1.234 dakika dinledin", 300)] }]).minutes,
@@ -243,5 +248,57 @@ describe("guards that keep wrong values out", () => {
       },
     ]);
     expect(draft.minutes?.value).toBe(48275);
+  });
+
+  it("stops the single-song card at the play-count label: it is never the artist", () => {
+    const draft = parseWrappedOcr([
+      {
+        ...PAGE,
+        lines: [
+          line("En Çok Dinlediğim Şarkı", 260, { x0: 220, x1: 700, height: 40 }),
+          line("Işıklı Sokak", 990, { x0: 240, x1: 690, height: 76 }),
+          line("Toplam Çalma Sayısı", 1090, { x0: 300, x1: 630, height: 40 }),
+          line("312", 1150, { x0: 400, x1: 520, height: 60 }),
+        ],
+      },
+    ]);
+    expect(draft.topTracks.map(({ title, artist }) => ({ title, artist }))).toEqual([
+      { title: "Işıklı Sokak", artist: null },
+    ]);
+  });
+
+  it("marks a single-artist card low when a second name line is nearly as tall", () => {
+    const page = (runnerUpHeight: number): OcrPage => ({
+      ...PAGE,
+      lines: [
+        line("En Çok Dinlediğim Sanatçı", 260, { x0: 200, x1: 720, height: 40 }),
+        line("Deniz Yıldızı", 1010, { x0: 250, x1: 680, height: 80 }),
+        line("Gölge Atölyesi", 1120, { x0: 250, x1: 680, height: runnerUpHeight }),
+        line("En sadık hayranlarının %1'indesin", 1260, { x0: 150, x1: 780, height: 34 }),
+      ],
+    });
+    const close = parseWrappedPage(page(70)).topArtists[0];
+    expect(close).toMatchObject({ value: "Deniz Yıldızı", confidence: "low" });
+    expect(close.source?.structuralLow).toBe(true);
+    const far = parseWrappedPage(page(40)).topArtists[0];
+    expect(far).toMatchObject({ value: "Deniz Yıldızı", confidence: "high" });
+    expect(far.source?.structuralLow).toBe(false);
+  });
+
+  it("empties an implausible name instead of showing it, and drops its crop", () => {
+    const draft = parseWrappedPage({
+      ...PAGE,
+      lines: [
+        line("My Top Artists", 300, { height: 40 }),
+        line("1 Deniz Yıldızı", 420),
+        line("2 a b c", 480),
+        line("3 Gölge Atölyesi", 540),
+      ],
+    });
+    expect(draft.topArtists.map((a) => [a.value, a.confidence, a.source === null])).toEqual([
+      ["Deniz Yıldızı", "high", false],
+      ["", "low", true],
+      ["Gölge Atölyesi", "high", false],
+    ]);
   });
 });

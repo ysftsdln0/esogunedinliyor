@@ -96,4 +96,16 @@ describe("song list with a cover column", () => {
     expect(parsed.topTracks[3].confidence).toBe("low");
     expect(parsed.topTracks[2].confidence).toBe("high");
   });
+
+  it("infers a row whose rank digit is unreadable from the row pitch, at low confidence with a digit re-read", () => {
+    // 3. sıranın rakamı okunamadı (küçük işaret); metin sütunu biraz kaymış (kapak kırıntısı yok)
+    const lines = [1, 2, 4, 5].flatMap((r) => [rankDigit(r), ...row(r)]);
+    lines.push(line("~", ROW(3) + 6, 62, 76, 10, 30), ...row(3, 240));
+    const parsed = parseWrappedPage(page(lines));
+    const third = parsed.topTracks[2];
+    expect([third.title, third.artist]).toEqual([TITLES[2], ARTISTS[2]]);
+    expect(third.titleSource?.structuralLow).toBe(true);
+    expect(third.confidence).toBe("low");
+    expect(parsed.rankChecks).toContainEqual(expect.objectContaining({ list: "tracks", index: 2, rank: 3 }));
+  });
 });
