@@ -21,7 +21,8 @@ import type { FieldConfidence } from "./types";
  *    kırpmada) taban harfi yüksek güvenle alınır. Diğer her durumda değer düşük güvenlidir.
  * 4. Diğer çelişkiler: Türkçe harf içeren tarafın, yoksa Paddle'ın okuması alınır; düşük güven.
  * 5. Boşluk: motorlardan biri boşluk okuduysa ve o x konumundaki mürekkep aralığı kelime
- *    boyundaysa (≥ 0,22 × satır yüksekliği ve ≥ 1,8 × medyan harf arası) tutulur.
+ *    boyundaysa (≥ 0,22 × satır yüksekliği ve ≥ 1,8 × medyan harf arası) tutulur. Tek motorun okuduğu
+ *    boşluk pikselde doğrulanamazsa atılır ve değer düşük güvenlidir.
  * 6. "..." / "…" ile biten (kesilmiş) değer aynen bırakılır ve düşük güvenlidir.
  * 7. Çubuk glifleri (I, l, 1, |) iki motor uzlaşsa da pikselde ayırt edilemez (`barGlyphRisk`): yalnız
  *    çubuklardan oluşan en az iki karakterli belirteç ("II", "lll"), tek başına küçük "l" belirteci
@@ -1255,6 +1256,9 @@ export function mergeLineReadings(reading: LineReading): MergedLine {
       low = true;
       notes.push(`space-rejected-both@${i}`);
     } else {
+      // Tek motorun okuduğu boşluk pikselde görülmedi: diğer motorun harf kutusu gerçek aralığı örtebilir
+      // ("su ra" → Tesseract "sura", "r" kutusu aralığı kapsıyor, ölçülen aralık 0). Değer düşük güvenlidir
+      low = true;
       notes.push(`space-rejected@${i}`);
     }
   }
