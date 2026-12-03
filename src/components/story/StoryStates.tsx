@@ -7,6 +7,7 @@ import { StaleDeployNotice } from "@/components/StaleDeployNotice";
 import { CardShell } from "@/components/story/primitives";
 import { Iridescence } from "@/components/wrapped/Iridescence";
 import { SITE } from "@/config/site";
+import { STALE_DEPLOY_RELOAD_HINT } from "@/lib/stale-deploy";
 
 type CloseProps = { onClose?: () => void };
 
@@ -130,7 +131,9 @@ export function StoryError({ message, staleDeploy = false, onRetry, onClose }: S
           <p className="text-[3.8cqw] font-medium text-salmon/80">Yeni sürüm</p>
           <h1 className="headline-x mt-[2cqw] text-[10cqw]">Site güncellendi</h1>
 
+          {/* Başlık "Site güncellendi" der; uyarı yalnız yönergeyi söyler (iki kez okunmaz). */}
           <StaleDeployNotice
+            message={STALE_DEPLOY_RELOAD_HINT}
             className="mt-[6cqw] flex flex-1 flex-col border-t border-salmon/25 pt-[5cqw]"
             messageClassName="max-w-[82cqw] text-[4.8cqw] font-medium leading-snug"
             buttonClassName={`${STORY_PRIMARY_BUTTON} mt-auto`}
@@ -145,7 +148,6 @@ export function StoryError({ message, staleDeploy = false, onRetry, onClose }: S
       </CardShell>
     );
   }
-
 
   return (
     <CardShell
