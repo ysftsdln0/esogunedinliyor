@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  acceptTrack, artistPartsNorm, baseTrackTitle, findCatalogTrack, hasTrailingEllipsis, sameTitleNumbers,
+  acceptTrack, artistPartsNorm, baseTrackTitle, findCatalogTrack, hasTrailingEllipsis, sameSpacelessTitle, sameTitleNumbers,
   stripTrailingEllipsis, trackMatchRank, trigramSimilarity, type TrackSearcher,
 } from "../../src/server/canonical";
 import { normalizeName } from "../../src/server/normalize";
@@ -144,6 +144,14 @@ describe("acceptTrack", () => {
       expect(accepts("Hikaye II", "Artist", track("Hikaye II", ["Artist"]))).toBe(true);
       expect(accepts("hikaye ii", "Artist", track("Hikaye II", ["Artist"]))).toBe(true);
     });
+
+    it("does not let a roman numeral glued to the previous word veto an otherwise identical title", () => {
+      expect(accepts("Uzun HikayeII", "Artist", track("Uzun Hikaye II", ["Artist"]))).toBe(true);
+      expect(accepts("Uzun Hikaye II", "Artist", track("Uzun HikayeII", ["Artist"]))).toBe(true);
+      expect(accepts("Uzun HikayeII", "Artist", track("Uzun Hikaye II - Live", ["Artist"]))).toBe(true);
+      expect(accepts("Uzun HikayeII", "Artist", track("Uzun Hikaye III", ["Artist"]))).toBe(false);
+      expect(accepts("Uzun Hikaye II", "Artist", track("Uzun HikayeIII", ["Artist"]))).toBe(false);
+    });
   });
 
   describe("sameTitleNumbers", () => {
@@ -177,6 +185,20 @@ describe("acceptTrack", () => {
       expect(same("Gece 3", "Gece 30")).toBe(false);
       // Ondalık ayraç binlik değildir: `1.5` iki sayıdır.
       expect(same("Sürüm 1.5", "Sürüm 15")).toBe(false);
+    });
+
+    it("compares spaceless titles by their digits, letting only a glued roman numeral slide", () => {
+      const spaceless = (a: string, b: string) => sameSpacelessTitle(normalizeName(a), normalizeName(b));
+      expect(spaceless("Uzun HikayeII", "Uzun Hikaye II")).toBe(true);
+      expect(spaceless("Uzun Hikaye II", "Uzun HikayeII")).toBe(true);
+      expect(spaceless("Bolum1", "Bölüm 1")).toBe(true);
+      expect(spaceless("Gece 03", "Gece 3")).toBe(true);
+      expect(spaceless("Hikaye II", "Hikaye III")).toBe(false);
+      expect(spaceless("Gece 1.05", "Gece 10.5")).toBe(false);
+      // Sözcüğe gömülü rakam yine sayılır: yalnızca Roma rakamı yapışıklıkla kaybolabilir.
+      expect(spaceless("SIKINTILI1ŞEY", "SIKINTILI 1 ŞEY")).toBe(false);
+      // İki tarafta da Roma rakamı varsa aynı olmalı (`xvi i` → 16, `x v ii` → 2).
+      expect(spaceless("Seri XVI I", "Seri X V II")).toBe(false);
     });
 
     it("does not read ordinary words as roman numerals", () => {

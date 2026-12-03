@@ -179,6 +179,9 @@ describe("submit happy path", () => {
     expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum 1")).toBe(bolum1.id);
     expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum1")).toBe(bolum1.id);
     expect(await findLocalTrack(db, artist.id, "uzun hikaye ii")).toBe(hikaye2.id);
+    // Sözcüğe yapışık Roma rakamı (`HikayeII`) aynı satırdır; farklı sayı değildir.
+    expect(await findLocalTrack(db, artist.id, "uzun hikayeii")).toBe(hikaye2.id);
+    expect(await findLocalTrack(db, artist.id, "uzun hikayeiii")).toBeNull();
 
     await submitOk({
       topArtists: ["Senfoni Grubu"],

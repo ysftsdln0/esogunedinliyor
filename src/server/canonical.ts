@@ -58,7 +58,7 @@ export async function findLocalArtist(db: ReadDb, norm: string): Promise<string 
 /**
  * Aynı sanatçının yerel şarkısı: trigram ≥ eşik olanlar arasında, sayı
  * belirteçleri (`sameTitleNumbers`) aynı olan en benzeri; yoksa boşluklar
- * atılınca aynı olan (sayıları yine aynı olmalı). Yalnızca sayısı farklı
+ * atılınca aynı olan (`sameSpacelessTitle`: rakamları yine aynı olmalı). Yalnızca sayısı farklı
  * başlıklar (`Bölüm 1` ↔ `Bölüm 2`, `Hikaye II` ↔ `Hikaye III`) benzerlik eşiği
  * aşsa da ayrı şarkıdır; aynı satıra düşerlerse istatistik ve kapak karışır.
  */
@@ -80,7 +80,7 @@ export async function findLocalTrack(db: ReadDb, artistId: string, titleNorm: st
       .from(tracks)
       .where(and(eq(tracks.artistId, artistId), sql`${storedKey} = ${spacelessKey(titleNorm)}`))
       .orderBy(sql`${tracks.titleNorm} <> ${titleNorm}, ${tracks.id}`);
-    return spaceless.find((candidate) => sameTitleNumbers(candidate.titleNorm, titleNorm))?.id ?? null;
+    return spaceless.find((candidate) => sameSpacelessTitle(candidate.titleNorm, titleNorm))?.id ?? null;
   });
 }
 
@@ -129,18 +129,27 @@ function spacelessKey(norm: string): string {
   return norm.replaceAll(" ", "").replace(LEADING_ZEROS, "");
 }
 
+/** Başlıktaki tek sayı belirteci: kanonik değeri ve Roma rakamından mı geldiği. */
+interface NumberToken {
+  value: string;
+  roman: boolean;
+}
+
 /**
  * Normalize başlığın sayı belirteçleri, sıralı: rakam dizileri binlik ayraçsız
  * (`10 000` → `10000`) ve baştaki sıfırlar atılmış (`03` → `3`) hâlde; bağımsız
  * Roma rakamları (`ROMAN_NUMERAL`) değerine çevrilir (`ii` → `2`).
  * `yalnizlik 2` → `["2"]`, `yalnizlik2` → `["2"]`; `sikintili1sey` → `[]` (sözcüğün parçası).
  */
-function numberTokens(norm: string): string[] {
+function numberTokens(norm: string): NumberToken[] {
   const grouped = canonicalNumbers(norm);
-  const digits = grouped.match(DIGIT_RUN) ?? [];
-  const romans = grouped.split(" ").filter((word) => ROMAN_NUMERAL.test(word)).map((word) => String(romanValue(word)));
-  return [...digits, ...romans].sort();
+  const digits = (grouped.match(DIGIT_RUN) ?? []).map((value) => ({ value, roman: false }));
+  const romans = grouped.split(" ").filter((word) => ROMAN_NUMERAL.test(word))
+    .map((word) => ({ value: String(romanValue(word)), roman: true }));
+  return [...digits, ...romans].sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
 }
+
+const tokenValues = (tokens: readonly NumberToken[]) => tokens.map(({ value }) => value).join(" ");
 
 /**
  * İki normalize başlığın sayı belirteçleri (`numberTokens`) aynı mı. Yerel
@@ -149,7 +158,24 @@ function numberTokens(norm: string): string[] {
  * `10000 Hours`, `Gece 03` ↔ `Gece 3` ve `Hikaye II` ↔ `Hikaye 2` aynı.
  */
 export function sameTitleNumbers(a: string, b: string): boolean {
-  return numberTokens(a).join(" ") === numberTokens(b).join(" ");
+  return tokenValues(numberTokens(a)) === tokenValues(numberTokens(b));
+}
+
+/**
+ * Boşluksuz anahtarları (`spacelessKey`) aynı iki başlık aynı şarkı mı. Rakam
+ * belirteçleri yine aynı olmalı (`gece 1 05` ↔ `gece 10 5` farklı). Roma rakamı
+ * yalnızca bağımsız sözcükken sayılır; anahtarlar aynıyken bir tarafta hiç Roma
+ * rakamı yoksa aynı harfler orada sözcüğe yapışıktır (`uzun hikayeii` ↔ `uzun
+ * hikaye ii`) ve eşleşmeyi engellemez. İki tarafta da varsa aynı olmalı.
+ */
+export function sameSpacelessTitle(a: string, b: string): boolean {
+  if (spacelessKey(a) !== spacelessKey(b)) return false;
+  const left = numberTokens(a);
+  const right = numberTokens(b);
+  const digits = (tokens: readonly NumberToken[]) => tokenValues(tokens.filter(({ roman }) => !roman));
+  const romans = (tokens: readonly NumberToken[]) => tokenValues(tokens.filter(({ roman }) => roman));
+  if (digits(left) !== digits(right)) return false;
+  return romans(left) === romans(right) || romans(left) === "" || romans(right) === "";
 }
 
 export interface ArtistPlan {
@@ -293,7 +319,8 @@ function isUntypedVariant(userTitle: string, spotifyTitle: string): boolean {
  * - 2: tamamı u'ya yakın (`close` ≥ eşik);
  * - 3: çekirdeği u'ya yakın;
  * - 4: yalnızca kısaltma (`...`/`…`) önek kuralı tutuyor.
- * 0–3'te karşılaştırılan ad ile u'nun sayı belirteçleri (`numberTokens`) aynı olmalı.
+ * 0–3'te karşılaştırılan ad ile u'nun sayı belirteçleri (`numberTokens`) aynı olmalı;
+ * 0–1'de sözcüğe yapışık Roma rakamı engel değildir (`sameSpacelessTitle`).
  *
  * `artistTier`:
  * - 0: kullanıcı tarafındaki bir sanatçı Spotify'ın birincil sanatçısına veya
@@ -311,12 +338,10 @@ function titleTier(query: TrackQuery, title: string): TrackMatchRank["titleTier"
   const full = normalizeName(title);
   const core = normalizeName(baseTrackTitle(title));
   // Yalnızca sayısı farklı adlar (`Yalnızlık 1` ↔ `Yalnızlık 2`) yakın sayılsa da aynı şarkı değildir.
-  const fullNumbers = sameTitleNumbers(user, full);
-  const coreNumbers = sameTitleNumbers(user, core);
-  if (spacelessKey(user) === spacelessKey(full) && fullNumbers) return 0;
-  if (spacelessKey(user) === spacelessKey(core) && coreNumbers) return 1;
-  if (similar(user, full) && fullNumbers) return 2;
-  if (similar(user, core) && coreNumbers) return 3;
+  if (sameSpacelessTitle(user, full)) return 0;
+  if (sameSpacelessTitle(user, core)) return 1;
+  if (similar(user, full) && sameTitleNumbers(user, full)) return 2;
+  if (similar(user, core) && sameTitleNumbers(user, core)) return 3;
   if (ellipsisPrefixMatches(query.title, full)) return 4;
   return null;
 }
