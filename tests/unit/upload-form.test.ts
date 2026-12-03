@@ -426,6 +426,17 @@ describe("validateUploadForm — OCR empty (unread) rank slots", () => {
     });
   });
 
+  it("does not offer removal for a lone unread artist row", () => {
+    const lone = sampleDraft({ topArtists: [{ value: "", confidence: "low" }] });
+    const res = validateUploadForm(
+      baseForm({ entryMethod: "ocr", ocrDraft: lone, ...untouchedRows(lone) }),
+      VALID_FACULTIES,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error.fieldErrors?.["topArtists.0"]).toBe(UNREAD_GAP_ERROR);
+  });
+
   it("keeps ranks intact when unread rows are filled and counts each filled field once", () => {
     const res = validateUploadForm(
       ocrForm({
