@@ -54,7 +54,43 @@ const LANG_DIR = resolve(process.cwd(), "public", "ocr", "lang");
  * Belgelenmiş sınırlar: tam vaka anahtarı (aile + yazı tipi + boy + satır + kalan kelime). Bulanık eşleme yok.
  * Her biri docs/ocr.md "Bilinen sınırlar" bölümünde gerekçesiyle listelenir.
  */
-const DOCUMENTED_LIMITS: ReadonlySet<string> = new Set<string>([]);
+const DOCUMENTED_LIMITS: ReadonlySet<string> = new Set<string>([
+  // Açılı ayraç ⟨⟩: iki motor da yay ayraç "()" okur (simge ikamesi)
+  'P3 Helvetica 56 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Helvetica 56 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Helvetica 40 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Helvetica 40 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Arial 56 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Arial 56 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Arial 40 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Arial 40 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Georgia 56 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Georgia 56 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Georgia 40 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Georgia 40 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Futura 56 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Futura 56 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Futura 40 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Futura 40 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Avenir Next 40 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Verdana 40 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Times 40 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Times 40 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Gill Sans 56 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Gill Sans 56 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Gill Sans 40 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Gill Sans 40 p1.7 "nuvo ⟨ek⟩" kept "nuvo"',
+  'P3 Trebuchet MS 56 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  'P3 Trebuchet MS 40 p1.7 "nuvo ⟨ek⟩" kept "⟨ek⟩"',
+  // Georgia "¥": iki motor da "Y" okur (simge ikamesi)
+  'P3 Georgia 56 p1.7 "rimo ¥" kept "rimo"',
+  'P3 Georgia 40 p1.7 "rimo ¥" kept "rimo"',
+  // Avenir Next kıvrık tırnak ‘’: iki motor da düz "'" okur
+  'P3 Avenir Next 56 p1.7 "‘ek’ vona" kept "vona"',
+  'P3 Avenir Next 40 p1.7 "vona ‘ek’" kept "‘ek’"',
+  // Verdana 56 "†": iki motor da "t" okur
+  'P3 Verdana 56 p1.7 "sumo †" kept "sumo"',
+]);
 
 function escapeHtml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
