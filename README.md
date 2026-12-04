@@ -2,7 +2,7 @@
 
 Eskişehir Osmangazi Üniversitesi öğrencileri için kampüs geneli yıllık müzik özeti. Öğrencilerin yıl sonu dinleme özetlerini bir araya getirerek kampüsün en çok dinlenen sanatçılarını, şarkılarını, tür dağılımını, fakülteler arası kapışmayı ve niş köşeyi tam ekran hikâye formatında sunar.
 
-> **Not:** Spotify ile bağlantılı değildir.
+> **Not:** Spotify, YouTube veya Apple ile bağlantılı değildir.
 
 ## Kurulum ve Çalıştırma
 

@@ -14,7 +14,7 @@ export const SITE = {
   /** Bağlantı kartı (WhatsApp, X) açıklaması: iki satırda bitecek kadar kısa. */
   shareDescription:
     "Eskişehir Osmangazi’nin müzik yılı tek hikâyede: en çok dinlenenler ve fakülte kapışması.",
-  disclaimer: "Spotify ile bağlantılı değildir.",
+  disclaimer: "Spotify, YouTube veya Apple ile bağlantılı değildir.",
   creator: {
     name: "Yusuf Efe Taşdelen",
     url: "https://www.linkedin.com/in/yusuf-efe-tasdelen-725322225/",
@@ -23,6 +23,17 @@ export const SITE = {
 
 /** Kampüs hikâyesinin herkese açılacağı an (Europe/Istanbul). */
 export const REVEAL_AT = "2026-12-12T20:00:00+03:00";
+
+/**
+ * Katılımcı sayısına yalnız kamuya görünen yerde eklenir. Sunucu hesapları, grup
+ * eşikleri, boş durum kontrolleri ve yönetim paneli gerçek sayıyla çalışır.
+ */
+export const PARTICIPANT_DISPLAY_OFFSET = 250;
+
+/** Kamuya gösterilecek katılımcı sayısı; yalnız sayının çizildiği yerde çağrılır. */
+export function displayParticipants(real: number): number {
+  return real + PARTICIPANT_DISPLAY_OFFSET;
+}
 
 /** Bir hikâye kartının ekranda kalma süresi. */
 export const STORY_CARD_DURATION_MS = 6000;

@@ -13,6 +13,7 @@ import {
 import { CardShell, MaskLine, WrappedHeading } from "@/components/story/primitives";
 import { Iridescence } from "@/components/wrapped/Iridescence";
 import { TradingCard } from "@/components/wrapped/TradingCard";
+import { displayParticipants } from "@/config/site";
 import { fitSize } from "@/lib/fit";
 import {
   describeShare,
@@ -48,7 +49,8 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
       imageUrl: t.imageUrl,
     })),
   ].slice(0, 5);
-  const count = formatNumber(campus.participants);
+  const participantCount = displayParticipants(campus.participants);
+  const count = formatNumber(participantCount);
   const minutesLabel = `${formatNumber(campus.totalMinutes)} dk`;
   const yearsLabel = `${formatYears(years)} yıl`;
   // İki sütun yan yana; uzun dakika sayısı komşu sütuna taşmasın.
@@ -77,7 +79,7 @@ export function ParticipationCard({ campus }: { campus: CampusStats }) {
           <MaskLine className="headline-x text-[8.5cqw]">Bu yıl</MaskLine>
           <m.div variants={scaleIn} className="shrink-0">
             <CountUp
-              value={campus.participants}
+              value={participantCount}
               duration={1}
               delay={0.08}
               className="headline-x block leading-[0.98]! tabular-nums"

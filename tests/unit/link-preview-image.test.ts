@@ -41,6 +41,12 @@ describe("link preview image", () => {
     expect(url.origin).toBe(SITE.url);
   });
 
+  it("disclaims affiliation with all three music services, in the README too", () => {
+    expect(SITE.disclaimer).toBe("Spotify, YouTube veya Apple ile bağlantılı değildir.");
+    const readme = readFileSync(fileURLToPath(new URL("../../README.md", import.meta.url)), "utf8");
+    expect(readme).toContain(`> **Not:** ${SITE.disclaimer}`);
+  });
+
   it("keeps the share description short enough for a two-line card", () => {
     expect(SITE.shareDescription.length).toBeLessThanOrEqual(100);
   });

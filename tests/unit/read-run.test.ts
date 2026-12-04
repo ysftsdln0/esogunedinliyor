@@ -253,7 +253,7 @@ describe("read run: cache", () => {
     if (first.outcome.kind !== "review") return;
     expect([...cache.keys()]).toEqual(["img-1"]);
     expect(first.statuses.get("img-2")).toBe("unreadable");
-    expect(first.outcome.unreadableNotices).toEqual(["#2 (bos.jpg) — Wrapped kartı algılanamadı"]);
+    expect(first.outcome.unreadableNotices).toEqual(["#2 (bos.jpg) — Wrapped / Recap / Replay kartı algılanamadı"]);
 
     // 3. adımdan dönüş: okunabilir sayfa önbellekten, boş görsel yeniden gönderilir.
     const second = await run(images, cache, deps);
