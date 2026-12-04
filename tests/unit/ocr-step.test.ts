@@ -73,6 +73,14 @@ describe("OcrStep without manual entry", () => {
     expect(html).toContain("YouTube Music Recap ya da Apple Music Replay özetini aç");
   });
 
+  it("scopes the four-field summary card to Spotify and states what YouTube Music / Apple Music users must send", () => {
+    const html = render();
+    expect(html).toContain("Spotify özet kartında dördü de vardır.");
+    expect(html).not.toMatch(/(?<!Spotify )Özet kartında dördü de vardır/);
+    expect(html).toContain("Özette tür yoksa top tür boş kalır; yine de gönderebilirsin.");
+    expect(html).toContain("Sanatçılar ve dinleme dakikası zorunlu: ikisi tek kartta yoksa ilgili kartları birlikte seç.");
+  });
+
   it("offers only retry and a different image after a cancelled read", () => {
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "kart.jpg", { type: "image/jpeg" });
     const html = render({

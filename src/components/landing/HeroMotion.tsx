@@ -105,7 +105,7 @@ export function HeroStage({ demoBadge, uploadCta, uploadNote }: HeroStageProps) 
         >
           Built by {SITE.creator.name}
         </a>
-        <span className="justify-self-end">{SITE.disclaimer}</span>
+        <span className="justify-self-end text-right">{SITE.disclaimer}</span>
       </div>
     </section>
   );

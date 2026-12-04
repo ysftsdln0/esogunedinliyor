@@ -107,8 +107,8 @@ export function WrappedCardExamples() {
         </ul>
         <p className="mt-2 text-xs leading-relaxed text-cream/80">
           Kampüs istatistikleri bu dördünden hesaplanır; biri eksik gelirse
-          sıralamalara katkın eksik kalır. Özet kartında dördü de vardır. Ayrı
-          kart yüklüyorsan hepsini birlikte seç.
+          sıralamalara katkın eksik kalır. Spotify özet kartında dördü de vardır.
+          Ayrı kart yüklüyorsan hepsini birlikte seç.
         </p>
       </div>
 
@@ -152,7 +152,8 @@ export function WrappedCardExamples() {
           YouTube Music Recap ya da Apple Music Replay özetini aç; en çok
           dinlediğin sanatçıların, şarkıların ve dinleme dakikanın göründüğü
           özet kartının ekran görüntüsünü yükle. Özette tür yoksa top tür boş
-          kalır.
+          kalır; yine de gönderebilirsin. Sanatçılar ve dinleme dakikası
+          zorunlu: ikisi tek kartta yoksa ilgili kartları birlikte seç.
         </p>
       </div>
 

@@ -391,7 +391,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     // YouTube Music / Apple Music kullananlar için kısa not.
     const otherServices = guide.getByTestId("other-services-note");
     await expect(otherServices).toContainText("YouTube Music Recap ya da Apple Music Replay özetini aç");
-    await expect(otherServices).toContainText("Özette tür yoksa top tür boş kalır.");
+    await expect(otherServices).toContainText("Özette tür yoksa top tür boş kalır; yine de gönderebilirsin.");
+    await expect(otherServices).toContainText("Sanatçılar ve dinleme dakikası zorunlu");
+    await expect(guide.getByTestId("wrapped-required-fields")).toContainText("Spotify özet kartında dördü de vardır.");
     // Elle giriş kapalı: ilk ekranda ne düğme ne de metin elle girişe çağırır.
     await expectNoManualEntry(page);
     await readMockSummary(page);
