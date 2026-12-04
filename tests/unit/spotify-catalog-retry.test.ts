@@ -36,17 +36,17 @@ describe("spotify catalog retries (re-match only)", () => {
     expect(sleep.mock.calls).toEqual([[7_000]]);
   });
 
-  it("caps a long Retry-After and backs off exponentially on 5xx and network errors", async () => {
+  it("backs off exponentially on 5xx and network errors", async () => {
     const sleep = vi.fn(async () => {});
     const fetchImpl = scriptedFetch([
-      () => new Response(null, { status: 429, headers: { "Retry-After": "3600" } }),
+      () => new Response(null, { status: 503 }),
       () => { throw new TypeError("fetch failed"); },
       () => new Response(null, { status: 503 }),
       () => Response.json(ARTIST_BODY),
     ]);
     const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, retry: retryOptions(sleep) });
     expect(await catalog.searchArtist("Tarkan")).toMatchObject({ status: "found" });
-    expect(sleep.mock.calls).toEqual([[30_000], [2_000], [4_000]]);
+    expect(sleep.mock.calls).toEqual([[1_000], [2_000], [4_000]]);
   });
 
   it("gives up as unavailable after the retry budget without throwing", async () => {
@@ -69,10 +69,24 @@ describe("spotify catalog retries (re-match only)", () => {
   it("sends only the searched name to Spotify, never the client secret in the URL", async () => {
     const fetchImpl = scriptedFetch([() => Response.json({ tracks: { items: [] } })]);
     const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "s3cret" }, { fetchImpl, retry: retryOptions(async () => {}) });
-    await catalog.searchTrack("Kuzu Kuzu", "Tarkan");
+    await catalog.searchTracks({ kind: "fielded", title: "Kuzu Kuzu", artist: "Tarkan" });
     const searchUrl = new URL(String(fetchImpl.mock.calls[1][0]));
     expect(searchUrl.searchParams.get("q")).toBe('track:"Kuzu Kuzu" artist:"Tarkan"');
     expect(searchUrl.href).not.toContain("s3cret");
+  });
+
+  it("retries the free-text track search the same way", async () => {
+    const sleep = vi.fn(async () => {});
+    const fetchImpl = scriptedFetch([
+      () => new Response(null, { status: 503 }),
+      () => Response.json({ tracks: { items: [{ id: "t1", name: "Kuzu Kuzu", artists: [{ name: "Tarkan" }] }] } }),
+    ]);
+    const catalog = createSpotifyCatalog({ clientId: "id", clientSecret: "secret" }, { fetchImpl, retry: retryOptions(sleep) });
+    expect(await catalog.searchTracks({ kind: "text", title: "Kuzu Kuzu", artist: "Tarkan" })).toMatchObject({
+      status: "found", item: [{ spotifyId: "t1" }],
+    });
+    expect(sleep.mock.calls).toEqual([[1_000]]);
+    expect(new URL(String(fetchImpl.mock.calls[2][0])).searchParams.get("q")).toBe("Kuzu Kuzu Tarkan");
   });
 
   it("parses Retry-After as seconds or an HTTP date", () => {
@@ -80,8 +94,17 @@ describe("spotify catalog retries (re-match only)", () => {
     expect(retryAfterMs("5", now)).toBe(5_000);
     expect(retryAfterMs("Sat, 05 Dec 2026 12:00:10 GMT", now)).toBe(10_000);
     expect(retryAfterMs("Sat, 05 Dec 2026 11:00:00 GMT", now)).toBe(0);
+    expect(retryAfterMs("Saturday, 05-Dec-26 12:00:20 GMT", now)).toBe(20_000);
     expect(retryAfterMs("soon", now)).toBeNull();
     expect(retryAfterMs(null, now)).toBeNull();
+  });
+
+  it("rejects Retry-After values that are neither whole seconds nor an HTTP date", () => {
+    const now = Date.parse("2026-12-05T12:00:00Z");
+    // `Date.parse` bunları bir tarih olarak okur; saniye/HTTP tarihi değildir.
+    for (const value of ["1.5", "-1", "+5", "2026-12-05T12:00:10Z", "12/05/2026", "Sat Dec  5 12:00:10 2026"]) {
+      expect(retryAfterMs(value, now), value).toBeNull();
+    }
   });
 });
 

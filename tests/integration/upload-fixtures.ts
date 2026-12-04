@@ -5,7 +5,7 @@ import { sha256 } from "../../src/server/crypto";
 import type { Db } from "../../src/server/db";
 import type { BotCheckVerifier } from "../../src/server/bot-check";
 import { submissions } from "../../src/server/schema";
-import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
+import { mockCatalog, type CatalogTrack, type MusicCatalog } from "../../src/server/spotify";
 import type { SubmitContext } from "../../src/server/upload";
 
 export const TEST_SECRET = "integration-secret-0123456789-abcdefgh";
@@ -70,7 +70,8 @@ export function submitInput(overrides: Record<string, unknown> = {}, seed = 0) {
 
 export const unavailableCatalogStub: MusicCatalog = {
   async searchArtist() { return { status: "unavailable" }; },
-  async searchTrack() { return { status: "unavailable" }; },
+  async searchTracks() { return { status: "unavailable" }; },
+  blockedUntil: () => null,
 };
 
 /**
@@ -85,3 +86,70 @@ export async function markLegacyManual(db: Db, cardToken: string) {
     .returning({ id: submissions.id });
   if (updated.length !== 1) throw new Error("legacy manual submission not found");
 }
+
+/**
+ * Wrapped görselinden okunan, eski kabul kuralının reddettiği iki gerçek satır:
+ * künye satırı (`A, B, C`) ve Spotify'da ` - …` ekiyle duran ad.
+ */
+export const WRAPPED_CREDIT_TRACKS = [
+  { title: "It's Up", artist: "Drake, Young Thug, 21 Savage" },
+  { title: "muamma", artist: "Lil Zey" },
+];
+
+/** Spotify'ın bu satırlar için gerçek yanıtı (market=TR, ilk sonuç); kapak adresleri izin listesine uyar. */
+const SPOTIFY_CREDIT_RESULTS: Record<string, CatalogTrack> = {
+  "It's Up": {
+    spotifyId: "sp-its-up",
+    title: "It's Up (feat. Young Thug & 21 Savage)",
+    primaryArtist: "Drake",
+    artists: ["Drake", "Young Thug", "21 Savage"],
+    imageUrl: "https://i.scdn.co/image/ab67616d0000b2731a2b3c4d5e6f708192a3b4c5",
+  },
+  muamma: {
+    spotifyId: "sp-muamma",
+    title: "muamma - ulubatlı",
+    primaryArtist: "Lil Zey",
+    artists: ["Lil Zey"],
+    imageUrl: "https://i.scdn.co/image/ab67616d0000b2732b3c4d5e6f708192a3b4c5d6",
+  },
+};
+
+/** Bu iki başlık için gerçek Spotify yanıtını, diğerleri için sahte kataloğu döndürür. */
+export const spotifyCreditCatalog: MusicCatalog = {
+  blockedUntil: () => null,
+  searchArtist: mockCatalog.searchArtist,
+  async searchTracks(search) {
+    const item = SPOTIFY_CREDIT_RESULTS[search.title];
+    return item ? { status: "found", item: [item] } : mockCatalog.searchTracks(search);
+  },
+};
+
+/**
+ * Üretimdeki gerçek satır: sanatçı bitişik yazılmış (`LilZey`). Spotify'ın alan
+ * süzgeçli araması (`track:"muamma" artist:"LilZey"`) hiç sonuç döndürmez; serbest
+ * metin araması (`muamma LilZey`) doğru şarkıyı ilk sırada verir.
+ */
+export const FALLBACK_TRACK = { title: "muamma", artist: "LilZey" };
+
+/** `FALLBACK_TRACK` için Spotify'ın gerçek davranışı; diğer satırlar sahte kataloğa düşer. */
+export const spotifyFallbackCatalog: MusicCatalog = {
+  blockedUntil: () => null,
+  searchArtist: mockCatalog.searchArtist,
+  async searchTracks(search) {
+    if (search.title !== FALLBACK_TRACK.title || search.artist !== FALLBACK_TRACK.artist) return mockCatalog.searchTracks(search);
+    if (search.kind === "fielded") return { status: "not_found" };
+    return {
+      status: "found",
+      item: [
+        SPOTIFY_CREDIT_RESULTS.muamma,
+        {
+          spotifyId: "sp-muamma-sagopa",
+          title: "Muamma",
+          primaryArtist: "Sagopa Kajmer",
+          artists: ["Sagopa Kajmer"],
+          imageUrl: "https://i.scdn.co/image/ab67616d0000b2733c4d5e6f708192a3b4c5d6e7",
+        },
+      ],
+    };
+  },
+};

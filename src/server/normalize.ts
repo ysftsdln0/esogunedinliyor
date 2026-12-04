@@ -1,1 +1,1 @@
-export { genreCanonicalKey, normalizeGenre, normalizeName } from "../lib/normalize";
+export { foldName, genreCanonicalKey, normalizeGenre, normalizeName } from "../lib/normalize";

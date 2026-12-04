@@ -3,8 +3,11 @@ import "server-only";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_LIST_ITEMS, type CoverPreviewResult } from "../lib/upload-contract";
-import { ExpiringLru, TrySemaphore } from "./bounded";
-import { acceptArtist, acceptTrack, findLocalArtist, findLocalTrack } from "./canonical";
+import { TrySemaphore } from "./bounded";
+import {
+  acceptArtist, findCatalogTrack, findLocalArtist, findLocalTrack,
+} from "./canonical";
+import { cachedCatalog, catalogCacheText, getCatalogLookupCache, type CatalogLookupCache } from "./catalog-cache";
 import { getKvkkController } from "./config";
 import {
   coverPath, createCoverQueue, findMissingCovers, runCoverJob,
@@ -19,7 +22,7 @@ import {
 } from "./preview-covers";
 import { consumeRateLimit, rateLimitSubject, type RateLimitCaps } from "./rate-limit";
 import { coverImages } from "./schema";
-import type { CatalogArtist, CatalogLookup, CatalogTrack, MusicCatalog } from "./spotify";
+import type { MusicCatalog } from "./spotify";
 import { nameSchema, waitAtMost } from "./upload";
 
 /**
@@ -42,8 +45,9 @@ import { nameSchema, waitAtMost } from "./upload";
  *   ve `/kapak/onizleme/<id>` döner. Gönderim bu önbelleği kullanmaz; satırı ve
  *   kalıcı kapağı her zamanki gibi kendisi yaratır.
  * - Şarkının sanatçısı için ayrıca sanatçı araması yapılmaz: şarkı araması sanatçı
- *   adıyla yapılır ve sonuç sanatçı benzerliğiyle doğrulanır. Bir istek en fazla 10
- *   ad (5 sanatçı + 5 şarkı) ve en fazla 10 Spotify araması demektir.
+ *   adıyla yapılır ve sonuç sanatçı benzerliğiyle doğrulanır (`findCatalogTrack`:
+ *   alan süzgeçli arama, kabul edilen aday yoksa serbest metin araması). Bir istek
+ *   en fazla 10 ad (5 sanatçı + 5 şarkı) ve en fazla 15 Spotify araması demektir.
  * - Bulunamadı, Spotify'a ulaşılamadı, süre doldu, sınır veya meşguliyet: `null`.
  *
  * Kaynak koruması:
@@ -51,9 +55,12 @@ import { nameSchema, waitAtMost } from "./upload";
  * - Saatlik bütçe: istek değil ad sayısı düşer (`RATE_LIMITS.cover_preview`).
  * - Süreç başına en fazla `COVER_PREVIEW_CONCURRENCY` önizleme aynı anda işlenir;
  *   dolunca istek beklemeden `null`'larla döner (bağlantı havuzu tükenmez).
- * - Spotify aramaları ~5 dk süreç içi LRU'da tutulur (bulunamadı dahil); aynı veya
- *   yarım yazılıp tekrarlanan adlar Spotify'a yeniden gitmez. Bütçeyi aşan arama
- *   arka planda biter ve sonucu yine LRU'ya yazılır.
+ * - Spotify aramaları 24 saat süreç içi önbellekte tutulur (bulunamadı dahil;
+ *   `getCatalogLookupCache`, gönderimle ortak); aynı veya yarım yazılıp tekrarlanan
+ *   adlar Spotify'a yeniden gitmez, gönderim de kontrol ekranında aranan adları
+ *   yeniden aramaz. Bütçeyi aşan arama arka planda biter ve sonucu yine önbelleğe
+ *   yazılır. Spotify engelliyse (`429`, bkz. `createSpotifyCatalog`) önbellekte
+ *   olmayan adlar ağa çıkmadan `null` kalır.
  * - Kapaklar ayrı, küçük bir kuyrukla indirilir (`PREVIEW_COVER_CONCURRENCY`,
  *   `PREVIEW_COVER_MAX_PENDING`); gönderimlerin kapak kuyruğunu doldurmaz. Kuyruk
  *   doluysa indirme atlanır, o sıra `null` kalır.
@@ -71,9 +78,6 @@ export const COVER_PREVIEW_CONCURRENCY = 4;
 /** Önizleme kapak kuyruğu: aynı anda en fazla 2 indirme, sırada en fazla 50 hedef. */
 export const PREVIEW_COVER_CONCURRENCY = 2;
 export const PREVIEW_COVER_MAX_PENDING = 50;
-/** Spotify arama sonuçlarının süreç içi önbellek ömrü ve boyutu. */
-export const CATALOG_LOOKUP_TTL_MS = 5 * 60_000;
-export const CATALOG_LOOKUP_MAX_ENTRIES = 5_000;
 
 export const coverPreviewSchema = z.object({
   artists: z.array(nameSchema).max(MAX_LIST_ITEMS),
@@ -82,73 +86,9 @@ export const coverPreviewSchema = z.object({
 
 export type CoverPreviewInput = z.output<typeof coverPreviewSchema>;
 
-/** Tek türün (sanatçı veya şarkı) aramaları: LRU + uçuştaki aramaların paylaşımı. */
-class CachedLookups<T> {
-  private readonly lru: ExpiringLru<CatalogLookup<T>>;
-  private readonly inFlight = new Map<string, Promise<CatalogLookup<T>>>();
-
-  constructor(options: { ttlMs: number; maxEntries: number; now?: () => number }) {
-    this.lru = new ExpiringLru(options);
-  }
-
-  get size(): number {
-    return this.lru.size;
-  }
-
-  lookup(key: string, run: () => Promise<CatalogLookup<T>>): Promise<CatalogLookup<T>> {
-    const hit = this.lru.get(key);
-    if (hit) return Promise.resolve(hit);
-    const pending = this.inFlight.get(key);
-    if (pending) return pending;
-    const promise = run()
-      .catch((): CatalogLookup<T> => ({ status: "unavailable" }))
-      .then((result) => {
-        this.inFlight.delete(key);
-        if (result.status !== "unavailable") this.lru.set(key, result);
-        return result;
-      });
-    this.inFlight.set(key, promise);
-    return promise;
-  }
-}
-
-/**
- * Spotify aramalarının süreç içi önbelleği (katalog verisi; kişisel veri değil).
- * Aynı anahtar için uçuştaki arama paylaşılır; sonuç (bulundu veya bulunamadı)
- * arama bitince, yanıt çoktan dönmüş olsa bile LRU'ya yazılır. `unavailable`
- * önbelleğe alınmaz (bir sonraki istek yeniden dener).
- */
-export class CatalogLookupCache {
-  private readonly artists: CachedLookups<CatalogArtist>;
-  private readonly tracks: CachedLookups<CatalogTrack>;
-
-  constructor(options: { ttlMs?: number; maxEntries?: number; now?: () => number } = {}) {
-    const lru = {
-      ttlMs: options.ttlMs ?? CATALOG_LOOKUP_TTL_MS,
-      maxEntries: options.maxEntries ?? CATALOG_LOOKUP_MAX_ENTRIES,
-      now: options.now,
-    };
-    this.artists = new CachedLookups(lru);
-    this.tracks = new CachedLookups(lru);
-  }
-
-  get size(): number {
-    return this.artists.size + this.tracks.size;
-  }
-
-  artist(norm: string, run: () => Promise<CatalogLookup<CatalogArtist>>): Promise<CatalogLookup<CatalogArtist>> {
-    return this.artists.lookup(norm, run);
-  }
-
-  track(titleNorm: string, artistNorm: string, run: () => Promise<CatalogLookup<CatalogTrack>>): Promise<CatalogLookup<CatalogTrack>> {
-    return this.tracks.lookup(`${titleNorm}\u0000${artistNorm}`, run);
-  }
-}
-
 const globalPreview = globalThis as typeof globalThis & {
   wrappedCoverPreviewSlots?: TrySemaphore;
   wrappedCoverPreviewQueue?: CoverQueue;
-  wrappedCatalogLookupCache?: CatalogLookupCache;
 };
 
 function previewSlots(): TrySemaphore {
@@ -163,11 +103,6 @@ export function getPreviewCoverQueue(): CoverQueue {
     maxPending: PREVIEW_COVER_MAX_PENDING,
   });
   return globalPreview.wrappedCoverPreviewQueue;
-}
-
-function catalogLookupCache(): CatalogLookupCache {
-  globalPreview.wrappedCatalogLookupCache ??= new CatalogLookupCache();
-  return globalPreview.wrappedCatalogLookupCache;
 }
 
 export interface CoverPreviewContext {
@@ -188,7 +123,7 @@ export interface CoverPreviewContext {
   burstLimiter?: TokenBucketLimiter;
   /** Varsayılan süreç geneli `COVER_PREVIEW_CONCURRENCY` semaforu. */
   slots?: TrySemaphore;
-  /** Varsayılan süreç geneli Spotify arama önbelleği. */
+  /** Varsayılan süreç geneli Spotify arama önbelleği (`getCatalogLookupCache`; gönderimle ortak). */
   lookupCache?: CatalogLookupCache;
 }
 
@@ -206,23 +141,36 @@ interface TrackRequest {
   artistNorm: string;
 }
 
-function trackKey(titleNorm: string, artistNorm: string): string {
-  return `${titleNorm}\u0000${artistNorm}`;
+/**
+ * Aynı sanatçı sayılma anahtarı: ortak Spotify önbelleğinin anahtarı
+ * (`catalogCacheText`). `normalizeName` aksanı attığından `Sam` ve `Şam` aynı
+ * norma düşer ama Spotify'da ayrı aranır; biri ötekinin kapağını almasın.
+ */
+function artistKey(name: string): string {
+  return catalogCacheText(name);
 }
 
-/** Farklı adlar (normalize); hız sınırında bunların sayısı düşer. */
+/**
+ * Aynı satır sayılma anahtarı: ham başlık ve sanatçı, ortak önbellekteki gibi
+ * yalnızca büyük/küçük harf ve boşluk farkı katlanarak (`catalogCacheText`).
+ * Kabul (`acceptTrack`) ham metne de bağlıdır (künyenin ayraçları, başlığın
+ * `...`/`…` ile kısaltılması); bunlar ve aksanlar anahtarda korunur.
+ */
+function trackKey(title: string, artist: string): string {
+  return `${catalogCacheText(title)}\u0000${catalogCacheText(artist)}`;
+}
+
+/** Farklı adlar (`artistKey`, `trackKey`); hız sınırında bunların sayısı düşer. */
 function distinctRequests(input: CoverPreviewInput) {
   const artists = new Map<string, ArtistRequest>();
   for (const name of input.artists) {
-    const norm = normalizeName(name);
-    if (!artists.has(norm)) artists.set(norm, { name, norm });
+    const key = artistKey(name);
+    if (!artists.has(key)) artists.set(key, { name, norm: normalizeName(name) });
   }
   const tracks = new Map<string, TrackRequest>();
   for (const { title, artist } of input.tracks) {
-    const titleNorm = normalizeName(title);
-    const artistNorm = normalizeName(artist);
-    const key = trackKey(titleNorm, artistNorm);
-    if (!tracks.has(key)) tracks.set(key, { title, titleNorm, artist, artistNorm });
+    const key = trackKey(title, artist);
+    if (!tracks.has(key)) tracks.set(key, { title, titleNorm: normalizeName(title), artist, artistNorm: normalizeName(artist) });
   }
   return { artists, tracks };
 }
@@ -260,8 +208,8 @@ async function resolveCovers(
   requests: ReturnType<typeof distinctRequests>,
   deadline: number,
 ): Promise<Map<string, string>> {
-  const { db, now, catalog } = context;
-  const lookups = context.lookupCache ?? catalogLookupCache();
+  const { db, now } = context;
+  const catalog = cachedCatalog(context.catalog, context.lookupCache ?? getCatalogLookupCache());
   const queue = context.coverQueue ?? getPreviewCoverQueue();
   const remaining = () => Math.max(0, deadline - Date.now());
 
@@ -272,9 +220,9 @@ async function resolveCovers(
     return localArtists.get(norm) ?? null;
   };
   const artistSources = new Map<string, Source>();
-  for (const { norm } of requests.artists.values()) {
+  for (const [key, { norm }] of requests.artists) {
     const id = await localArtist(norm);
-    if (id) artistSources.set(norm, { type: "local", kind: "artist", refId: id });
+    if (id) artistSources.set(key, { type: "local", kind: "artist", refId: id });
   }
   const trackSources = new Map<string, Source>();
   for (const [key, track] of requests.tracks) {
@@ -283,22 +231,21 @@ async function resolveCovers(
     if (id) trackSources.set(key, { type: "local", kind: "track", refId: id });
   }
 
-  // 2) Spotify (yerelde olmayanlar), LRU üzerinden ve bütçeyle.
+  // 2) Spotify (yerelde olmayanlar), ortak önbellek üzerinden ve bütçeyle.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<typeof TIMED_OUT>((resolve) => { timer = setTimeout(() => resolve(TIMED_OUT), remaining()); });
   try {
     await Promise.all([
-      ...[...requests.artists.values()].filter(({ norm }) => !artistSources.has(norm)).map(async ({ name, norm }) => {
-        const work = lookups.artist(norm, async () => acceptArtist(norm, await catalog.searchArtist(name)));
+      ...[...requests.artists].filter(([key]) => !artistSources.has(key)).map(async ([key, { name, norm }]) => {
+        const work = catalog.searchArtist(name).then((raw) => acceptArtist(norm, raw));
         const result = await Promise.race([work, timeout]);
-        artistSources.set(norm, result !== TIMED_OUT && result.status === "found" && result.item.imageUrl
+        artistSources.set(key, result !== TIMED_OUT && result.status === "found" && result.item.imageUrl
           ? { type: "preview", key: { kind: "artist", spotifyId: result.item.spotifyId }, sourceUrl: result.item.imageUrl }
           : null);
       }),
       ...[...requests.tracks].filter(([key]) => !trackSources.has(key)).map(async ([key, track]) => {
-        const work = lookups.track(track.titleNorm, track.artistNorm, async () => acceptTrack(
-          track.titleNorm, track.artistNorm, await catalog.searchTrack(track.title, track.artist),
-        ));
+        const work = findCatalogTrack((search) => catalog.searchTracks(search), track)
+          .then(({ lookup }) => lookup);
         const result = await Promise.race([work, timeout]);
         trackSources.set(key, result !== TIMED_OUT && result.status === "found" && result.item.imageUrl
           ? { type: "preview", key: { kind: "track", spotifyId: result.item.spotifyId }, sourceUrl: result.item.imageUrl }
@@ -350,9 +297,9 @@ async function resolveCovers(
   }
 
   const result = new Map<string, string>();
-  for (const [norm, source] of artistSources) {
+  for (const [key, source] of artistSources) {
     const path = source ? paths.get(sourceKey(source)) : undefined;
-    if (path) result.set(`artist:${norm}`, path);
+    if (path) result.set(`artist:${key}`, path);
   }
   for (const [key, source] of trackSources) {
     const path = source ? paths.get(sourceKey(source)) : undefined;
@@ -391,9 +338,9 @@ export async function previewCoversCore(context: CoverPreviewContext, rawInput: 
       if (!limit.allowed) return empty;
       const paths = await resolveCovers(context, requests, deadline);
       return {
-        artists: input.artists.map((name) => paths.get(`artist:${normalizeName(name)}`) ?? null),
+        artists: input.artists.map((name) => paths.get(`artist:${artistKey(name)}`) ?? null),
         tracks: input.tracks.map(({ title, artist }) => (
-          paths.get(`track:${trackKey(normalizeName(title), normalizeName(artist))}`) ?? null
+          paths.get(`track:${trackKey(title, artist)}`) ?? null
         )),
       };
     } finally {

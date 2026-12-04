@@ -16,7 +16,7 @@ import { encodePayload, freshPayload } from "../support/altcha";
 import { connectTestDb } from "./database";
 import {
   BASE_NOW, FAIL_BOT_CHECK_PAYLOAD, resetUploadTables, stubBotCheckVerifier, stubUploadEnv, submitContext, submitInput,
-  unavailableCatalogStub,
+  FALLBACK_TRACK, WRAPPED_CREDIT_TRACKS, spotifyCreditCatalog, spotifyFallbackCatalog, unavailableCatalogStub,
 } from "./upload-fixtures";
 
 const { db, close } = connectTestDb();
@@ -160,6 +160,82 @@ describe("submit happy path", () => {
     expect(Number(setting.value)).toBeCloseTo(0.3, 2);
   });
 
+  it("keeps local tracks that differ only in a number or roman numeral apart", async () => {
+    const [artist] = await db.insert(artists)
+      .values({ name: "Senfoni Grubu", nameNorm: "senfoni grubu" })
+      .returning();
+    const [bolum1] = await db.insert(tracks)
+      .values({ title: "Yalnızlık Senfonisi Bölüm 1", titleNorm: "yalnizlik senfonisi bolum 1", artistId: artist.id })
+      .returning();
+    const [hikaye2] = await db.insert(tracks)
+      .values({ title: "Uzun Hikaye II", titleNorm: "uzun hikaye ii", artistId: artist.id })
+      .returning();
+
+    expect(trigramSimilarity("yalnizlik senfonisi bolum 1", "yalnizlik senfonisi bolum 2")).toBeGreaterThanOrEqual(0.85);
+    expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum 2")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "uzun hikaye iii")).toBeNull();
+    // Yalnızca boşluk/büyük-küçük harf/aksan farkı aynı satırdır.
+    expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum 1")).toBe(bolum1.id);
+    expect(await findLocalTrack(db, artist.id, "yalnizlik senfonisi bolum1")).toBe(bolum1.id);
+    expect(await findLocalTrack(db, artist.id, "uzun hikaye ii")).toBe(hikaye2.id);
+    // Sözcüğe yapışık Roma rakamı (`HikayeII`) aynı satırdır; farklı sayı değildir.
+    expect(await findLocalTrack(db, artist.id, "uzun hikayeii")).toBe(hikaye2.id);
+    expect(await findLocalTrack(db, artist.id, "uzun hikayeiii")).toBeNull();
+
+    await submitOk({
+      topArtists: ["Senfoni Grubu"],
+      topTracks: [
+        { title: "Yalnızlık Senfonisi Bölüm 1", artist: "Senfoni Grubu" },
+        { title: "Yalnızlık Senfonisi Bölüm 2", artist: "Senfoni Grubu" },
+        { title: "YALNIZLIK SENFONİSİ BÖLÜM1", artist: "Senfoni Grubu" },
+        { title: "Uzun Hikaye III", artist: "Senfoni Grubu" },
+      ],
+    }, 0, { catalog: unavailableCatalogStub });
+    const rows = await db.select({ titleNorm: tracks.titleNorm }).from(tracks).where(eq(tracks.artistId, artist.id));
+    expect(rows.map(({ titleNorm }) => titleNorm).sort()).toEqual([
+      "uzun hikaye ii", "uzun hikaye iii", "yalnizlik senfonisi bolum 1", "yalnizlik senfonisi bolum 2",
+    ]);
+  });
+
+  it("matches local tracks whose numbers differ only in thousands separators or leading zeros", async () => {
+    const [artist] = await db.insert(artists)
+      .values({ name: "Sayı Grubu", nameNorm: "sayi grubu" })
+      .returning();
+    const [hours] = await db.insert(tracks)
+      .values({ title: "10,000 Hours", titleNorm: "10 000 hours", artistId: artist.id })
+      .returning();
+    const [gece] = await db.insert(tracks)
+      .values({ title: "Gece 03", titleNorm: "gece 03", artistId: artist.id })
+      .returning();
+
+    expect(await findLocalTrack(db, artist.id, "10000 hours")).toBe(hours.id);
+    expect(await findLocalTrack(db, artist.id, "10 000 hours")).toBe(hours.id);
+    expect(await findLocalTrack(db, artist.id, "gece 3")).toBe(gece.id);
+    expect(await findLocalTrack(db, artist.id, "gece3")).toBe(gece.id);
+    expect(await findLocalTrack(db, artist.id, "1000 hours")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "gece 30")).toBeNull();
+    expect(await findLocalTrack(db, artist.id, "gece 13")).toBeNull();
+  });
+
+  it("keeps spaceless-equal local tracks apart when their digits differ", async () => {
+    const [artist] = await db.insert(artists)
+      .values({ name: "Gece Grubu", nameNorm: "gece grubu" })
+      .returning();
+    await db.insert(tracks).values({ title: "Gece 1.05", titleNorm: "gece 1 05", artistId: artist.id });
+
+    // Aynı boşluksuz anahtar (`gece105`), trigram eşiğinin altında: yalnızca boşluksuz yedek sorgu bulur.
+    expect(trigramSimilarity("gece 1 05", "gece 10 5")).toBeLessThan(0.85);
+    expect(await findLocalTrack(db, artist.id, "gece 10 5")).toBeNull();
+
+    await submitOk({
+      topArtists: ["Gece Grubu"],
+      topTracks: [{ title: "Gece 10 5", artist: "Gece Grubu" }],
+    }, 0, { catalog: unavailableCatalogStub });
+    const rows = await db.select({ titleNorm: tracks.titleNorm }).from(tracks).where(eq(tracks.artistId, artist.id));
+    expect(rows.map(({ titleNorm }) => titleNorm).sort()).toEqual(["gece 1 05", "gece 10 5"]);
+  });
+
   it("continues without Spotify and records spotify_miss", async () => {
     await submitOk(
       { topArtists: ["Yerel Grup"], topTracks: [{ title: "Demo", artist: "Yerel Grup" }] },
@@ -173,13 +249,14 @@ describe("submit happy path", () => {
 
   it("does not attach a Spotify track whose primary artist differs from the user's artist", async () => {
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) {
         return { status: "found", item: { spotifyId: "artist-yerel", name, imageUrl: "https://i.scdn.co/image/artist" } };
       },
-      async searchTrack(title, artist) {
+      async searchTracks({ title, artist }) {
         return title === "Demo"
-          ? { status: "found", item: { spotifyId: "track-cover", title: "Demo", primaryArtist: "Başka Sanatçı", imageUrl: "https://i.scdn.co/image/wrong" } }
-          : { status: "found", item: { spotifyId: "track-ok", title, primaryArtist: artist, imageUrl: "https://i.scdn.co/image/ok" } };
+          ? { status: "found", item: [{ spotifyId: "track-cover", title: "Demo", primaryArtist: "Başka Sanatçı", artists: ["Başka Sanatçı"], imageUrl: "https://i.scdn.co/image/wrong" }] }
+          : { status: "found", item: [{ spotifyId: "track-ok", title, primaryArtist: artist, artists: [artist], imageUrl: "https://i.scdn.co/image/ok" }] };
       },
     };
     await submitOk({
@@ -193,6 +270,54 @@ describe("submit happy path", () => {
     ]);
     const misses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
     expect(misses.map(({ meta }) => meta)).toEqual([{ kind: "track", reason: "mismatch" }]);
+  });
+
+  it("logs an unavailable miss when the fielded candidate is rejected and the text search is unavailable", async () => {
+    const catalog: MusicCatalog = {
+      blockedUntil: () => null,
+      async searchArtist(name) {
+        return { status: "found", item: { spotifyId: "artist-yerel", name, imageUrl: "https://i.scdn.co/image/artist" } };
+      },
+      async searchTracks({ kind }) {
+        return kind === "fielded"
+          ? { status: "found", item: [{ spotifyId: "track-remix", title: "Demo - Remix", primaryArtist: "Yerel Grup", artists: ["Yerel Grup"], imageUrl: "https://i.scdn.co/image/remix" }] }
+          : { status: "unavailable" };
+      },
+    };
+    await submitOk({ topArtists: ["Yerel Grup"], topTracks: [{ title: "Demo", artist: "Yerel Grup" }] }, 0, { catalog });
+    const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId }).from(tracks);
+    expect(rows).toEqual([{ title: "Demo", spotifyId: null }]);
+    const misses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
+    expect(misses.map(({ meta }) => meta)).toEqual([{ kind: "track", reason: "unavailable" }]);
+  });
+
+  it("attaches Spotify tracks for a Wrapped credit line and a dash-suffixed Spotify title, with covers", async () => {
+    const { personal } = await submitOk({ topTracks: WRAPPED_CREDIT_TRACKS }, 0, { catalog: spotifyCreditCatalog });
+    const rows = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId }).from(tracks);
+    expect(rows.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
+      { title: "It's Up (feat. Young Thug & 21 Savage)", spotifyId: "sp-its-up" },
+      { title: "muamma - ulubatlı", spotifyId: "sp-muamma" },
+    ]);
+    expect(personal?.topTracks.map(({ imageUrl }) => imageUrl)).toEqual([
+      expect.stringMatching(/^\/kapak\/[0-9a-f-]{36}$/), expect.stringMatching(/^\/kapak\/[0-9a-f-]{36}$/),
+    ]);
+    const trackMisses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
+    expect(trackMisses.map(({ meta }) => meta)).not.toContainEqual(expect.objectContaining({ kind: "track" }));
+  });
+
+  it("attaches a Spotify track found only by the free-text fallback", async () => {
+    const searchTracks = vi.fn<MusicCatalog["searchTracks"]>(spotifyFallbackCatalog.searchTracks);
+    const catalog: MusicCatalog = { searchArtist: spotifyFallbackCatalog.searchArtist, searchTracks, blockedUntil: () => null };
+    const { personal } = await submitOk({ topTracks: [FALLBACK_TRACK] }, 0, { catalog });
+    const [row] = await db.select({ title: tracks.title, spotifyId: tracks.spotifyId }).from(tracks);
+    expect(row).toEqual({ title: "muamma - ulubatlı", spotifyId: "sp-muamma" });
+    expect(personal?.topTracks.map(({ imageUrl }) => imageUrl)).toEqual([expect.stringMatching(/^\/kapak\/[0-9a-f-]{36}$/)]);
+    expect(searchTracks.mock.calls.map(([search]) => search.kind)).toEqual(["fielded", "text"]);
+    const [ok] = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "submit_ok"));
+    // Altı sanatçı araması (beş liste + şarkının sanatçısı `LilZey`) + iki şarkı araması.
+    expect(ok?.meta).toMatchObject({ spotifyLookups: 8, spotifyMisses: 0 });
+    const trackMisses = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "spotify_miss"));
+    expect(trackMisses).toEqual([]);
   });
 
   it("flags outliers but still returns the personal card", async () => {
@@ -283,7 +408,7 @@ describe("optional submitter name", () => {
 
 describe("manual entry is closed", () => {
   it("rejects a manual submission with manual_entry_closed and stores nothing", async () => {
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks), blockedUntil: () => null };
     const outcome = await submitWrappedCore(
       submitContext(db, { catalog }),
       submitInput({ entryMethod: "manual", ocrCorrections: 0 }),
@@ -299,7 +424,7 @@ describe("manual entry is closed", () => {
       issuedToken: null,
     });
     expect(catalog.searchArtist).not.toHaveBeenCalled();
-    expect(catalog.searchTrack).not.toHaveBeenCalled();
+    expect(catalog.searchTracks).not.toHaveBeenCalled();
     expect(await db.select().from(submissions)).toHaveLength(0);
     expect(await db.select().from(submissionArtists)).toHaveLength(0);
     expect(await db.select().from(submissionTracks)).toHaveLength(0);
@@ -336,7 +461,7 @@ describe("manual entry is closed", () => {
 describe("duplicate content", () => {
   it("rejects the same ordered content from another device before any Spotify lookup", async () => {
     await submitOk();
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks), blockedUntil: () => null };
     // Fakülte, sınıf, tür ve düzeltme sayısı parmak izine girmez; yazım farkları normalize edilir.
     const again = await submitWrappedCore(submitContext(db, { ip: "198.51.100.20", catalog }), submitInput({
       facultyId: "tip", departmentId: "tip", classYear: null, topGenre: "Rock", ocrCorrections: 0,
@@ -347,7 +472,7 @@ describe("duplicate content", () => {
       issuedToken: null,
     });
     expect(catalog.searchArtist).not.toHaveBeenCalled();
-    expect(catalog.searchTrack).not.toHaveBeenCalled();
+    expect(catalog.searchTracks).not.toHaveBeenCalled();
     expect(await db.select().from(submissions)).toHaveLength(1);
     const rejected = await db.select({ meta: events.meta }).from(events).where(eq(events.type, "duplicate_rejected"));
     expect(rejected.map(({ meta }) => meta)).toEqual([{ stage: "check" }]);
@@ -370,6 +495,7 @@ describe("duplicate content", () => {
     let release: () => void = () => {};
     const bothChecked = new Promise<void>((resolve) => { release = resolve; });
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) {
         if (name === "Yarış Grubu") {
           arrived += 1;
@@ -378,7 +504,7 @@ describe("duplicate content", () => {
         }
         return mockCatalog.searchArtist(name);
       },
-      searchTrack: mockCatalog.searchTrack,
+      searchTracks: mockCatalog.searchTracks,
     };
     const input = submitInput({ topArtists: ["Yarış Grubu"], topTracks: [] });
     const outcomes = await Promise.all([
@@ -446,7 +572,7 @@ describe("rate limits", () => {
     await submitOk({}, 2, { rateLimitCaps });
     expect(await bucketCounts()).toEqual({ submit: 2, rejected: 4 });
 
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks), blockedUntil: () => null };
     const capped = await submitWrappedCore(submitContext(db, { rateLimitCaps, catalog }), submitInput({}, 3));
     expect(capped).toEqual({
       result: {
@@ -470,13 +596,14 @@ describe("rate limits", () => {
     let release: () => void = () => {};
     const bothChecked = new Promise<void>((resolve) => { release = resolve; });
     const catalog: MusicCatalog = {
+      blockedUntil: () => null,
       async searchArtist(name) {
         arrived += 1;
         if (arrived === 2) release();
         await bothChecked;
         return mockCatalog.searchArtist(name);
       },
-      searchTrack: mockCatalog.searchTrack,
+      searchTracks: mockCatalog.searchTracks,
     };
     const rateLimitCaps = { submit: 1 };
     const outcomes = await Promise.all([
@@ -505,7 +632,7 @@ describe("rate limits", () => {
       const invalid = await submitWrappedCore(submitContext(db), submitInput({ topArtists: [] }));
       expect(invalid.result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     }
-    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTrack: vi.fn(mockCatalog.searchTrack) };
+    const catalog: MusicCatalog = { searchArtist: vi.fn(mockCatalog.searchArtist), searchTracks: vi.fn(mockCatalog.searchTracks), blockedUntil: () => null };
     const blocked = await submitWrappedCore(submitContext(db, { catalog }), submitInput());
     expect(blocked.result).toMatchObject({ ok: false, error: { code: "rate_limited", retryAfterSeconds: 3600 } });
     expect(catalog.searchArtist).not.toHaveBeenCalled();

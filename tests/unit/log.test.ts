@@ -2,7 +2,7 @@ import { DrizzleQueryError } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../../src/server/db";
 import { recordEvent } from "../../src/server/events";
-import { logError } from "../../src/server/log";
+import { logError, logNotice } from "../../src/server/log";
 
 const SECRET_PARAMS = ["7f3a9c-card-token", "198.51.100.7", "Gizli Kişi Adı"];
 
@@ -51,5 +51,20 @@ describe("logError", () => {
     } as unknown as Pick<Db, "insert">;
     await recordEvent(failingDb, "submit_ok", { flagged: false });
     expect(lines).toEqual(["[esoguwrapped] event_write_failed Error sqlstate=23505"]);
+  });
+});
+
+describe("logNotice", () => {
+  it("writes the code and safe field values; free text becomes other", () => {
+    const lines = captureConsole();
+    logNotice("spotify_blocked", { reason: "QUOTA_EXCEEDED", wait_s: 14_480 });
+    logNotice("spotify_blocked", { reason: `Bearer ${SECRET_PARAMS[0]} ${SECRET_PARAMS[2]}`, wait_s: Number.NaN });
+    logNotice("spotify_blocked", { reason: null, wait_s: 30.4 });
+    expect(lines).toEqual([
+      "[esoguwrapped] spotify_blocked reason=QUOTA_EXCEEDED wait_s=14480",
+      "[esoguwrapped] spotify_blocked reason=other wait_s=nan",
+      "[esoguwrapped] spotify_blocked reason=none wait_s=30",
+    ]);
+    for (const secret of SECRET_PARAMS) expect(lines.join("\n")).not.toContain(secret);
   });
 });

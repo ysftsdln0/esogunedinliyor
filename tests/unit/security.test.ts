@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionValue, verifySessionValue } from "../../src/server/admin-auth";
-import { acceptTrack, trigramSimilarity } from "../../src/server/canonical";
+import { trigramSimilarity } from "../../src/server/canonical";
 import { UNKNOWN_CLIENT_IP, getClientIp } from "../../src/server/client-ip";
 import { ConfigError, getAppOrigin, getAppSecret, getNow, isMockExternalEnabled } from "../../src/server/config";
 import { hashPassword, isValidPasswordHash, verifyPassword } from "../../src/server/password";
@@ -222,7 +222,7 @@ describe("spotify catalog", () => {
     expect(await catalog.searchArtist("Sezen Aksu")).toEqual({
       status: "found", item: { spotifyId: "a1", name: "Sezen Aksu", imageUrl: "https://i.scdn.co/image/ab6761610000e5eb0a1b2c3d4e5f60718293a4b5" },
     });
-    expect(await catalog.searchTrack("Yok Böyle Şarkı", "Sezen Aksu")).toEqual({ status: "not_found" });
+    expect(await catalog.searchTracks({ kind: "fielded", title: "Yok Böyle Şarkı", artist: "Sezen Aksu" })).toEqual({ status: "not_found" });
     expect(tokenRequests).toBe(1);
   });
 
@@ -245,22 +245,10 @@ describe("spotify catalog", () => {
     expect(await catalog.searchArtist("Tarkan")).toEqual({
       status: "found", item: { spotifyId: "a1", name: "Tarkan", imageUrl: null },
     });
-    expect(await catalog.searchTrack("Kuzu Kuzu", "Tarkan")).toEqual({
-      status: "found", item: { spotifyId: "t1", title: "Kuzu Kuzu", primaryArtist: "Tarkan", imageUrl: "https://i.scdn.co/image/ab67616d0000b2730a1b2c3d4e5f60718293a4b5" },
+    expect(await catalog.searchTracks({ kind: "fielded", title: "Kuzu Kuzu", artist: "Tarkan" })).toEqual({
+      status: "found", item: [{ spotifyId: "t1", title: "Kuzu Kuzu", primaryArtist: "Tarkan", artists: ["Tarkan", "Konuk"], imageUrl: "https://i.scdn.co/image/ab67616d0000b2730a1b2c3d4e5f60718293a4b5" }],
     });
     expect(safeArtworkUrl([{ url: "https://user:pw@i.scdn.co/image/ab67616d0000b273" }])).toBeNull();
-  });
-
-  it("accepts a track only when title and primary artist both match the user's input", () => {
-    const found = (title: string, primaryArtist: string | null) => ({
-      status: "found" as const, item: { spotifyId: "t1", title, primaryArtist, imageUrl: "https://i.scdn.co/image/t1" },
-    });
-    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "Sezen Aksu")).status).toBe("found");
-    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "SEZEN AKSU")).status).toBe("found");
-    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", "Tarkan"))).toEqual({ status: "not_found" });
-    expect(acceptTrack("gulumse", "sezen aksu", found("Gülümse", null))).toEqual({ status: "not_found" });
-    expect(acceptTrack("gulumse", "sezen aksu", found("Kuzu Kuzu", "Sezen Aksu"))).toEqual({ status: "not_found" });
-    expect(acceptTrack("gulumse", "sezen aksu", { status: "unavailable" })).toEqual({ status: "unavailable" });
   });
 
   it("reports unavailable instead of throwing on network failure", async () => {
