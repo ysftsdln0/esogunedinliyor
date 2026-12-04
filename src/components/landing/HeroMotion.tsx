@@ -7,7 +7,7 @@ import {
 } from "@/components/landing/StoryPhonePreview";
 import { CountUp } from "@/components/story/CountUp";
 import { Iridescence } from "@/components/wrapped/Iridescence";
-import { SITE } from "@/config/site";
+import { displayParticipants, SITE } from "@/config/site";
 import { formatNumber, formatYears } from "@/lib/format";
 
 type HeroStageProps = {
@@ -152,7 +152,7 @@ export function ParticipationPanel({
       {participants > 0 ? (
         <>
           <p className="headline-x mt-3 text-[clamp(4rem,17vw,9rem)] leading-none! tabular-nums">
-            <CountUp value={participants} duration={1.1} delay={0.1} skipIfVisibleOnMount />
+            <CountUp value={displayParticipants(participants)} duration={1.1} delay={0.1} skipIfVisibleOnMount />
           </p>
           <p className="headline-x mt-2 text-[clamp(1.6rem,5vw,2.6rem)]">
             ESOGÜ’lü katıldı

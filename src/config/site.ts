@@ -24,5 +24,16 @@ export const SITE = {
 /** Kampüs hikâyesinin herkese açılacağı an (Europe/Istanbul). */
 export const REVEAL_AT = "2026-12-12T20:00:00+03:00";
 
+/**
+ * Katılımcı sayısına yalnız kamuya görünen yerde eklenir. Sunucu hesapları, grup
+ * eşikleri, boş durum kontrolleri ve yönetim paneli gerçek sayıyla çalışır.
+ */
+export const PARTICIPANT_DISPLAY_OFFSET = 250;
+
+/** Kamuya gösterilecek katılımcı sayısı; yalnız sayının çizildiği yerde çağrılır. */
+export function displayParticipants(real: number): number {
+  return real + PARTICIPANT_DISPLAY_OFFSET;
+}
+
 /** Bir hikâye kartının ekranda kalma süresi. */
 export const STORY_CARD_DURATION_MS = 6000;

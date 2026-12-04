@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { CoverArt } from "@/components/CoverArt";
 import { Iridescence } from "@/components/wrapped/Iridescence";
-import { SITE } from "@/config/site";
+import { displayParticipants, SITE } from "@/config/site";
 import { resolveFacultyShortName } from "@/lib/faculties";
 import { fitSize } from "@/lib/fit";
 import { formatNumber, formatRank, formatYears, minutesToYears } from "@/lib/format";
@@ -245,7 +245,7 @@ export function SummaryPoster(props: SummaryPosterProps) {
       placeholder: "Açılışta",
     };
     stats = [
-      { label: "Katılımcı", value: formatNumber(campus.participants) },
+      { label: "Katılımcı", value: formatNumber(displayParticipants(campus.participants)) },
       {
         label: "Toplam müzik",
         value: campus.totalMinutes > 0 ? `${formatYears(years)} yıl` : "Açılışta",
