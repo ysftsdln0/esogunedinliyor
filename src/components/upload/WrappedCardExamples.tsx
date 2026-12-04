@@ -66,6 +66,34 @@ function SummaryCardSketch() {
   );
 }
 
+function WarningIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="size-5 shrink-0">
+      <path
+        d="M10 3.2L2.5 16.5h15L10 3.2z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path d="M10 8v4M10 14.3h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="size-4 shrink-0">
+      <path
+        d="M4.5 10.5l3.5 3.5 7.5-8"
+        stroke="currentColor"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function WrappedCardExamples() {
   return (
     <section
@@ -92,20 +120,24 @@ export function WrappedCardExamples() {
       <div
         role="note"
         data-testid="wrapped-required-fields"
-        className="rounded-xl border border-warn/60 bg-warn/10 px-3.5 py-3"
+        className="rounded-xl bg-warn px-4 py-3.5 text-night sm:px-5 sm:py-4"
       >
-        <p className="text-sm font-semibold text-cream">
+        <p className="flex items-center gap-2 text-base font-bold leading-tight sm:text-lg">
+          <WarningIcon />
           Bu 4 bilgi eksiksiz olmalı
         </p>
-        <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-medium text-cream/90">
+        <ul className="mt-3 grid grid-cols-1 gap-1.5 text-sm font-semibold sm:grid-cols-2">
           {REQUIRED_FIELDS.map((field) => (
-            <li key={field} className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warn" />
+            <li
+              key={field}
+              className="flex min-w-0 items-center gap-2 rounded-lg bg-night/10 px-2.5 py-1.5"
+            >
+              <CheckIcon />
               {field}
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs leading-relaxed text-cream/80">
+        <p className="mt-3 text-xs leading-relaxed text-night/80 sm:text-sm">
           Kampüs istatistikleri bu dördünden hesaplanır; biri eksik gelirse
           sıralamalara katkın eksik kalır. Spotify özet kartında dördü de vardır.
           Ayrı kart yüklüyorsan hepsini birlikte seç.
