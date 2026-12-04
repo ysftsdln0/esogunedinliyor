@@ -228,8 +228,9 @@ export function OcrStep({
           Wrapped’ın
         </h1>
         <p className={ui.lead}>
-          Wrapped’ının özet kartının ekran görüntüsünü seç; okunan bilgiler bir
-          sonraki adıma doldurulur. Okunan listelerdeki boşlukları orada
+          Spotify Wrapped, YouTube Music Recap ya da Apple Music Replay özet
+          kartının ekran görüntüsünü seç; okunan bilgiler bir sonraki adıma
+          doldurulur. Okunan listelerdeki boşlukları orada
           doldurabilirsin; hiç okunmayan bölüm yazılamaz. Sanatçı ya da dakika
           okunmazsa ilgili kartı ekleyip yeniden okutman gerekir.
         </p>

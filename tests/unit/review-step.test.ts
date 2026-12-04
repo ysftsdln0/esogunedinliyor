@@ -233,7 +233,7 @@ describe("ReviewStep — unread sections stay closed", () => {
 
   it("never invites typing a missing section in the review copy", () => {
     const markup = render(draft({ topArtists: [], minutes: null, topTracks: [], topGenre: null }), {
-      unreadableNotices: ["#1 (a.png) — Wrapped kartı algılanamadı"],
+      unreadableNotices: ["#1 (a.png) — Wrapped / Recap / Replay kartı algılanamadı"],
     });
     expect(markup).not.toContain("aşağıdan tamamlayabilirsin");
     expect(markup).not.toContain("bakıp yaz");

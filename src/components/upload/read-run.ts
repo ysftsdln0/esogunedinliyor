@@ -204,7 +204,7 @@ export async function runImageRead({
     if (invalidIndices.has(index)) {
       unreadableNotices.push(`#${entry.displayIndex} (${entry.item.file.name}) — görsel okunamadı`);
     } else if (draft.unreadableImages.includes(index)) {
-      unreadableNotices.push(`#${entry.displayIndex} (${entry.item.file.name}) — Wrapped kartı algılanamadı`);
+      unreadableNotices.push(`#${entry.displayIndex} (${entry.item.file.name}) — Wrapped / Recap / Replay kartı algılanamadı`);
     }
   });
 
@@ -238,7 +238,7 @@ export function abortReadRun(run: { current: AbortController | null }, resetBadg
 }
 
 export const NOTHING_READ_ERROR =
-  "Seçilen görsellerde Spotify Wrapped kartı okunamadı. Daha net bir ekran görüntüsü seçip tekrar dene.";
+  "Seçilen görsellerde Wrapped / Recap / Replay kartı okunamadı. Daha net bir ekran görüntüsü seçip tekrar dene.";
 
 /**
  * 3. adımı açmayan okuma sonucunun 2. adım hatası. `nothing_read`: görseller önbellekten

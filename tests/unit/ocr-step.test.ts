@@ -66,6 +66,13 @@ describe("OcrStep without manual entry", () => {
     expect(html).not.toMatch(MANUAL_ENTRY);
   });
 
+  it("names the three supported recaps and guides YouTube Music / Apple Music users", () => {
+    const html = render();
+    expect(html).toContain("Spotify Wrapped, YouTube Music Recap ya da Apple Music Replay özet");
+    expect(html).toMatch(/data-testid="other-services-note"[^>]*>[\s\S]*YouTube Music ya da Apple Music mi kullanıyorsun\?/);
+    expect(html).toContain("YouTube Music Recap ya da Apple Music Replay özetini aç");
+  });
+
   it("offers only retry and a different image after a cancelled read", () => {
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "kart.jpg", { type: "image/jpeg" });
     const html = render({

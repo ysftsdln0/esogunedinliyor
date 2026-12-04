@@ -256,6 +256,9 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     const uploadLink = page.getByRole("link", { name: "Wrapped’ını yükle" });
     await expect(uploadLink).toBeVisible();
     await expect(uploadLink).toHaveAttribute("href", "/yukle");
+    await expect(
+      page.getByText("Spotify Wrapped, YouTube Music Recap ve Apple Music Replay ile çalışır."),
+    ).toBeVisible();
 
     // Açılış öncesi katılım panelinde 0 dk / 0 yıl yerine bekleme metni görünmeli.
     // Hero telefonunun vitrin modu da aynı kartı gösterebildiği için panele odaklan.
@@ -385,6 +388,10 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     ).toHaveCount(4);
     await expect(guide.getByText("iPhone: yan tuş + sesi aç. Android: güç + sesi kıs.")).toBeVisible();
     await expect(guide.getByText("Özet kartı yok mu? Ayrı kartlar da olur")).toBeVisible();
+    // YouTube Music / Apple Music kullananlar için kısa not.
+    const otherServices = guide.getByTestId("other-services-note");
+    await expect(otherServices).toContainText("YouTube Music Recap ya da Apple Music Replay özetini aç");
+    await expect(otherServices).toContainText("Özette tür yoksa top tür boş kalır.");
     // Elle giriş kapalı: ilk ekranda ne düğme ne de metin elle girişe çağırır.
     await expectNoManualEntry(page);
     await readMockSummary(page);
@@ -1077,7 +1084,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     expect(requests.map((request) => request.height).sort()).toEqual([1920, 430, 839].sort());
     await expect(page.getByText("Bazı görseller okunamadı")).toBeVisible();
     await expect(page.getByText("#2 (en-agreed-pixel-lines.png) — görsel okunamadı")).toBeVisible();
-    await expect(page.getByText("#3 (en-minutes-genre-spoof.png) — Wrapped kartı algılanamadı")).toBeVisible();
+    await expect(page.getByText("#3 (en-minutes-genre-spoof.png) — Wrapped / Recap / Replay kartı algılanamadı")).toBeVisible();
     await expect(page.getByLabel("1. sanatçı", { exact: true })).toHaveText("Kuzey Rüzgarı");
     await expect(page.locator("#review-minutes")).toHaveText("12.345 dakika");
 
@@ -1186,7 +1193,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
 
     await selectWrappedImages(page, "fen", "kimya", ["tr-top-artists.png"]);
     const alert = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "Farklı görsel seç" }) });
-    await expect(alert).toContainText("Seçilen görsellerde Spotify Wrapped kartı okunamadı.");
+    await expect(alert).toContainText("Seçilen görsellerde Wrapped / Recap / Replay kartı okunamadı.");
     await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Kontrol et" })).toHaveCount(0);
     expect(requests).toHaveLength(1);
@@ -1215,7 +1222,7 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(alert).toContainText("Görseller birbirini tutmadığı için hiçbir bilgi alınamadı.");
     await expect(alert).toContainText("Görsellerde farklı dakika okundu: #1’de 12.345, #2’de 12.346.");
     await expect(alert).toContainText("yanlış görseli ✕ ile kaldırıp “Görselleri oku”ya bas");
-    await expect(alert).not.toContainText("Spotify Wrapped kartı okunamadı");
+    await expect(alert).not.toContainText("Wrapped / Recap / Replay kartı okunamadı");
     // Yeniden denemek aynı sayfaları birleştirirdi: düğme yok.
     await expect(alert.getByRole("button", { name: "Tekrar dene" })).toHaveCount(0);
     await expect(page.getByTestId("ocr-thumb-0")).toHaveAttribute("data-status", "done");

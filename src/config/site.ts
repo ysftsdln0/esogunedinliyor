@@ -14,7 +14,7 @@ export const SITE = {
   /** Bağlantı kartı (WhatsApp, X) açıklaması: iki satırda bitecek kadar kısa. */
   shareDescription:
     "Eskişehir Osmangazi’nin müzik yılı tek hikâyede: en çok dinlenenler ve fakülte kapışması.",
-  disclaimer: "Spotify ile bağlantılı değildir.",
+  disclaimer: "Spotify, YouTube veya Apple ile bağlantılı değildir.",
   creator: {
     name: "Yusuf Efe Taşdelen",
     url: "https://www.linkedin.com/in/yusuf-efe-tasdelen-725322225/",

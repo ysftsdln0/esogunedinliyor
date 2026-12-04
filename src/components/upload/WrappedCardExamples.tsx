@@ -2,6 +2,8 @@
  * Adım 2 yönergesi: önerilen yol tek özet kartıdır. Özet kartının nasıl çekileceği
  * numaralı kısa adımlarla anlatılır; ayrı kartlar ikincil seçenek olarak katlanır.
  * Spotify'ın düğme adları uydurulmaz, yalnızca yer ve hareket tarif edilir.
+ * YouTube Music Recap ve Apple Music Replay kullananlara kısa, genel bir not düşülür;
+ * o uygulamaların düğme adları da uydurulmaz.
  */
 
 const SUMMARY_STEPS = [
@@ -136,6 +138,22 @@ export function WrappedCardExamples() {
             </li>
           ))}
         </ol>
+      </div>
+
+      <div
+        role="note"
+        data-testid="other-services-note"
+        className="rounded-xl bg-cream/5 px-3.5 py-3 ring-1 ring-cream/12"
+      >
+        <p className="text-sm font-semibold text-cream">
+          YouTube Music ya da Apple Music mi kullanıyorsun?
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-cream/80">
+          YouTube Music Recap ya da Apple Music Replay özetini aç; en çok
+          dinlediğin sanatçıların, şarkıların ve dinleme dakikanın göründüğü
+          özet kartının ekran görüntüsünü yükle. Özette tür yoksa top tür boş
+          kalır.
+        </p>
       </div>
 
       <details className="group rounded-xl ring-1 ring-cream/12">

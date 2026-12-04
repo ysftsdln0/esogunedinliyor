@@ -25,6 +25,9 @@ const revealLabel = new Intl.DateTimeFormat("tr-TR", {
   timeZone: "Europe/Istanbul",
 }).format(new Date(REVEAL_AT));
 
+/** Yükleme düğmesinin altındaki satır: desteklenen yıl sonu özetleri. */
+const SUPPORTED_SERVICES_NOTE = "Spotify Wrapped, YouTube Music Recap ve Apple Music Replay ile çalışır.";
+
 const MARQUEE = [
   "Kampüsün #1’i kim?",
   "Hangi fakülte daha çok dinliyor?",
@@ -139,6 +142,7 @@ export default function Home() {
             <HeroUploadCta />
           </Suspense>
         }
+        uploadNote={SUPPORTED_SERVICES_NOTE}
       />
 
       <Marquee items={MARQUEE} />

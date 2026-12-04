@@ -353,7 +353,7 @@ export function SummaryPoster(props: SummaryPosterProps) {
           {footer ?? (
             <div className="flex items-end justify-between gap-[3cqw]">
               <span className="headline-x text-[4.4cqw] leading-none">{SITE.handle}</span>
-              <span className="text-[2.9cqw] font-normal leading-none opacity-80">
+              <span className="max-w-[58%] text-right text-[2.9cqw] font-normal leading-[1.15] opacity-80">
                 {SITE.disclaimer}
               </span>
             </div>

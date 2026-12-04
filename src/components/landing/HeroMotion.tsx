@@ -13,6 +13,8 @@ import { formatNumber, formatYears } from "@/lib/format";
 type HeroStageProps = {
   demoBadge: ReactNode;
   uploadCta: ReactNode;
+  /** Yükleme düğmesinin altındaki desteklenen servisler satırı. */
+  uploadNote: ReactNode;
 };
 
 /**
@@ -21,7 +23,7 @@ type HeroStageProps = {
  * Görsel dosyası yok; başlık JS beklemeden ilk boyamada görünür, telefonun CSS
  * posteri de öyle. three.js ve vitrin kartları sayfa yüklendikten sonra gelir.
  */
-export function HeroStage({ demoBadge, uploadCta }: HeroStageProps) {
+export function HeroStage({ demoBadge, uploadCta, uploadNote }: HeroStageProps) {
   return (
     <section className="grain relative isolate flex flex-col gap-6 overflow-hidden bg-night px-6 pb-12 pt-5 text-salmon sm:px-10 sm:pt-8 lg:min-h-dvh lg:justify-between lg:gap-6 lg:pb-8">
       <Iridescence
@@ -75,6 +77,13 @@ export function HeroStage({ demoBadge, uploadCta }: HeroStageProps) {
 
               {uploadCta}
             </div>
+
+            <p
+              style={{ animationDelay: "200ms" }}
+              className="mt-3 max-w-md animate-hero-rise text-xs font-normal leading-normal text-salmon/75 sm:text-sm"
+            >
+              {uploadNote}
+            </p>
           </div>
 
           <div style={{ animationDelay: "120ms" }} className="w-full animate-hero-rise">
