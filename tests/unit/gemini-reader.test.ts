@@ -132,6 +132,29 @@ describe("buildGeminiRequest", () => {
     expect(SYSTEM_INSTRUCTION).toMatch(/Copy every text value EXACTLY as shown/);
     expect(SYSTEM_INSTRUCTION).toMatch(/both mean 12345/);
   });
+
+  it("says a YouTube Music / Apple Music summary card may lack a genre section", () => {
+    expect(SYSTEM_INSTRUCTION).toMatch(
+      /YouTube Music Recap or Apple Music Replay summary card may have no genre section; then topGenre is null/,
+    );
+  });
+
+  it("accepts only full-year 2026 recaps and maps monthly, seasonal and playlist screens to other", () => {
+    expect(SYSTEM_INSTRUCTION).toMatch(
+      /Only recaps covering the whole year 2026 count\.[^\n]*Monthly or weekly Replay views[^\n]*seasonal recaps \(Winter, Spring, Summer or Fall\)[^\n]*playlist, library, chart or "now playing" screens[^\n]*track list of a "Replay 2026" playlist[^\n]*use cardKinds \["other"\], empty lists and nulls/,
+    );
+  });
+
+  it("reads minutes only from a minutes label and never converts hours, days or counts", () => {
+    expect(SYSTEM_INSTRUCTION).toMatch(
+      /Minutes only comes from a number explicitly labelled as minutes \("minutes", "dakika"\)\. If listening time is shown only in hours or days, or only as song or play counts, minutes is null; never convert or calculate it\./,
+    );
+  });
+
+  it("returns only ranks 1-5 and keeps counts out of names", () => {
+    expect(SYSTEM_INSTRUCTION).toMatch(/If more than five rows are listed, return only ranks 1-5\./);
+    expect(SYSTEM_INSTRUCTION).toMatch(/Never add play counts, stream counts or minutes to a name, title or artist field\./);
+  });
 });
 
 describe("parseGeminiResponse", () => {
