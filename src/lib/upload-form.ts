@@ -248,10 +248,11 @@ export const ARTISTS_CONFLICT_ERROR =
   "Görsellerdeki sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu. Hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
 
 /**
- * Görseller şarkı okuduğu hâlde bölüm boş kaldıysa gösterilen not; gönderimi engellemez.
+ * Görseller şarkı okuduğu hâlde bölüm boş kaldıysa (listeler çelişti ya da aynı şarkı
+ * birden çok sıraya düştü) gösterilen not; gönderimi engellemez.
  */
 export const TRACKS_CONFLICT_NOTE =
-  "Görsellerdeki şarkı listeleri birbirini tutmuyor; şarkısız da gönderebilirsin. Eklemek için hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
+  "Görsellerdeki şarkı listeleri birbirini tutmuyor ya da aynı şarkı iki sırada okundu; şarkısız da gönderebilirsin. Eklemek için hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.";
 
 /** Görseller farklı tür okuduğunda gösterilen not; gönderimi engellemez. */
 export const GENRE_CONFLICT_NOTE =
@@ -281,14 +282,15 @@ export function hasReadConflict(conflicts: ReadConflicts): boolean {
 /**
  * Hiçbir değer kalmadığında 2. adımda gösterilen çelişki mesajı (`hasReadConflict`
  * doğruysa). Sayfalar okunabilir ve önbellektedir: "Tekrar dene" aynı sayfaları yeniden
- * birleştirirdi; öğrenci yanlış görseli kaldırıp yeniden okutur (yeni Gemini çağrısı yok).
+ * birleştirirdi; öğrenci yanlış görseli kaldırıp yeniden okutur (önbellekteki sayfalar için
+ * yeni Gemini çağrısı yok).
  * Dakikada 3. adımdaki gibi görsel numarası ve okunan değer sayılır.
  */
 export function readConflictStopMessage(conflicts: ReadConflicts): string {
   const parts = [
     conflicts.minutes.length > 1 ? `Görsellerde farklı dakika okundu: ${minuteReadList(conflicts.minutes)}.` : null,
     conflicts.artistsRead ? "Görsellerdeki sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu." : null,
-    conflicts.tracksRead ? "Görsellerdeki şarkı listeleri birbirini tutmuyor." : null,
+    conflicts.tracksRead ? "Görsellerdeki şarkı listeleri birbirini tutmuyor ya da aynı şarkı iki sırada okundu." : null,
     conflicts.genreRead ? "Görsellerde farklı tür okundu." : null,
   ].filter((part): part is string => part !== null);
   return [

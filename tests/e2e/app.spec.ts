@@ -298,10 +298,10 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(imageRead).toContainText("konum (EXIF)");
     await expect(imageRead).toContainText("Gemini API");
     await expect(imageRead).toContainText("diske veya veritabanına yazılmaz");
-    // Elle giriş kapalı: görselsiz giriş vaadi yok; yalnız okunan listelerdeki boş sıralar tamamlanır.
+    // Elle giriş kapalı: görselsiz giriş vaadi yok; yalnız okunan listelerdeki boş alanlar tamamlanır.
     await expect(imageRead).not.toContainText("hiç görsel seçmeden");
     await expect(imageRead).not.toContainText("okunamayan alanları");
-    await expect(imageRead).toContainText("yalnızca okunan listelerdeki boş sıraları ve eksik şarkı sanatçılarını sen tamamlarsın");
+    await expect(imageRead).toContainText("yalnızca okunan listelerdeki boş alanları (eksik sıra, şarkı adı ya da sanatçısı) sen tamamlarsın");
     await expect(page.getByText(/elle girebilirsin/)).toHaveCount(0);
     await expect(page.getByTestId("kvkk-gemini")).toContainText("Google Gemini API (sunucudan, yurt dışı)");
     await expect(page.getByTestId("kvkk-gemini")).toContainText("yurt dışına aktarılmış olur");
@@ -1309,6 +1309,118 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle bot doğrulaması odağı yalnız \"Tekrar dene\"nin sonucunda taşır, sonraki yenilemede taşımaz", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.88");
+    const page = await context.newPage();
+    // Meydan okuma action'ı (gövdesi boş argüman listesi) sırayla: geçici hata, gerçek yanıt, eski sekme.
+    let mode: "fail" | "pass" | "stale" = "fail";
+    await page.route("**/yukle", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.headers()["next-action"] || request.postData() !== "[]" || mode === "pass") {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill(
+        mode === "fail"
+          ? { status: 500, headers: { "content-type": "text/plain" }, body: "geçici hata" }
+          : { status: 409, headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" }, body: "Server Action unavailable." },
+      );
+    });
+
+    await goToPartialListRead(page, "fen", "kimya", { topArtists: ["Kuzey Rüzgarı"] });
+    const botCheck = page.getByTestId("bot-check");
+    const retry = botCheck.getByRole("button", { name: "Tekrar dene" });
+    await expect(retry).toBeVisible();
+
+    // "Tekrar dene" başarılı: tek kullanımlık odak isteği bu sonuçla biter.
+    mode = "pass";
+    await retry.click();
+    await expectBotCheckVerified(page);
+
+    // Öğrenci yazarken süre dolar ve yenileme eski sekmeye düşer: odak alanda kalır.
+    mode = "stale";
+    const name = page.getByRole("textbox", { name: "Adın", exact: true });
+    await name.fill("Deniz");
+    await expect(name).toBeFocused();
+    await botCheck.locator("altcha-widget").evaluate((widget) => {
+      widget.dispatchEvent(new CustomEvent("statechange", { detail: { state: "expired" } }));
+    });
+    await expect(botCheck.getByTestId("stale-deploy-notice")).toBeVisible();
+    await expect(name).toBeFocused();
+
+    // "Tekrar dene"nin kendisi eski sekmeye düşerse odak yenileme düğmesine gider.
+    await page.reload();
+    mode = "fail";
+    await goToPartialListRead(page, "fen", "kimya", { topArtists: ["Kuzey Rüzgarı"] });
+    await expect(retry).toBeVisible();
+    mode = "stale";
+    await retry.click();
+    await expect(botCheck.getByRole("button", { name: "Sayfayı yenile" })).toBeFocused();
+
+    await context.close();
+  });
+
+  test("/yukle yavaş bot doğrulaması süre sınırına takılmaz: yavaşlık notu çıkar, geç gelen yanıt widget'ı kurar", async ({
+    browser,
+  }) => {
+    const context = await uploadContext(browser, "203.0.113.96");
+    const page = await context.newPage();
+    // İlk meydan okuma action'ı (gövdesi boş argüman listesi) eski 15 sn sınırından da geç
+    // yanıtlanır. Next action'ları sırayla yürütür: arkasındakiler (dev'de çift efekt) de bekler.
+    let delayed = false;
+    await page.route("**/yukle", async (route) => {
+      const request = route.request();
+      if (!delayed && request.method() === "POST" && request.headers()["next-action"] && request.postData() === "[]") {
+        delayed = true;
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 17_000));
+      }
+      await route.fallback();
+    });
+
+    await goToPartialListRead(page, "fen", "kimya", { topArtists: ["Kuzey Rüzgarı"] });
+    const botCheck = page.getByTestId("bot-check");
+    const slowNote = botCheck.getByTestId("bot-check-slow");
+    await expect(slowNote).toContainText("Doğrulama yavaş yükleniyor; bağlantın yavaşsa biraz bekle.", { timeout: 14_000 });
+    await expect(slowNote).toContainText("Yenileyince seçtiğin görselleri yeniden eklemen gerekecek.");
+    await expect(slowNote.getByRole("button", { name: "Sayfayı yenile" })).toBeVisible();
+    await expect(botCheck.getByRole("alert")).toHaveCount(0);
+    const name = page.getByRole("textbox", { name: "Adın", exact: true });
+    await name.fill("Deniz");
+
+    await expectBotCheckVerified(page);
+    // Paralel yüklenen Türkçe metinler kutuya uygulanır.
+    await expect(botCheck.locator("altcha-widget")).toContainText("Doğrulandı");
+    await expect(slowNote).toHaveCount(0);
+    await expect(botCheck.getByTestId("stale-deploy-notice")).toHaveCount(0);
+    await expect(name).toBeFocused();
+
+    await context.close();
+  });
+
+  test("/yukle okuma sürerken “← Geri” yarım kalan görselleri \"Okunuyor…\"da bırakmaz", async ({ browser }) => {
+    const context = await uploadContext(browser, "203.0.113.97");
+    const page = await context.newPage();
+    await routeImageReads(page, async () => {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 5_000));
+      return { page: { topArtists: ["Kuzey Rüzgarı"] } };
+    });
+
+    await selectWrappedImages(page, "tip", "tip", ["tr-top-artists.png", "tr-top-songs.png", "tr-minutes-genre.png"]);
+
+    const thumbs = page.getByRole("list", { name: "Seçilen ekran görüntüleri" }).getByRole("listitem");
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(3);
+    await page.getByRole("button", { name: "← Geri" }).click();
+    await page.getByRole("button", { name: "Devam et" }).click();
+
+    await expect(thumbs).toHaveCount(3);
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(0);
+    await expect(thumbs.filter({ hasText: "Bekliyor" })).toHaveCount(3);
+
+    await context.close();
+  });
+
   test("/yukle okunamayan yuvaya kilitli sanatçının adı yazılırsa hata düzenlenen satırda, kilitli satır açılmaz", async ({
     browser,
   }) => {
@@ -1416,6 +1528,31 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await context.close();
   });
 
+  test("/yukle okumayı durduran hatada yarım kalan görseller \"Okunuyor…\"da kalmaz", async ({ browser }) => {
+    const context = await uploadContext(browser, "203.0.113.89");
+    const page = await context.newPage();
+    // İlk istek hemen okumayı durdurur; diğer ikisi uçuşta kalır.
+    let reads = 0;
+    await routeImageReads(page, async () => {
+      reads += 1;
+      if (reads === 1) {
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 500));
+        return { error: "read_unavailable", status: 503 };
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 5_000));
+      return { page: { topArtists: ["Kuzey Rüzgarı"] } };
+    });
+
+    await selectWrappedImages(page, "tip", "tip", ["tr-top-artists.png", "tr-top-songs.png", "tr-minutes-genre.png"]);
+
+    await expect(page.getByRole("alert").getByRole("button", { name: "Tekrar dene" })).toBeVisible();
+    const thumbs = page.getByRole("list", { name: "Seçilen ekran görüntüleri" }).getByRole("listitem");
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(0);
+    await expect(thumbs.filter({ hasText: "Bekliyor" })).toHaveCount(3);
+
+    await context.close();
+  });
+
   test("/yukle görsel okuma sırasında iptal çalışır ve HEIC dosyası Türkçe uyarıyla reddedilir", async ({
     browser,
   }) => {
@@ -1433,9 +1570,14 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     const progressPanel = page.getByTestId("ocr-progress-panel");
     await expect(progressPanel).toBeVisible();
     await expect(progressPanel).toContainText("Görseller okunuyor");
+    const thumbs = page.getByRole("list", { name: "Seçilen ekran görüntüleri" }).getByRole("listitem");
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(3);
     await page.getByRole("button", { name: "İptal et" }).click();
 
     await expect(progressPanel).toBeHidden();
+    // Yarım kalan okumalar "Okunuyor…"da kalmaz.
+    await expect(thumbs.filter({ hasText: "Okunuyor…" })).toHaveCount(0);
+    await expect(thumbs.filter({ hasText: "Bekliyor" })).toHaveCount(3);
     await expect(page.getByRole("heading", { name: "Wrapped’ın" })).toBeVisible();
     await expect(page.getByText("Görsel okuma iptal edildi.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Tekrar oku" })).toBeVisible();
@@ -1547,6 +1689,36 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await expect(page).toHaveURL(/\/panel\/giris$/);
   });
 
+  test("/panel/giris eski sekmede her giriş denemesinden sonra odak yenileme düğmesine gider", async ({ page }) => {
+    await page.goto("/panel/giris");
+    let staleLogins = 0;
+    await page.route("**/panel/giris", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.headers()["next-action"]) {
+        await route.fallback();
+        return;
+      }
+      staleLogins += 1;
+      // Yanıt gecikir: bekleyen durum (devre dışı düğme) ekrana yazılır ve odak düşer.
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 300));
+      await route.fulfill({
+        status: 409,
+        headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" },
+        body: "Server Action unavailable.",
+      });
+    });
+
+    const reload = page.getByTestId("stale-deploy-notice").getByRole("button", { name: "Sayfayı yenile" });
+    const submit = page.getByRole("button", { name: "Giriş yap" });
+    for (const attempt of [1, 2, 3]) {
+      await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+      await submit.click();
+      await expect.poll(() => staleLogins).toBe(attempt);
+      await expect(submit).toBeEnabled();
+      await expect(reload).toBeFocused();
+    }
+  });
+
   test("/panel eski sekmede işaretleme yapılırsa tek yenileme uyarısı görünür kalır ve odağı alır", async ({
     page,
   }) => {
@@ -1609,6 +1781,52 @@ test.describe("ESOGÜ Wrapped E2E (açılış öncesi)", () => {
     await notice.getByRole("button", { name: "Sayfayı yenile" }).click();
     await expect(page.getByText("Toplam gönderim")).toBeVisible();
     await expect(page.getByTestId("stale-deploy-notice")).toHaveCount(0);
+  });
+
+  test("/panel eski sekmede otomatik yenileme uyarı gösterir, odağı taşımaz ve istek göndermeyi bırakır", async ({
+    page,
+  }) => {
+    // Ayrı IP: bu girişin hız sınırı kovası diğer panel testleriyle paylaşılmaz.
+    await page.setExtraHTTPHeaders({ "x-real-ip": "203.0.113.90" });
+    // 30 sn'lik otomatik yenileme sahte saatle ilerletilir.
+    await page.clock.install();
+    await page.goto("/panel/giris");
+    await page.locator("#admin-password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Giriş yap" }).click();
+    await expect(page).toHaveURL(/\/panel$/);
+    await expect(page.locator('section[aria-labelledby="submissions-heading"] [aria-busy="false"]')).toBeVisible();
+
+    let staleCalls = 0;
+    await page.route("**/panel", async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || !request.headers()["next-action"]) {
+        await route.fallback();
+        return;
+      }
+      staleCalls += 1;
+      await route.fulfill({
+        status: 409,
+        headers: { "x-nextjs-action-not-found": "1", "content-type": "text/plain" },
+        body: "Server Action unavailable.",
+      });
+    });
+
+    const searchBox = page.getByLabel("Ad, sanatçı, şarkı veya /sen/ linki");
+    await searchBox.focus();
+    await page.clock.runFor(30_000);
+
+    const notice = page.getByTestId("stale-deploy-notice");
+    await expect(notice).toHaveText(/Site güncellendi\. Devam etmek için sayfayı yenile\./);
+    // Yönetici bir şey yapmadı: odak yazdığı alanda kalır.
+    await expect(searchBox).toBeFocused();
+    expect(staleCalls).toBe(1);
+
+    // Sonraki dört yenileme zamanı geçer: hiçbir action isteği daha gitmez.
+    await page.clock.runFor(120_000);
+    // Tarayıcının (varsa) yeni isteği göndermesi için gerçek zamanda kısa bekleme.
+    await page.waitForTimeout(1_000);
+    expect(staleCalls).toBe(1);
+    await expect(searchBox).toBeFocused();
   });
 
   test("/panel gönderimi /sen linkiyle bulur, onay diyaloğuyla kalıcı siler ve kart 404 olur", async ({

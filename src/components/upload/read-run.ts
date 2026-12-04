@@ -1,4 +1,6 @@
+import { loadAltcha } from "@/components/upload/altcha-loader";
 import type { OcrStepError, SelectedImageStatus } from "@/components/upload/OcrStep";
+import { preload } from "@/lib/cached-import";
 import type { ActionError, ImageReadErrorCode, ImageReadResult } from "@/lib/upload-contract";
 import { READ_CONFLICT_ERROR_CODE, hasAnyReadValue, hasReadConflict, readConflictStopMessage } from "@/lib/upload-form";
 import { readWrappedImageWithRetry } from "@/lib/wrapped-read/client";
@@ -22,6 +24,8 @@ export interface ReadRunDeps {
   isHeic: (file: File, header: Uint8Array | undefined) => boolean;
   prepare: (file: Blob) => Promise<Blob>;
   read: (image: Blob, signal: AbortSignal) => Promise<ImageReadResult>;
+  /** 3. adımdaki bot doğrulaması modülü. */
+  loadBotCheck: () => Promise<unknown>;
 }
 
 export const BROWSER_READ_RUN_DEPS: ReadRunDeps = {
@@ -29,6 +33,7 @@ export const BROWSER_READ_RUN_DEPS: ReadRunDeps = {
   isHeic: isUnsupportedHeicFile,
   prepare: prepareImageForRead,
   read: readWrappedImageWithRetry,
+  loadBotCheck: loadAltcha,
 };
 
 export interface ReadRunOptions {
@@ -54,8 +59,8 @@ export type ReadRunOutcome =
   | { kind: "nothing_read" }
   /**
    * Görseller değer okudu ama birleştirmede çelişip hepsi boşaldı. Sayfalar
-   * okunabilirdir ve önbellekte kalır: yanlış görsel kaldırılınca yeniden okuma
-   * Gemini'ye gitmeden 3. adıma geçer.
+   * okunabilirdir ve önbellekte kalır: yanlış görsel kaldırılınca yeniden okuma bu
+   * sayfaları yeniden göndermez (önbellekte olmayan boş görsel yine gönderilir).
    */
   | { kind: "conflict"; message: string }
   | { kind: "review"; draft: OcrDraft; conflicts: ReadConflicts; unreadableNotices: string[] };
@@ -98,6 +103,10 @@ export async function runImageRead({
 
   if (heicStatuses.size > 0) onStatuses(heicStatuses);
   if (readableEntries.length === 0) return { kind: "heic_only" };
+
+  // Okuma sürerken bot doğrulaması modülü de insin: 3. adım açıldığında çoğunlukla hazırdır.
+  // Yalnız HEIC seçildiyse (okuma başlamaz) ya da okuma başlık denetiminde durduysa inmez.
+  preload(deps.loadBotCheck);
 
   const total = readableEntries.length;
   onProgress(0, total);
@@ -205,6 +214,27 @@ export async function runImageRead({
     conflicts: detectReadConflicts(pages, readableEntries.map((entry) => entry.displayIndex)),
     unreadableNotices,
   };
+}
+
+/**
+ * İptalde ya da ölümcül hatada yarım kalan okumaların rozeti "Okunuyor…"da kalmaz:
+ * `reading` olan görseller `pending`e döner, diğerleri aynen kalır.
+ */
+export function resetReadingImages<T extends { status: SelectedImageStatus }>(items: readonly T[]): T[] {
+  return items.map((item) => (item.status === "reading" ? { ...item, status: "pending" } : item));
+}
+
+/**
+ * Süren okumayı durdurur (iptal, "← Geri", yeni okuma): denetimi iptal edip bırakır,
+ * yarım kalan rozetleri `resetBadges` ile "Bekliyor"a döndürür (bkz. `resetReadingImages`).
+ * Süren okuma yoksa hiçbir şey yapmaz; rozetler bir önceki okumanın sonucunda kalır.
+ */
+export function abortReadRun(run: { current: AbortController | null }, resetBadges: () => void): void {
+  const controller = run.current;
+  if (controller === null) return;
+  controller.abort();
+  run.current = null;
+  resetBadges();
 }
 
 export const NOTHING_READ_ERROR =

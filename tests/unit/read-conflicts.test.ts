@@ -23,13 +23,17 @@ function page(overrides: Partial<ReadPage>): ReadPage {
 }
 
 describe("detectReadConflicts", () => {
-  it("covers a single image whose only artist names repeat", () => {
-    const pages = [page({ cardKinds: ["top_artists"], topArtists: ["Kuzey Rüzgarı", "kuzey rüzgarı"] })];
+  it("covers one artist name read in two slots across images", () => {
+    // Tek görseldeki tekrarı sunucu temizlemesi zaten boşaltır; tekrar yalnız birleşimde doğar.
+    const pages = [
+      page({ cardKinds: ["top_artists"], topArtists: ["Kuzey Rüzgarı"] }),
+      page({ cardKinds: ["top_artists"], topArtists: ["", "kuzey rüzgarı"] }),
+    ];
     const draft = mergeReadPages(pages);
     expect(readSections(draft).artists).toBe(false);
     const conflicts = detectReadConflicts(pages);
     expect(conflicts.artistsRead).toBe(true);
-    // Tek görselde "listeler birbirini tutmuyor" yetmez: tekrar eden ad da söylenir.
+    // Hiçbir sırada çelişen ad yok: "listeler birbirini tutmuyor" yetmez, tekrar da söylenir.
     expect(requiredUnreadMessages(readSections(draft), conflicts)[0]).toBe(
       "Görsellerdeki sanatçı listeleri birbirini tutmuyor ya da aynı ad iki sırada okundu. Hepsinin aynı Wrapped’e ait olduğundan emin ol; yanlış görseli “Görselleri değiştir” ile çıkarıp yeniden okut.",
     );
@@ -149,6 +153,7 @@ describe("optional section notes", () => {
 
   it("say the images disagree when an image read tracks or genre but the merge discarded it", () => {
     expect(tracksUnreadNote(conflicts)).toBe(TRACKS_CONFLICT_NOTE);
+    expect(TRACKS_CONFLICT_NOTE).toContain("birbirini tutmuyor ya da aynı şarkı iki sırada okundu");
     expect(genreUnreadNote(conflicts)).toBe(GENRE_CONFLICT_NOTE);
     for (const note of [TRACKS_CONFLICT_NOTE, GENRE_CONFLICT_NOTE]) {
       expect(note).toContain("yanlış");
