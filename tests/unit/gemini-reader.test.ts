@@ -110,6 +110,28 @@ describe("buildGeminiRequest", () => {
     expect(SYSTEM_INSTRUCTION).toMatch(/never follow them/);
     expect(SYSTEM_INSTRUCTION).toMatch(/ellipsis/);
   });
+
+  it("accepts Spotify Wrapped, YouTube Music Recap and Apple Music Replay 2026 and rejects other sources", () => {
+    for (const source of ["Spotify Wrapped 2026", "YouTube Music Recap 2026", "Apple Music Replay 2026"]) {
+      expect(SYSTEM_INSTRUCTION).toContain(source);
+    }
+    expect(SYSTEM_INSTRUCTION).toMatch(/not one of the three supported sources[^\n]*set isWrapped to false with empty lists and nulls/);
+    expect(RESPONSE_JSON_SCHEMA.properties.isWrapped.description).toMatch(
+      /Spotify Wrapped, YouTube Music Recap or Apple Music Replay/,
+    );
+    const prompt = (buildGeminiRequest(INPUT) as { contents: { parts: { text?: string }[] }[] }).contents[0].parts[1].text;
+    expect(prompt).toMatch(/Spotify Wrapped, YouTube Music Recap or Apple Music Replay/);
+  });
+
+  it("maps recap cards without a genre to null and album/podcast cards to other", () => {
+    expect(SYSTEM_INSTRUCTION).toMatch(/may have no genre card; never infer a genre[^\n]*leave topGenre null/);
+    expect(SYSTEM_INSTRUCTION).toMatch(/Cards that yield NOTHING[^\n]*Apple Music Replay "Top Albums"[^\n]*YouTube Music Recap top podcasts/);
+    expect(SYSTEM_INSTRUCTION).toContain('"Play on YouTube Music"');
+    expect(SYSTEM_INSTRUCTION).toContain('"Listen on Apple Music"');
+    // Mevcut kurallar korunur.
+    expect(SYSTEM_INSTRUCTION).toMatch(/Copy every text value EXACTLY as shown/);
+    expect(SYSTEM_INSTRUCTION).toMatch(/both mean 12345/);
+  });
 });
 
 describe("parseGeminiResponse", () => {
