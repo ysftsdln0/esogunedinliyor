@@ -78,20 +78,29 @@ async function UploadContent() {
           {SITE.name} {SITE.year}
         </p>
         <h1 className={ui.stepHeading}>
-          Yükleme henüz açılmadı
+          {status.ended ? "Yüklemeler kapandı" : "Yükleme henüz açılmadı"}
         </h1>
         <p className={`${ui.lead} mx-auto max-w-md`}>
-          Yükleme açıldığında Spotify Wrapped, YouTube Music Recap ya da Apple
-          Music Replay bilgilerini buradan ekleyebileceksin.
+          {status.ended
+            ? "Katılan herkese teşekkürler. Kampüsün sonuçlarını hikâyede izleyebilirsin."
+            : "Yükleme açıldığında Spotify Wrapped, YouTube Music Recap ya da Apple Music Replay bilgilerini buradan ekleyebileceksin."}
         </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-3">
-          <Link
-            href="/"
-            className={ui.primaryButton}
-          >
-            Ana sayfaya dön
-          </Link>
+          {status.ended ? (
+            <Link href="/hikaye" className={ui.primaryButton}>
+              Hikâyeyi izle
+            </Link>
+          ) : (
+            <Link href="/" className={ui.primaryButton}>
+              Ana sayfaya dön
+            </Link>
+          )}
+          {ownCardPath && (
+            <Link href={ownCardPath} className={ui.secondaryButton}>
+              Kartını gör
+            </Link>
+          )}
           <Link
             href="/kvkk"
             className={ui.secondaryButton}

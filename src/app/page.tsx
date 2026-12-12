@@ -92,7 +92,7 @@ async function HeroUploadCta() {
       className={`${CTA_SLOT_CLASS} inline-flex animate-fade-in items-center justify-center gap-2 border border-salmon/30 px-3 text-center text-[13px] font-medium leading-tight text-salmon/85 sm:gap-2.5 sm:px-5 sm:text-sm`}
     >
       <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-salmon/70" />
-      Yükleme yakında açılıyor
+      {status?.ended ? "Yüklemeler kapandı" : "Yükleme yakında açılıyor"}
     </span>
   );
 }
