@@ -4,6 +4,7 @@ import { REVEAL_AT } from "../../src/config/site";
 import { seedFakeData } from "../../scripts/seed-fake-data";
 import { artists, events, submissions, tracks } from "../../src/server/schema";
 import { computeCampusStats, computePersonalStats } from "../../src/server/stats";
+import { GROUP_MINIMUM, ORG_GROUP_MINIMUM } from "../../src/server/stats-math";
 import { clearStatsFixtures, connectTestDb } from "./database";
 
 const { db, close } = connectTestDb();
@@ -41,9 +42,12 @@ describe("synthetic data on PostgreSQL", () => {
     expect(campus.avgMinutes).toBeLessThanOrEqual(35_000);
     expect((eventDates.last?.getTime() ?? 0) - (eventDates.first?.getTime() ?? 0))
       .toBeGreaterThan(24 * 60 * 60 * 1000);
-    expect(facultyCounts.filter(({ participants }) => participants < 10)).toHaveLength(2);
+    // İki küçük fakülte 5–9 kişidir: genel eşiğin (10) altında ama fakülte eşiğinde (5) yayımlanır.
+    const small = facultyCounts.filter(({ participants }) => participants < GROUP_MINIMUM);
+    expect(small).toHaveLength(2);
+    expect(small.every(({ participants }) => participants >= ORG_GROUP_MINIMUM)).toBe(true);
     expect(campus.faculties.map(({ id }) => id).sort())
-      .toEqual(facultyCounts.filter(({ participants }) => participants >= 10).map(({ id }) => id).sort());
+      .toEqual(facultyCounts.filter(({ participants }) => participants >= ORG_GROUP_MINIMUM).map(({ id }) => id).sort());
     expect(campus.nicheArtists).toHaveLength(8);
     expect(campus.nicheArtists.every(({ listeners }) => listeners === 1 || listeners === 2)).toBe(true);
 

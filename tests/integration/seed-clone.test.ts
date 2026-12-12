@@ -31,7 +31,7 @@ afterAll(async () => {
 describe("seed:clone on PostgreSQL", { timeout: 120_000 }, () => {
   it("dry-run reports a passing gate and leaves the database untouched", async () => {
     const original = await computeCampusStats(db, now);
-    const report = await cloneSubmissions(db, { count: 600, seed: 7, commit: false, maxAttempts: 20, now, log: silent });
+    const report = await cloneSubmissions(db, { count: original.participants * 2, seed: 7, commit: false, maxAttempts: 20, now, log: silent });
 
     expect(report.committed).toBe(false);
     expect(report.diffs).toEqual([]);
