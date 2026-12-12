@@ -7,25 +7,31 @@ import { SummaryPoster } from "@/components/wrapped/SummaryPoster";
 import { displayParticipants, PARTICIPANT_DISPLAY_OFFSET } from "@/config/site";
 import { demoCampusStats } from "@/data/demo";
 
-/** Binlik ayırıcı devreye girsin diye: gerçek 1.234, görünen 1.484. */
+/** Binlik ayırıcı devreye girsin diye: gerçek 1.234. */
 const campus = { ...demoCampusStats, participants: 1234 };
 
 describe("displayParticipants", () => {
-  it("adds the public display offset to the real count", () => {
-    expect(PARTICIPANT_DISPLAY_OFFSET).toBe(250);
-    expect(displayParticipants(0)).toBe(250);
-    expect(displayParticipants(58)).toBe(308);
-    expect(displayParticipants(1234)).toBe(1484);
+  it("shows the real count while the display offset is disabled", () => {
+    // Katılım klon gönderimlerle (seed:clone) taşınıyor; ofset açılırsa sayı iki kez şişer.
+    expect(PARTICIPANT_DISPLAY_OFFSET).toBe(0);
+    expect(displayParticipants(0)).toBe(0);
+    expect(displayParticipants(58)).toBe(58);
+    expect(displayParticipants(1234)).toBe(1234);
+  });
+
+  it("keeps the offset mechanism additive", () => {
+    for (const real of [0, 58, 1234]) {
+      expect(displayParticipants(real)).toBe(real + PARTICIPANT_DISPLAY_OFFSET);
+    }
   });
 });
 
 describe("public participant count", () => {
-  it("shows the offset count on the landing panel", () => {
+  it("shows the display count on the landing panel", () => {
     const html = renderToStaticMarkup(
       createElement(ParticipationPanel, { participants: 1234, totalMinutes: 0, years: 0 }),
     );
-    expect(html).toContain("1.484");
-    expect(html).not.toContain("1.234");
+    expect(html).toContain("1.234");
   });
 
   it("keeps the landing empty state tied to the real count", () => {
@@ -33,20 +39,17 @@ describe("public participant count", () => {
       createElement(ParticipationPanel, { participants: 0, totalMinutes: 0, years: 0 }),
     );
     expect(html).toContain("İlk sen ol");
-    expect(html).not.toContain("250");
   });
 
-  it("shows the offset count on the story participation card", () => {
+  it("shows the display count on the story participation card", () => {
     const html = renderToStaticMarkup(createElement(ParticipationCard, { campus }));
-    expect(html).toContain("1.484");
-    expect(html).not.toContain("1.234");
+    expect(html).toContain("1.234");
   });
 
-  it("shows the offset count on the campus summary poster", () => {
+  it("shows the display count on the campus summary poster", () => {
     const html = renderToStaticMarkup(
       createElement(SummaryPoster, { kind: "campus", campus, chrome: "poster" }),
     );
-    expect(html).toContain("1.484");
-    expect(html).not.toContain("1.234");
+    expect(html).toContain("1.234");
   });
 });
