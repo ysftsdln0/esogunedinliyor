@@ -123,7 +123,8 @@ describe("populated campus", () => {
       { rank: 2, name: "Sanatçı A", listeners: 10, firstPlaceCount: 1, topListShare: 10 / 29 },
     ]);
     expect(campus.topTracks.map(({ title }) => title)).toEqual(["Şarkı B", "Şarkı A"]);
-    expect(campus.faculties.map(({ id }) => id)).toEqual(["tip", "egitim"]);
+    // Fen 9 kişiyle fakülte eşiğinin (5) üstünde; ortalama dakikaya göre azalan.
+    expect(campus.faculties.map(({ id }) => id)).toEqual(["tip", "fen", "egitim"]);
     expect(campus.faculties[0]).toMatchObject({
       avgMinutes: 25_500, topArtist: "Sanatçı B",
       // Spotify kaynak adresi değil, kendi sunucumuzdaki kapak yolu.
@@ -426,15 +427,16 @@ describe("department stats", () => {
     const people = [
       // 12 kişi, ort. 20 000 dk; lider sanatçı açık ara.
       ...members("bilgisayar-muhendisligi", "muhendislik-mimarlik", 12, 20_000, [leaderId]),
-      // Tam eşikte 10 kişi, ort. 30 000 dk; iki sanatçı eşit dinleyici, 1. sıra oyu bağı çözer.
+      // 10 kişi, ort. 30 000 dk; iki sanatçı eşit dinleyici, 1. sıra oyu bağı çözer.
       ...members("makine-muhendisligi", "muhendislik-mimarlik", 7, 30_000, [runnerUpId, leaderId]),
       ...members("makine-muhendisligi", "muhendislik-mimarlik", 3, 30_000, [leaderId, runnerUpId]),
       // İşaretli gönderim ne sayıya ne ortalamaya girer.
       ...members("makine-muhendisligi", "muhendislik-mimarlik", 1, 500_000, [leaderId], true),
       // Eşiği geçse de "Diğer bölüm" hikâyede gösterilmez.
       ...members("muhendislik-mimarlik-diger", "muhendislik-mimarlik", 10, 50_000, [leaderId]),
-      // Eşik altı (9 kişi) bölüm gizli.
-      ...members("kimya", "fen", 9, 60_000, [leaderId]),
+      // Tam eşikte (5 kişi) bölüm yayımlanır; 4 kişilik bölüm gizli.
+      ...members("kimya", "fen", 5, 60_000, [leaderId]),
+      ...members("fizik", "fen", 4, 65_000, [leaderId]),
       // Bölüm alanından önceki gönderimler bölüm istatistiğine girmez.
       ...members(null, "fen", 10, 70_000, [leaderId]),
     ];
@@ -447,9 +449,14 @@ describe("department stats", () => {
     await clearStatsFixtures(db);
   });
 
-  it("publishes departments at the group minimum, hides catch-all rows and picks the leader by rank", async () => {
+  it("publishes departments at the organisation minimum (5), hides catch-all rows and picks the leader by rank", async () => {
     const campus = await computeCampusStats(db, reveal);
     expect(campus.departments).toEqual([
+      {
+        id: "kimya", name: "Kimya", shortName: "Kimya",
+        facultyShortName: "Fen", avgMinutes: 60_000,
+        topArtist: "Bölüm Lideri", topArtistImageUrl: undefined,
+      },
       {
         id: "makine-muhendisligi", name: "Makine Mühendisliği", shortName: "Makine Müh.",
         facultyShortName: "Mühendislik", avgMinutes: 30_000,
@@ -513,6 +520,26 @@ describe("department complementary suppression", () => {
       ...people("endustri-muhendisligi", "muhendislik-mimarlik", 4, 40_000),
     ]);
     expect(departments).toEqual(["bilgisayar-muhendisligi"]);
+  });
+
+  it("keeps a department when the residual is exactly the organisation minimum, hides it one below", async () => {
+    expect(await campusDepartmentsFor([...people("tip", "tip", 12, 30_000), ...people("tip-diger", "tip", 5, 90_000)]))
+      .toEqual(["tip"]);
+    expect(await campusDepartmentsFor([...people("tip", "tip", 12, 30_000), ...people("tip-diger", "tip", 4, 90_000)]))
+      .toEqual([]);
+  });
+
+  it("publishes a 5-person faculty and a 5-person department but hides a 4-person faculty", async () => {
+    await clearStatsFixtures(db);
+    await db.insert(submissions).values([
+      ...people("bilgisayar-muhendisligi", "muhendislik-mimarlik", 12, 20_000),
+      ...people("tip", "tip", 5, 40_000),
+      ...people("hemsirelik", "saglik-bilimleri", 4, 50_000),
+    ]);
+    const campus = await computeCampusStats(db, reveal);
+    expect(campus.participants).toBe(21);
+    expect(campus.faculties.map(({ id }) => id)).toEqual(["tip", "muhendislik-mimarlik"]);
+    expect(campus.departments.map(({ id }) => id)).toEqual(["tip", "bilgisayar-muhendisligi"]);
   });
 
   it("keeps every department when the residual reaches the group minimum", async () => {

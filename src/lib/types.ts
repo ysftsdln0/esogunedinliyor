@@ -61,7 +61,7 @@ export interface FacultyStats {
 }
 
 /**
- * Bölüm bazında özet. Fakülteyle aynı 10 kişilik gizlilik eşiğine ek olarak
+ * Bölüm bazında özet. Fakülteyle aynı 5 kişilik gizlilik eşiğine ek olarak
  * tamamlayıcı gizleme uygulanır (`departmentVisibility`); fakültelerin "Diğer bölüm"
  * satırları burada yer almaz. Katılımcı sayısı fark saldırısını önlemek için yoktur.
  */

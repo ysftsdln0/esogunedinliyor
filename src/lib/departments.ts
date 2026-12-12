@@ -16,7 +16,7 @@ export const MAX_DEPARTMENT_ID_LENGTH = 64;
  * Bölümün kampüs hikâyesindeki durumu (`departmentVisibility`, `src/server/stats-math.ts`):
  * - `visible`: yayımlanır.
  * - `other`: fakültenin "Diğer bölüm" satırı; hiç yayımlanmaz.
- * - `below-threshold`: 10 kişilik gizlilik eşiğinin altında.
+ * - `below-threshold`: 5 kişilik gizlilik eşiğinin altında.
  * - `complementary`: eşiği geçer ama yayımlanırsa fakülte farkından eşik altı bir
  *   artık grup (Diğer + eşik altı bölümler + bölümsüz eski gönderimler) açığa çıkar.
  */

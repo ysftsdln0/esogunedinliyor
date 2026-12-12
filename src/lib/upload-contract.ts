@@ -440,7 +440,7 @@ export interface DashboardFaculty {
   participants: number;
   /** Katılımcı yoksa `null`. */
   avgMinutes: number | null;
-  /** 10 kişilik gizlilik eşiğinin altında; kampüs hikâyesinde görünmez. */
+  /** 5 kişilik fakülte gizlilik eşiğinin altında; kampüs hikâyesinde görünmez. */
   belowThreshold: boolean;
 }
 

@@ -72,7 +72,7 @@ const faculties: FacultyStats[] = [
 /**
  * Demo katılımcı sayıları. Hikâye tipleri fakülte/bölüm katılımcı sayısını taşımaz
  * (fark saldırısı); kampüs toplamları ve tutarlılık bunlardan hesaplanır. Her bölüm
- * kendi fakültesinin içinde kalır ve fakülte − bölümler artığı 0 ya da ≥ 10'dur
+ * kendi fakültesinin içinde kalır ve fakülte − bölümler artığı 0 ya da ≥ 5'tir
  * (tamamlayıcı gizleme kuralı, `departmentVisibility`). Ör. Tıp: 156 kişi Tıp bölümü
  * (ort. 27.880 dk) + 12 kişi "Diğer"/bölümsüz (ort. 21.300 dk) = 168 kişi, ort. 27.410 dk.
  */

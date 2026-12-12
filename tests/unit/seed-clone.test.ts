@@ -24,7 +24,8 @@ function row(
 
 /**
  * A: a1 ve a2 12'şer, a3 3 kişi (eşik altı) → artık 3, a1/a2'den küçüğü tamamlayıcı gizlenir.
- * B: b1 12 kişi, b-diger 10 kişi → artık 10, b1 görünür. C: 5 kişi, fakülte yayımlanmaz.
+ * B: b1 12 kişi, b-diger 10 kişi → artık 10, b1 görünür. C: 4 kişi, fakülte yayımlanmaz.
+ * D: 5 kişi, tam fakülte eşiğinde (5) yayımlanır; d1 bölümü de görünür.
  * Türler: 30 Pop, 5 Caz (gizli → Diğer kovası), 6 "Diğer", gerisi boş.
  */
 function dataset(): SourceSubmission[] {
@@ -37,7 +38,8 @@ function dataset(): SourceSubmission[] {
   add(3, "A", "a3", 40_000);
   add(12, "B", "b1", 25_000);
   add(10, "B", "B-diger", 35_000);
-  add(5, "C", "c1", 10_000);
+  add(4, "C", "c1", 10_000);
+  add(5, "D", "d1", 15_000);
   rows.forEach((value, index) => {
     value.topGenre = index < 30 ? "Pop" : index < 35 ? "Caz" : index < 41 ? "Diğer" : null;
   });
@@ -92,13 +94,16 @@ describe("cloneTemplate", () => {
     expect(model.departmentVisibility.get("b1")).toBe("visible");
     expect(model.departmentVisibility.get("B-diger")).toBe("other");
     expect([...model.complementaryFaculties]).toEqual(["A"]);
-    expect(model.view.faculties.map(({ id }) => id).sort()).toEqual(["A", "B"]);
-    expect(model.view.departments.map(({ id }) => id).sort()).toEqual(["a2", "b1"]);
+    expect(model.view.faculties.map(({ id }) => id).sort()).toEqual(["A", "B", "D"]);
+    expect(model.view.departments.map(({ id }) => id).sort()).toEqual(["a2", "b1", "d1"]);
+    expect(model.departmentVisibility.get("c1")).toBe("below-threshold");
+    expect(model.departmentVisibility.get("d1")).toBe("visible");
   });
 
   it("skips unpublished faculties and residual rows of faculties with complementary suppression", () => {
     expect(cloneTemplate(find("c1-0"), model)).toBeNull();
     expect(cloneTemplate(find("a3-0"), model)).toBeNull();
+    expect(cloneTemplate(find("d1-0"), model)?.departmentId).toBe("d1");
   });
 
   it("keeps visible and complementary departments, moves other residual rows to no department", () => {

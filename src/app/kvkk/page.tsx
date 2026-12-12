@@ -166,8 +166,8 @@ async function KvkkBody() {
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink/85">
           <li>
             ESOGÜ kampüsünün anonim müzik istatistiklerini ve fakülte
-            özetlerini üretmek. 10 kişiden az katılımlı fakülte ve tür grupları
-            ayrı gösterilmez. Niş köşe, 1–2 kişinin listesinde yer alan
+            özetlerini üretmek. 5 kişiden az katılımlı fakülte ve bölümler ile 10
+            kişiden az katılımlı tür grupları ayrı gösterilmez. Niş köşe, 1–2 kişinin listesinde yer alan
             sanatçıları, dinleyicilerin kimliğini veya kişisel listelerini
             açıklamadan gösterir.
           </li>

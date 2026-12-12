@@ -3,6 +3,13 @@ import { type DepartmentVisibility, isOtherDepartment } from "../lib/departments
 import type { NicheArtist } from "../lib/types";
 
 export const GROUP_MINIMUM = 10;
+
+/**
+ * Fakülte ve bölüm yayım eşiği (sahip kararı 2026-12-12, k = 5). Yalnız fakülte kartı,
+ * bölüm kartı ve bunlara bağlı tamamlayıcı gizleme için geçerlidir; kampüs geneli, tür
+ * ve kişisel karşılaştırma eşikleri `GROUP_MINIMUM` (10) olarak kalır.
+ */
+export const ORG_GROUP_MINIMUM = 5;
 /** Kampüs hikâyesindeki en çok dinlenen sanatçı ve şarkı listelerinin uzunluğu. */
 export const TOP_LIMIT = 10;
 /** Tür dağılımının yayımlanması için gereken, türünü yazmış en az katılımcı sayısı. */

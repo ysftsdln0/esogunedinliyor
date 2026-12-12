@@ -14,7 +14,7 @@ import { normalizeName } from "./normalize";
 import { removeSubmissions } from "./retention";
 import { artists, departments, events, faculties, submissionArtists, submissions, submissionTracks, tracks } from "./schema";
 import { compareRank, readArtistCounts, readTrackCounts } from "./stats";
-import { departmentVisibility, GROUP_MINIMUM } from "./stats-math";
+import { departmentVisibility, ORG_GROUP_MINIMUM } from "./stats-math";
 
 const HOUR = 3_600_000;
 const HOURLY_WINDOW = 72;
@@ -65,7 +65,7 @@ async function readFaculties(db: Db, now: Date): Promise<DashboardFaculty[]> {
     ))
     .groupBy(faculties.id);
   return rows
-    .map((row) => ({ ...row, avgMinutes: row.participants > 0 ? row.avgMinutes : null, belowThreshold: row.participants < GROUP_MINIMUM }))
+    .map((row) => ({ ...row, avgMinutes: row.participants > 0 ? row.avgMinutes : null, belowThreshold: row.participants < ORG_GROUP_MINIMUM }))
     .sort((a, b) => b.participants - a.participants || a.name.localeCompare(b.name, "tr"));
 }
 
@@ -106,7 +106,11 @@ function withStoryVisibility(
   rows: readonly Omit<DashboardDepartment, "storyVisibility">[],
   facultyRows: readonly DashboardFaculty[],
 ): DashboardDepartment[] {
-  const visibility = departmentVisibility(rows, new Map(facultyRows.map(({ id, participants }) => [id, participants])));
+  const visibility = departmentVisibility(
+    rows,
+    new Map(facultyRows.map(({ id, participants }) => [id, participants])),
+    ORG_GROUP_MINIMUM,
+  );
   return rows.map((row) => ({ ...row, storyVisibility: visibility.get(row.id) ?? "below-threshold" }));
 }
 
