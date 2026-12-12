@@ -317,9 +317,11 @@ export interface FacultyOption {
 }
 
 export interface UploadStatus {
-  /** KVKK veri sorumlusu bilgisi tanımlı değilse `false`; form "Yükleme henüz açılmadı" gösterir. */
+  /** Veri sorumlusu tanımlı değilse ya da süre dolduysa `false`; nedeni `ended` ayırır. */
   open: boolean;
-  /** `/kvkk` sayfası için veri sorumlusu bilgisi; kapalıysa `null`. */
+  /** `UPLOAD_CLOSES_AT` geçtiyse `true`; sayfalar "Yüklemeler kapandı" gösterir. */
+  ended: boolean;
+  /** `/kvkk` sayfası için veri sorumlusu bilgisi; tanımlı değilse `null`. Süre dolunca da döner. */
   controller: { name: string; contact: string } | null;
 }
 

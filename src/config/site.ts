@@ -24,6 +24,9 @@ export const SITE = {
 /** Kampüs hikâyesinin herkese açılacağı an (Europe/Istanbul). */
 export const REVEAL_AT = "2026-12-12T20:00:00+03:00";
 
+/** Bu andan sonra yeni gönderim alınmaz (sahip kararı 2026-12-12): sonuçlar açılınca yükleme kapanır. */
+export const UPLOAD_CLOSES_AT = REVEAL_AT;
+
 /**
  * Katılımcı sayısına yalnız kamuya görünen yerde eklenir. Sunucu hesapları, grup
  * eşikleri, boş durum kontrolleri ve yönetim paneli gerçek sayıyla çalışır.
