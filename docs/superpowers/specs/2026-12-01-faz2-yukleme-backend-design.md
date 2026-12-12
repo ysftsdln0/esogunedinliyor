@@ -111,10 +111,10 @@ Açılıştan önce `/hikaye` yalnızca kişisel kartı ve geri sayımı göster
 - Top 10 sanatçı: kişisel top 5 listelerinde geçme sayısı (`listeners`), eşitlikte 1. sıra sayısı (`firstPlaceCount`).
 - Top 10 şarkı: aynı mantık.
 - Türler: `top_genre` dağılımı; dolu gönderim 30'dan azsa kart gizlenir (bkz. riskler).
-- Fakülteler: yalnızca ≥ 10 katılımcılı fakülteler; ortalama dakika ve en çok listelenen sanatçı.
+- Fakülteler: yalnızca ≥ 5 katılımcılı fakülteler (sahip kararı 2026-12-12; ilk taslakta 10, bölümler de 5); ortalama dakika ve en çok listelenen sanatçı.
 - Niş köşe: 1–2 kişinin listesinde geçen sanatçılardan rastgele (deterministik tohumlu) 8 tanesi.
 - Kişisel: `listenerTopPercent` (dakika yüzdeliği), `topArtist.campusRank`, `tasteDistinctTopPercent` (kişinin 5 sanatçısının kampüs popülerliği ortalamasının yüzdeliği, düşük popülerlik = farklı zevk).
-- Gizlilik eşiği: herhangi bir grup < 10 kişi ise o grubun istatistiği döndürülmez.
+- Gizlilik eşiği: fakülte ve bölüm için < 5 (sahip kararı 2026-12-12), diğer gruplar için < 10 kişi ise o grubun istatistiği döndürülmez.
 
 **Açılış kapısı:** `REVEAL_AT` öncesi kampüs istatistiği sunucu tarafında hiç hesaplanmaz/döndürülmez (yalnızca katılımcı sayısı). Açılış sonrası sonuç Next önbelleğinde 5 dk tutulur.
 
