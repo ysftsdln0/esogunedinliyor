@@ -19,6 +19,17 @@ test.describe("ESOGÜ Wrapped E2E (açılış sonrası)", () => {
     await expect(page.getByText(CAMPUS_LEADER, { exact: true })).toBeVisible();
   });
 
+  test("yükleme kapanır; ana sayfa ve /yukle bunu söyler", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByText("Yüklemeler kapandı")).toBeVisible();
+    await page.goto("/yukle");
+    await expect(page.getByRole("heading", { name: "Yüklemeler kapandı" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Hikâyeyi izle" })).toBeVisible();
+    await page.goto("/kvkk");
+    await expect(page.getByText("Yüklemeler kapandı; yeni veri toplanmıyor.")).toBeVisible();
+    await expect(page.getByText("ESOGÜ Müzik Kulübü").first()).toBeVisible();
+  });
+
   test("the seeded personal share graphic shows its campus rank after reveal", async ({ page }) => {
     await page.goto(PERSONAL_CARD_PATH);
 

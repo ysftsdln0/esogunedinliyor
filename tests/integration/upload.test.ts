@@ -9,7 +9,7 @@ import {
 import { mockCatalog, type MusicCatalog } from "../../src/server/spotify";
 import { cardPathFor, contentFingerprint, submitWrappedCore } from "../../src/server/upload";
 import { computeCampusStats } from "../../src/server/stats";
-import { REVEAL_AT } from "../../src/config/site";
+import { REVEAL_AT, UPLOAD_CLOSES_AT } from "../../src/config/site";
 import { getBotCheckVerifier } from "../../src/server/bot-check";
 import { botCheckReplays } from "../../src/server/schema";
 import { encodePayload, freshPayload } from "../support/altcha";
@@ -717,6 +717,19 @@ describe("refusals", () => {
     expect((await submitWrappedCore(submitContext(db), submitInput())).result)
       .toMatchObject({ ok: false, error: { code: "upload_closed", message: "Yükleme henüz açılmadı." } });
     expect(await db.select().from(rateLimits)).toHaveLength(0);
+  });
+
+  it("accepts a submission just before the closing time and rejects it from that moment on", async () => {
+    const closesAt = Date.parse(UPLOAD_CLOSES_AT);
+    const lastMoment = submitContext(db, { now: new Date(closesAt - 1) });
+    expect((await submitWrappedCore(lastMoment, submitInput())).result.ok).toBe(true);
+
+    for (const now of [new Date(closesAt), new Date(closesAt + 86_400_000)]) {
+      const { result, issuedToken } = await submitWrappedCore(submitContext(db, { now }), submitInput({}, 1));
+      expect(result).toMatchObject({ ok: false, error: { code: "upload_closed", message: "Yüklemeler kapandı." } });
+      expect(issuedToken).toBeNull();
+    }
+    expect(await db.select().from(submissions)).toHaveLength(1);
   });
 
   it("returns the existing card when this device already submitted", async () => {
