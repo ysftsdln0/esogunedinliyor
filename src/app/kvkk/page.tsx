@@ -15,11 +15,19 @@ export const metadata: Metadata = {
 };
 
 async function KvkkBody() {
-  const { open, controller } = await getUploadStatus();
+  const { ended, controller } = await getUploadStatus();
 
   return (
     <div className="space-y-8">
-      {!open && (
+      {controller && ended && (
+        <div
+          role="status"
+          className="rounded-2xl border-2 border-ink bg-orange/25 px-5 py-4 text-sm font-medium text-ink"
+        >
+          Yüklemeler kapandı; yeni veri toplanmıyor.
+        </div>
+      )}
+      {!controller && (
         <div
           role="status"
           className="rounded-2xl border-2 border-ink bg-orange/25 px-5 py-4 text-sm font-medium text-ink"

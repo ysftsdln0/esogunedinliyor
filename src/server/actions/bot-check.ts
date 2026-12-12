@@ -3,10 +3,11 @@
 import { headers } from "next/headers";
 import { actionError, type BotChallengeResult } from "../../lib/upload-contract";
 import { createBotChallenge } from "../bot-check";
-import { ConfigError, getKvkkController } from "../config";
+import { ConfigError, getNow } from "../config";
 import { logError } from "../log";
 import { takeBotChallengeToken } from "../memory-rate-limit";
 import { guardRequest } from "../request-guard";
+import { uploadClosedError } from "../upload-window";
 
 /**
  * Yeni bir ALTCHA meydan okuması. Ayrı bir kamusal Route Handler yerine Server
@@ -25,7 +26,8 @@ export async function requestBotChallenge(): Promise<BotChallengeResult> {
   try {
     const limit = takeBotChallengeToken(guard.ip, Date.now());
     if (!limit.allowed) return actionError("rate_limited", { retryAfterSeconds: limit.retryAfterSeconds });
-    if (!getKvkkController()) return actionError("upload_closed");
+    const closed = uploadClosedError(getNow());
+    if (closed) return closed;
     return { ok: true, data: await createBotChallenge() };
   } catch (error) {
     logError(error instanceof ConfigError ? "server_misconfigured" : "bot_challenge_failed", error);

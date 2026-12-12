@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import { UPLOAD_CLOSES_AT } from "../../src/config/site";
 import { WaitingSemaphore } from "../../src/server/bounded";
 import {
   ImageReaderError, createMockReader, type GeminiWrappedRead, type ImageReaderFailure, type WrappedImageReader,
@@ -160,6 +161,14 @@ describe("readWrappedImageCore", () => {
   it("returns read_unavailable without an event when reading is not configured", async () => {
     expect(await readWrappedImageCore(context(null), input())).toMatchObject({ ok: false, error: { code: "read_unavailable" } });
     expect(await eventRows()).toEqual([]);
+  });
+
+  it("returns upload_closed without spending the Gemini budget once uploads have ended", async () => {
+    const { bundle, read } = fakeReader(async () => READ);
+    const result = await readWrappedImageCore({ ...context(bundle), now: new Date(UPLOAD_CLOSES_AT) }, input());
+    expect(result).toMatchObject({ ok: false, error: { code: "upload_closed", message: "Yüklemeler kapandı." } });
+    expect(read).not.toHaveBeenCalled();
+    expect(await db.select().from(rateLimits)).toHaveLength(0);
   });
 
   it("returns upload_closed before reading when the KVKK controller is missing", async () => {

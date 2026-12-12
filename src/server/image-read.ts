@@ -5,7 +5,7 @@ import {
   type ReadImageType,
 } from "../lib/upload-contract";
 import { WaitingSemaphore } from "./bounded";
-import { getKvkkController } from "./config";
+import { uploadClosedError } from "./upload-window";
 import type { Db } from "./db";
 import { recordEvent } from "./events";
 import { ImageReaderError, type ImageReaderFailure, type WrappedImageReaderBundle } from "./gemini";
@@ -112,7 +112,8 @@ export function resultCodeFor(reason: FailureReason): "read_unavailable" | "read
 export async function readWrappedImageCore(context: ImageReadContext, input: ImageReadInput): Promise<ImageReadResult> {
   const { db, now } = context;
   const clock = context.clock ?? Date.now;
-  if (!getKvkkController()) return actionError("upload_closed");
+  const closed = uploadClosedError(now);
+  if (closed) return closed;
   const bundle = context.reader;
   // Okuma kapalıyken olay yazılmaz (her görsel için olay yığılmasın).
   if (!bundle) return actionError("read_unavailable");

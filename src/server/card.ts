@@ -12,13 +12,16 @@ import { getDb } from "./db";
 import { findSubmissionIdByToken, lookupCard } from "./card-lookup";
 import { departments, faculties } from "./schema";
 import { computePersonalStats } from "./stats";
+import { hasUploadEnded } from "./upload-window";
 
 /** Yükleme formunun açık olup olmadığı ve `/kvkk` için veri sorumlusu bilgisi. */
 export async function getUploadStatus(): Promise<UploadStatus> {
   await connection();
   const controller = getKvkkController();
+  const ended = hasUploadEnded(getNow());
   return {
-    open: controller !== null,
+    open: controller !== null && !ended,
+    ended,
     controller,
   };
 }

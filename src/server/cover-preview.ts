@@ -8,7 +8,6 @@ import {
   acceptArtist, findCatalogTrack, findLocalArtist, findLocalTrack,
 } from "./canonical";
 import { cachedCatalog, catalogCacheText, getCatalogLookupCache, type CatalogLookupCache } from "./catalog-cache";
-import { getKvkkController } from "./config";
 import {
   coverPath, createCoverQueue, findMissingCovers, runCoverJob,
   type CoverFetcher, type CoverJobOutcome, type CoverQueue,
@@ -24,6 +23,7 @@ import { consumeRateLimit, rateLimitSubject, type RateLimitCaps } from "./rate-l
 import { coverImages } from "./schema";
 import type { MusicCatalog } from "./spotify";
 import { nameSchema, waitAtMost } from "./upload";
+import { uploadClosedError } from "./upload-window";
 
 /**
  * Kontrol ekranındaki kapak önizlemesi.
@@ -319,7 +319,7 @@ export async function previewCoversCore(context: CoverPreviewContext, rawInput: 
   const started = Date.now();
   const deadline = started + (context.budgetMs ?? COVER_PREVIEW_BUDGET_MS);
   try {
-    if (!getKvkkController()) return NO_COVERS;
+    if (uploadClosedError(context.now)) return NO_COVERS;
     const subject = rateLimitSubject(context.ip);
     if (!takeCoverPreviewToken(subject, started, context.burstLimiter).allowed) return NO_COVERS;
 

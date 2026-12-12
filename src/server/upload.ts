@@ -13,7 +13,6 @@ import type { PersonalStats } from "../lib/types";
 import type { CatalogLookupCache } from "./catalog-cache";
 import { ensureArtist, ensureTrack, planCanonical } from "./canonical";
 import { findSubmissionIdByToken } from "./card-lookup";
-import { getKvkkController } from "./config";
 import { syncSubmissionCovers, type CoverFetcher, type CoverQueue } from "./covers";
 import { hmac, randomToken, sha256 } from "./crypto";
 import type { Db } from "./db";
@@ -25,6 +24,7 @@ import { departments, faculties, submissionArtists, submissionTracks, submission
 import type { MusicCatalog } from "./spotify";
 import { computePersonalStats } from "./stats";
 import { lockSubmissions } from "./submit-lock";
+import { uploadClosedError } from "./upload-window";
 import type { BotCheckVerifier } from "./bot-check";
 
 /** Bu dakikanın üstü veya aynı öğelerden oluşan listeler istatistiğe girmez (`flagged`). */
@@ -265,7 +265,8 @@ export async function submitWrappedCore(context: SubmitContext, rawInput: unknow
   const { db, now } = context;
   const caps = context.rateLimitCaps ?? {};
   const fail = (result: SubmitResult): SubmitOutcome => ({ result, issuedToken: null });
-  if (!getKvkkController()) return fail(actionError("upload_closed"));
+  const closed = uploadClosedError(now);
+  if (closed) return fail(closed);
   if (!consentGate.safeParse(rawInput).success) return fail(actionError("consent_required"));
 
   const gate = botCheckGate.safeParse(rawInput);
