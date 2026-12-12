@@ -5,17 +5,18 @@ import { coverPathSql } from "./covers";
 import type { Db } from "./db";
 import { genreCanonicalKey } from "./normalize";
 import { artists, departments, faculties, submissions, submissionArtists, submissionTracks, tracks } from "./schema";
-import { departmentVisibility, GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, topPercent } from "./stats-math";
+import {
+  compareRank, departmentVisibility, GENRE_MINIMUM, GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, TOP_LIMIT,
+  topPercent,
+} from "./stats-math";
 
 type ReadDb = Pick<Db, "select" | "selectDistinct">;
 
-const TOP_LIMIT = 10;
 /**
  * Açılış sonrası kampüs istatistiği önbelleğinin etiketi (`src/lib/stats.ts`). Gönderim
  * kalıcı olarak silinince `updateTag` ile hemen düşürülür; aksi hâlde ~5 dk bekler.
  */
 export const CAMPUS_STATS_CACHE_TAG = "campus-stats";
-const GENRE_MINIMUM = 30;
 const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
 const included = (now: Date) => and(eq(submissions.flagged, false), lte(submissions.createdAt, now));
 
@@ -59,15 +60,7 @@ const trackCounts = {
   firstPlaceCount: sql`count(*) filter (where ${submissionTracks.rank} = 1)`.mapWith(Number),
 };
 
-interface RankedCount {
-  id: string;
-  listeners: number;
-  firstPlaceCount: number;
-}
-
-export function compareRank(a: RankedCount, b: RankedCount): number {
-  return b.listeners - a.listeners || b.firstPlaceCount - a.firstPlaceCount || a.id.localeCompare(b.id);
-}
+export { compareRank };
 
 export function readArtistCounts(db: ReadDb, now: Date) {
   return db.select(artistCounts)
@@ -248,44 +241,51 @@ export async function computeCampusStats(db: Db, now: Date): Promise<CampusStats
     return campusBase(now, participants);
   }
 
-  return db.transaction(async (tx) => {
-    const [{ participants, totalMinutes }] = await tx.select({
-      participants: count(),
-      totalMinutes: sql`coalesce(sum(${submissions.minutes}), 0)`.mapWith(Number),
-    }).from(submissions).where(included(now));
-    const base = campusBase(now, participants);
-    if (!meetsGroupThreshold(participants)) return base;
+  return db.transaction((tx) => readRevealedCampusStats(tx, now), snapshot);
+}
 
-    const [artistRows, trackRows, genreShares, facultyStats, departmentStats] = await Promise.all([
-      readArtistCounts(tx, now),
-      readTrackCounts(tx, now),
-      readGenres(tx, now),
-      readFacultyStats(tx, now),
-      readDepartmentStats(tx, now),
-    ]);
-    return {
-      ...base,
-      totalMinutes,
-      avgMinutes: Math.round(totalMinutes / participants),
-      topArtists: artistRows.sort(compareRank).slice(0, TOP_LIMIT).map(
-        ({ name, imageUrl, listeners, firstPlaceCount }, index) => ({
-          rank: index + 1, name, imageUrl: imageUrl ?? undefined, listeners,
-          topListShare: listeners / participants, firstPlaceCount,
-        }),
-      ),
-      topTracks: trackRows.sort(compareRank).slice(0, TOP_LIMIT).map(
-        ({ title, artist, imageUrl, listeners }, index) => ({
-          rank: index + 1, title, artist, imageUrl: imageUrl ?? undefined, listeners,
-          topListShare: listeners / participants,
-        }),
-      ),
-      genres: genreShares,
-      faculties: facultyStats,
-      departments: departmentStats,
-      // Niş köşe, katılımcı bilgisi paylaşmadan 1–2 dinleyicili sanatçıları gösteren istisnadır.
-      nicheArtists: selectNicheArtists(artistRows, String(SITE.year)),
-    };
-  }, snapshot);
+/**
+ * Açılış sonrası kampüs istatistiği; açılış saatini denetlemez. Tutarlı okuma için
+ * çağıran tek bir anlık görüntü (transaction) sağlamalıdır. `computeCampusStats` ve
+ * açılıştan önce de yayımlanacak sonucu görmesi gereken bakım betikleri (`seed:clone`) kullanır.
+ */
+export async function readRevealedCampusStats(db: ReadDb, now: Date): Promise<CampusStats> {
+  const [{ participants, totalMinutes }] = await db.select({
+    participants: count(),
+    totalMinutes: sql`coalesce(sum(${submissions.minutes}), 0)`.mapWith(Number),
+  }).from(submissions).where(included(now));
+  const base = campusBase(now, participants);
+  if (!meetsGroupThreshold(participants)) return base;
+
+  const [artistRows, trackRows, genreShares, facultyStats, departmentStats] = await Promise.all([
+    readArtistCounts(db, now),
+    readTrackCounts(db, now),
+    readGenres(db, now),
+    readFacultyStats(db, now),
+    readDepartmentStats(db, now),
+  ]);
+  return {
+    ...base,
+    totalMinutes,
+    avgMinutes: Math.round(totalMinutes / participants),
+    topArtists: artistRows.sort(compareRank).slice(0, TOP_LIMIT).map(
+      ({ name, imageUrl, listeners, firstPlaceCount }, index) => ({
+        rank: index + 1, name, imageUrl: imageUrl ?? undefined, listeners,
+        topListShare: listeners / participants, firstPlaceCount,
+      }),
+    ),
+    topTracks: trackRows.sort(compareRank).slice(0, TOP_LIMIT).map(
+      ({ title, artist, imageUrl, listeners }, index) => ({
+        rank: index + 1, title, artist, imageUrl: imageUrl ?? undefined, listeners,
+        topListShare: listeners / participants,
+      }),
+    ),
+    genres: genreShares,
+    faculties: facultyStats,
+    departments: departmentStats,
+    // Niş köşe, katılımcı bilgisi paylaşmadan 1–2 dinleyicili sanatçıları gösteren istisnadır.
+    nicheArtists: selectNicheArtists(artistRows, String(SITE.year)),
+  };
 }
 
 type MemberArtist = { submissionId: string; artistId: string };

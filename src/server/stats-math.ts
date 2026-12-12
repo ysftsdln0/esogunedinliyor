@@ -3,6 +3,21 @@ import { type DepartmentVisibility, isOtherDepartment } from "../lib/departments
 import type { NicheArtist } from "../lib/types";
 
 export const GROUP_MINIMUM = 10;
+/** Kampüs hikâyesindeki en çok dinlenen sanatçı ve şarkı listelerinin uzunluğu. */
+export const TOP_LIMIT = 10;
+/** Tür dağılımının yayımlanması için gereken, türünü yazmış en az katılımcı sayısı. */
+export const GENRE_MINIMUM = 30;
+
+export interface RankedCount {
+  id: string;
+  listeners: number;
+  firstPlaceCount: number;
+}
+
+/** Dinleyici sayısı, sonra bir numara sayısı, eşitlikte kimlik: kampüs sıralamasının tek kuralı. */
+export function compareRank(a: RankedCount, b: RankedCount): number {
+  return b.listeners - a.listeners || b.firstPlaceCount - a.firstPlaceCount || a.id.localeCompare(b.id);
+}
 
 export function meetsGroupThreshold(participants: number, minimum = GROUP_MINIMUM): boolean {
   return participants >= minimum;

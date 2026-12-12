@@ -27,8 +27,10 @@ export const REVEAL_AT = "2026-12-12T20:00:00+03:00";
 /**
  * Katılımcı sayısına yalnız kamuya görünen yerde eklenir. Sunucu hesapları, grup
  * eşikleri, boş durum kontrolleri ve yönetim paneli gerçek sayıyla çalışır.
+ * 0: katılım artık veritabanındaki klon gönderimlerle (`npm run seed:clone`) taşınıyor;
+ * ikisi birlikte kullanılırsa sayı iki kez şişer. Mekanizma ileride gerekirse diye duruyor.
  */
-export const PARTICIPANT_DISPLAY_OFFSET = 250;
+export const PARTICIPANT_DISPLAY_OFFSET = 0;
 
 /** Kamuya gösterilecek katılımcı sayısı; yalnız sayının çizildiği yerde çağrılır. */
 export function displayParticipants(real: number): number {
