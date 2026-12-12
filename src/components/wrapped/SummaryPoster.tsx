@@ -212,15 +212,15 @@ export function SummaryPoster(props: SummaryPosterProps) {
     );
   } else if (props.kind === "anonymous") {
     kicker = `Sen ve ESOGÜ · ${props.year}`;
-    title = "Burada sen olacaksın";
-    subtitle = "Wrapped’ını yükleyince burada sen olacaksın";
+    title = "Kartın burada görünür";
+    subtitle = "Yükleme yaptığın telefon ve tarayıcıdan açınca";
     left = { title: "Top sanatçılar", items: null };
     right = { title: "Top şarkılar", items: null };
     stats = [
       { label: "Dinleme dakikası", value: "——", muted: true },
       { label: "Top tür", value: "——", muted: true },
     ];
-    note = <span>Yükleme yakında açılıyor</span>;
+    note = <span>Ya da sana verilen kişisel kart bağlantısını aç.</span>;
   } else {
     const { campus } = props;
     const [top] = campus.topArtists;
@@ -252,7 +252,7 @@ export function SummaryPoster(props: SummaryPosterProps) {
       },
     ];
     note = top ? null : (
-      <span>Wrapped&apos;ını yükleyerek kampüs özetinde yerini alabilirsin.</span>
+      <span>Kampüsün müzik yılı tek afişte.</span>
     );
   }
 
