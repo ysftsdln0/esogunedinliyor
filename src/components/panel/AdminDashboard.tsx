@@ -52,7 +52,7 @@ const hourLabelFormatter = new Intl.DateTimeFormat("tr-TR", {
 /** Bölüm tablosundaki hikâye rozeti; kural `departmentVisibility` (sunucu). */
 const DEPARTMENT_BADGES: Readonly<Record<DepartmentVisibility, { label: string; className: string }>> = {
   visible: { label: "Görünür", className: "bg-emerald-100 text-emerald-800" },
-  "below-threshold": { label: "< 10 (gizli)", className: "bg-amber-100 text-amber-800" },
+  "below-threshold": { label: "< 5 (gizli)", className: "bg-amber-100 text-amber-800" },
   complementary: { label: "Hikâyede yok (gizlilik)", className: "bg-amber-100 text-amber-800" },
   other: { label: "Hikâyede yok", className: "bg-neutral-100 text-neutral-700" },
 };
@@ -510,7 +510,7 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
                 Fakülte dağılımı
               </h2>
               <span className="text-xs text-neutral-500">
-                İşaretliler hariç · 10 altı gizlilik eşiği altında
+                İşaretliler hariç · 5 altı gizlilik eşiği altında
               </span>
             </div>
             {data.faculties.length === 0 ? (
@@ -607,8 +607,8 @@ export function AdminDashboard({ initial }: { initial: Dashboard }) {
               Bölüm dağılımı
             </h2>
             <span className="text-xs text-neutral-500">
-              İşaretliler hariç · 10 altı gizlilik eşiği altında · “Diğer” hikâyede gösterilmez ·
-              fakülte farkı 10 kişiden az bir grubu açığa çıkaracaksa en küçük bölüm gizlenir
+              İşaretliler hariç · 5 altı gizlilik eşiği altında · “Diğer” hikâyede gösterilmez ·
+              fakülte farkı 5 kişiden az bir grubu açığa çıkaracaksa en küçük bölüm gizlenir
             </span>
           </div>
           <p className="mt-2 text-xs text-neutral-600">
