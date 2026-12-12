@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoCampusStats, demoDepartmentParticipants, demoFacultyParticipants } from "../../src/data/demo";
 import {
-  departmentVisibility, GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, topPercent,
+  departmentVisibility, GROUP_MINIMUM, meetsGroupThreshold, ORG_GROUP_MINIMUM, selectNicheArtists, topPercent,
   type DepartmentGroup,
 } from "../../src/server/stats-math";
 
@@ -24,6 +24,13 @@ describe("group thresholds", () => {
   it("uses inclusive minimums for faculty and genres", () => {
     expect([9, 10].map((count) => meetsGroupThreshold(count))).toEqual([false, true]);
     expect([29, 30].map((count) => meetsGroupThreshold(count, 30))).toEqual([false, true]);
+  });
+
+  it("keeps the organisation minimum at 5 and the general minimum at 10", () => {
+    expect(ORG_GROUP_MINIMUM).toBe(5);
+    expect(GROUP_MINIMUM).toBe(10);
+    expect([4, 5, 9].map((count) => meetsGroupThreshold(count, ORG_GROUP_MINIMUM))).toEqual([false, true, true]);
+    expect([4, 5, 9].map((count) => meetsGroupThreshold(count))).toEqual([false, false, false]);
   });
 });
 
@@ -97,6 +104,42 @@ describe("departmentVisibility (complementary suppression)", () => {
       totals({ f1: 13, f2: 24, f3: 3 }),
     );
     expect(Object.fromEntries(result)).toEqual({ a: "complementary", b: "visible", c: "below-threshold" });
+  });
+
+  describe("with the organisation minimum (5)", () => {
+    const org = (rows: DepartmentGroup[], faculty: Record<string, number>) =>
+      Object.fromEntries(departmentVisibility(rows, totals(faculty), ORG_GROUP_MINIMUM));
+
+    it("publishes departments of 5–9 people that the default minimum would hide", () => {
+      const rows = [dept("a", 30), dept("b", 5), dept("c", 4)];
+      expect(Object.fromEntries(departmentVisibility(rows, totals({ f: 39 })))).toMatchObject({ b: "below-threshold" });
+      // Artık 4 kişi (c) → en küçük görünür (b) gizlenir: artık 9 ≥ 5.
+      expect(org(rows, { f: 39 })).toEqual({ a: "visible", b: "complementary", c: "below-threshold" });
+      expect(org(rows, { f: 35 })).toEqual({ a: "visible", b: "visible", c: "below-threshold" });
+    });
+
+    it("accepts a residual of exactly 5 and suppresses one of 1–4", () => {
+      expect(org([dept("a", 20), dept("x-diger", 5)], { f: 25 })).toEqual({ a: "visible", "x-diger": "other" });
+      expect(org([dept("a", 20), dept("x-diger", 4)], { f: 24 })).toEqual({ a: "complementary", "x-diger": "other" });
+      expect(org([dept("a", 20), dept("x-diger", 1)], { f: 21 })).toEqual({ a: "complementary", "x-diger": "other" });
+    });
+
+    it("never leaves a residual between 1 and 4 (randomised)", () => {
+      let seed = 11;
+      const random = (max: number) => {
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+        return seed % max;
+      };
+      for (let round = 0; round < 500; round += 1) {
+        const rows = Array.from({ length: 1 + random(6) }, (_, i) => dept(`d${i}`, random(20)));
+        const total = rows.reduce((sum, { participants }) => sum + participants, 0) + random(12);
+        const result = departmentVisibility(rows, totals({ f: total }), ORG_GROUP_MINIMUM);
+        const published = rows.filter(({ id }) => result.get(id) === "visible");
+        const residual = total - published.reduce((sum, { participants }) => sum + participants, 0);
+        if (published.length > 0) expect(residual === 0 || residual >= ORG_GROUP_MINIMUM).toBe(true);
+        expect(published.every(({ participants }) => participants >= ORG_GROUP_MINIMUM)).toBe(true);
+      }
+    });
   });
 
   it("never leaves a residual between 1 and GROUP_MINIMUM − 1 (randomised)", () => {
