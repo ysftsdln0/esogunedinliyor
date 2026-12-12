@@ -10,7 +10,7 @@
 import { SITE } from "../src/config/site";
 import { genreCanonicalKey } from "../src/lib/normalize";
 import {
-  compareRank, departmentVisibility, GENRE_MINIMUM, GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, TOP_LIMIT,
+  compareRank, departmentVisibility, GENRE_MINIMUM, meetsGroupThreshold, ORG_GROUP_MINIMUM, selectNicheArtists, TOP_LIMIT,
   topPercent, type DepartmentVisibility,
 } from "../src/server/stats-math";
 
@@ -241,6 +241,7 @@ export function modelCampus(rows: readonly SourceSubmission[], catalog: Catalog)
   const visibility = departmentVisibility(
     [...byDepartment].map(([id, list]) => ({ id, facultyId: facultyOfDepartment.get(id) ?? "", participants: list.length })),
     facultyParticipants,
+    ORG_GROUP_MINIMUM,
   );
   const complementaryFaculties = new Set<string>();
   for (const [id, status] of visibility) {
@@ -263,9 +264,9 @@ export function modelCampus(rows: readonly SourceSubmission[], catalog: Catalog)
     };
   }
 
-  const publishedFaculties = [...byFaculty].filter(([, list]) => meetsGroupThreshold(list.length, GROUP_MINIMUM));
+  const publishedFaculties = [...byFaculty].filter(([, list]) => meetsGroupThreshold(list.length, ORG_GROUP_MINIMUM));
   const facultyLeaders = leaderNames(
-    rows.filter(({ facultyId }) => meetsGroupThreshold(facultyParticipants.get(facultyId) ?? 0)),
+    rows.filter(({ facultyId }) => meetsGroupThreshold(facultyParticipants.get(facultyId) ?? 0, ORG_GROUP_MINIMUM)),
     ({ facultyId }) => facultyId,
     catalog,
   );
@@ -327,7 +328,7 @@ export function modelCampus(rows: readonly SourceSubmission[], catalog: Catalog)
  *   yayımlanmıyorsa `NULL` olur (gizli bir tür eşiği geçmesin, "Diğer" payı orantılı kalsın).
  */
 export function cloneTemplate(source: SourceSubmission, model: CampusModel): SourceSubmission | null {
-  if (!meetsGroupThreshold(model.facultyParticipants.get(source.facultyId) ?? 0)) return null;
+  if (!meetsGroupThreshold(model.facultyParticipants.get(source.facultyId) ?? 0, ORG_GROUP_MINIMUM)) return null;
   const status = source.departmentId === null ? null : model.departmentVisibility.get(source.departmentId);
   const keepsDepartment = status === "visible" || status === "complementary";
   if (!keepsDepartment && model.complementaryFaculties.has(source.facultyId)) return null;

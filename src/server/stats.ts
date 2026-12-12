@@ -6,7 +6,7 @@ import type { Db } from "./db";
 import { genreCanonicalKey } from "./normalize";
 import { artists, departments, faculties, submissions, submissionArtists, submissionTracks, tracks } from "./schema";
 import {
-  compareRank, departmentVisibility, GENRE_MINIMUM, GROUP_MINIMUM, meetsGroupThreshold, selectNicheArtists, TOP_LIMIT,
+  compareRank, departmentVisibility, GENRE_MINIMUM, meetsGroupThreshold, ORG_GROUP_MINIMUM, selectNicheArtists, TOP_LIMIT,
   topPercent,
 } from "./stats-math";
 
@@ -91,7 +91,7 @@ async function readFacultyStats(db: ReadDb, now: Date): Promise<FacultyStats[]> 
     .innerJoin(submissions, eq(submissions.facultyId, faculties.id))
     .where(included(now))
     .groupBy(faculties.id)
-    .having(sql`count(*) >= ${GROUP_MINIMUM}`)
+    .having(sql`count(*) >= ${ORG_GROUP_MINIMUM}`)
     .as("eligible_faculties");
 
   const [facultyRows, facultyArtists] = await Promise.all([
@@ -123,7 +123,7 @@ const facultiesColumns = { id: faculties.id, name: faculties.name, shortName: fa
 
 /**
  * `readFacultyStats` kalıbıyla bölümler; lider sanatçı `compareRank` ile. Hangi bölümün
- * yayımlanacağına `departmentVisibility` karar verir: `GROUP_MINIMUM` eşiği, "Diğer bölüm"
+ * yayımlanacağına `departmentVisibility` karar verir: `ORG_GROUP_MINIMUM` eşiği, "Diğer bölüm"
  * satırlarının (`<fakülte>-diger`) dışlanması ve fakülte farkından küçük bir artık grup
  * çıkmasın diye tamamlayıcı gizleme. Katılımcı sayısı istemciye gönderilmez.
  */
@@ -153,6 +153,7 @@ async function readDepartmentStats(db: ReadDb, now: Date): Promise<DepartmentSta
   const visibility = departmentVisibility(
     departmentRows,
     new Map(facultyTotals.map(({ facultyId, participants }) => [facultyId, participants])),
+    ORG_GROUP_MINIMUM,
   );
   const published = departmentRows.filter(({ id }) => visibility.get(id) === "visible");
   if (published.length === 0) return [];
